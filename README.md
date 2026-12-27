@@ -14,8 +14,10 @@ The current release is **ArrayReader 1.1.0** (Windows x64, 2026-12-27). Go to [a
 |---|---|---:|
 | [ArrayReader-1.1.0-win-x64-setup.exe](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.1.0/ArrayReader-1.1.0-win-x64-setup.exe) | Windows x64 installer (Simplified Chinese / English wizard); recommended for most users | 51,184,927 |
 | [ArrayReader-1.1.0-win-x64.zip](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.1.0/ArrayReader-1.1.0-win-x64.zip) | Portable Windows x64 package. Extract the whole archive and keep `_internal` next to `ArrayReader.exe` | 74,628,678 |
-| [SHA256SUMS.txt](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.1.0/SHA256SUMS.txt) | Checksums for the installer, ZIP, EXE and release notes | 650 |
+| [SHA256SUMS.txt](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.1.0/SHA256SUMS.txt) | Checksums for the installer, ZIP, EXE, attached release notes and running guides | 735 |
 | [fw-L1-V1-mini-v1.0.1 release](https://github.com/hachimi-auv/ArrayReader/releases/tag/fw-L1-V1-mini-v1.0.1) | L1 V1-mini firmware 1.0.1 candidate: `firmware.bin` (56,128 bytes) and `firmware.hex` (157,963 bytes) | — |
+
+The release also attaches the Chinese and English release notes and running guides as `RELEASE_NOTES.*.md` and `RUNNING_GUIDE.*.md` (ASCII asset names).
 
 Checksums for the main downloads:
 

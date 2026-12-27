@@ -14,8 +14,10 @@
 |---|---|---:|
 | [ArrayReader-1.1.0-win-x64-setup.exe](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.1.0/ArrayReader-1.1.0-win-x64-setup.exe) | Windows x64 安装包（简体中文 / English 向导）；多数用户建议选这个 | 51,184,927 |
 | [ArrayReader-1.1.0-win-x64.zip](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.1.0/ArrayReader-1.1.0-win-x64.zip) | Windows x64 便携包。请完整解压，保持 `_internal` 与 `ArrayReader.exe` 同级 | 74,628,678 |
-| [SHA256SUMS.txt](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.1.0/SHA256SUMS.txt) | 安装器、ZIP、EXE 和发布说明的校验值 | 650 |
+| [SHA256SUMS.txt](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.1.0/SHA256SUMS.txt) | 安装器、ZIP、EXE 及附带的发布说明、运行说明的校验值 | 735 |
 | [fw-L1-V1-mini-v1.0.1 发布](https://github.com/hachimi-auv/ArrayReader/releases/tag/fw-L1-V1-mini-v1.0.1) | L1 V1-mini 固件 1.0.1 候选：`firmware.bin`（56,128 字节）与 `firmware.hex`（157,963 字节） | — |
+
+同页还附中英文发布说明与运行说明，附件名为 `RELEASE_NOTES.*.md` 与 `RUNNING_GUIDE.*.md`（ASCII 名称）。
 
 主要下载的 SHA-256：
 
