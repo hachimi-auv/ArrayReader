@@ -12,6 +12,7 @@ ROOT = SRC.parents[1]
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 from arrayreader.theme_contract import COLOR_KEYS, validate_theme
+from arrayreader.brand_contract import missing_brand_files
 from build_paths import version_format_ok
 
 THEMES = ("graphite", "paper", "lavender", "ocean", "contrast", "contrast-light")
@@ -89,6 +90,9 @@ def validate_resources(input_dir) -> dict:
     checks["themes_six"] = len(got) == 6
     if not checks["themes_six"]:
         errs.append("six valid themes missing; bad=" + json.dumps(bad_themes, ensure_ascii=False)[:800])
+    brand_missing = missing_brand_files(base / "brand")
+    checks["brand_files"] = not brand_missing
+    if brand_missing: errs.append("required brand assets missing or empty: " + ", ".join(brand_missing))
     man = base / "manual"; idx = man / "帮助索引.json"; good = 0; total = 0; ids = []
     try:
         doc = json.loads(idx.read_text(encoding="utf-8-sig")); entries = doc.get("entries", [])
@@ -121,6 +125,45 @@ def validate_resources(input_dir) -> dict:
     except Exception as exc:
         checks["help_bilingual_pages"] = False; checks["help_id_set"] = False; checks["help_ids_unique"] = False
         errs.append("help index invalid: " + str(exc))
+    # ZH: 内置清单必须带齐登记资源，并明确区分正式板与模拟板。
+    # EN: The built-in manifest must ship every registered resource and clearly separate official and simulation boards.
+    try:
+        md = json.loads((base / "builtin_manifest.json").read_text(encoding="utf-8-sig"))
+        checks["builtin_manifest_schema"] = isinstance(md, dict) and md.get("schema") == 1
+        need = []
+        for ent in md.get("boards", []):
+            if isinstance(ent, dict):
+                need.append(("board", base / "boards" / str(ent.get("path", ""))))
+            else:
+                need.append(("board", base / "boards" / "__invalid__"))
+        for name in md.get("schemes", []):
+            need.append(("scheme", base / "schemes" / str(name)))
+        for name in md.get("profiles", []):
+            need.append(("profile", base / "profiles" / str(name)))
+        for name in md.get("demos", []):
+            need.append(("demo", base / "examples" / str(name)))
+        missing = [label + ":" + str(p.name) for label, p in need if not p.is_file() or p.stat().st_size <= 0]
+        checks["builtin_manifest_files"] = bool(need) and not missing
+        if missing:
+            errs.append("builtin manifest resources missing: " + ", ".join(missing[:10]))
+        hids = md.get("help_ids", [])
+        checks["builtin_manifest_help_ids"] = bool(hids) and set(hids) <= set(ids)
+        if not checks["builtin_manifest_help_ids"]:
+            errs.append("builtin manifest help ids missing from index: " + str(sorted(set(hids) - set(ids))[:10]))
+        boards = [e for e in md.get("boards", []) if isinstance(e, dict)]
+        l1 = any(str(e.get("path", "")).replace("\\", "/") == "L1/V1-mini/board.json" and e.get("support") == "official" for e in boards)
+        checks["builtin_manifest_official_l1"] = l1
+        if not l1:
+            errs.append("builtin manifest must mark L1/V1-mini as official")
+        sim_ok = all(e.get("support") == "simulation" for e in boards if "SIM/" in str(e.get("path", "")).replace("\\", "/"))
+        checks["builtin_manifest_sim_tagged"] = sim_ok
+        if not sim_ok:
+            errs.append("SIM boards must be marked simulation in built-in manifest")
+    except Exception as exc:
+        for key in ("builtin_manifest_schema", "builtin_manifest_files", "builtin_manifest_help_ids",
+                    "builtin_manifest_official_l1", "builtin_manifest_sim_tagged"):
+            checks[key] = False
+        errs.append("builtin manifest invalid: " + str(exc))
     r["resource_ok"] = all(isinstance(v, bool) and v for v in checks.values()) and not errs
     return r
 

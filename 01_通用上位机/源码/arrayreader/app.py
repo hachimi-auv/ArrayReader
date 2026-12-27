@@ -79,6 +79,10 @@ def main(argv=None) -> int:
     app.setOrganizationName("ArrayLab")
     app.setApplicationName("ArrayReader")
     app.setApplicationVersion(APP_VERSION)
+    from .ui.branding import set_application_icon as _set_application_icon
+    # ZH: 在首个主窗口创建前设置固定多尺寸应用图标（QApplication 图标，不随主题更换）。
+    # EN: Set the fixed multi-size app icon before the first main window (QApplication icon; not theme-switched).
+    _set_application_icon(app)
     cfg = Path(QStandardPaths.writableLocation(QStandardPaths.AppConfigLocation) or (Path.home() / '.arrayreader'))
     cfg.mkdir(parents=True, exist_ok=True)
     settings = QSettings(str(cfg / 'settings.ini'), QSettings.IniFormat)

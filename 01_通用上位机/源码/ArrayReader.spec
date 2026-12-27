@@ -19,15 +19,17 @@ def add_dir(src, dest, patterns=("**/*",)):
 
 datas = []
 datas += add_dir(ROOT / "01_通用上位机" / "主题", "themes", ("*.json",))
-datas += add_dir(ROOT / "03_板卡" / "L1", "boards", ("V1-mini/board.json",))
-datas += add_dir(ROOT / "03_板卡" / "SIM", "boards", ("SIM/*.json",))
-datas += add_dir(ROOT / "04_读出方案", "schemes", ("*.json",))
-datas += add_dir(ROOT / "05_配置组合", "profiles", ("*.json",))
-datas += add_dir(ROOT / "02_通信与协议" / "examples", "examples",
-                 ("*.bin", "*.json", "profiles/*.json"))
-datas += add_dir(ROOT / "10_用户手册", "manual", ("*.md", "帮助索引.json"))
-datas += add_dir(ROOT / "10_用户手册" / "en-US", "manual/en-US", ("*.md",))
+# ZH: 板卡/方案/配置/示例/双语帮助全部由内置清单生成，新增正式板只要登记清单即进入下一次整包。
+# EN: Boards/schemes/profiles/examples/bilingual help are generated from the built-in manifest; a newly listed official board enters the next package automatically.
+import importlib.util as _ilu
+_pack_spec = _ilu.spec_from_file_location("ar_builtin_packaging", str(SRC / "arrayreader" / "builtin_packaging.py"))
+_pack = _ilu.module_from_spec(_pack_spec)
+_pack_spec.loader.exec_module(_pack)
+datas += _pack.manifest_datas(SRC, ROOT)
 datas += add_dir(SRC / "arrayreader" / "i18n_data", "i18n", ("*.json",))
+# ZH: SMIL 品牌图像/派生图标进入冻结 resources/brand；旧 ArrayReader.ico 保留回退。
+# EN: SMIL brand images/derived icon go to frozen resources/brand; old ArrayReader.ico kept for fallback.
+datas += add_dir(SRC / "assets" / "brand", "brand", ("*.png", "*.ico"))
 # ZH/EN: candidate self-description for version-aware validation (not inferred from file name).
 datas.append((str(SRC / "arrayreader" / "build_info.json"), "resources"))
 # ZH: Qt 标准对话框的可选 zh-CN / en-US 翻译资源（只加这两个，避免全量体积）。
@@ -89,7 +91,7 @@ exe = EXE(
     upx=False,
     console=False,
     disable_windowed_traceback=False,
-    icon=str(SRC / "assets" / "ArrayReader.ico"),
+    icon=str(SRC / "assets" / "brand" / "ArrayReader.ico"),
     version=str(SRC / "version_info.txt"),
 )
 coll = COLLECT(

@@ -1,5 +1,25 @@
 # ArrayReader update log
 
+## 1.2.0 · Update/Extensions 05 · 2026-12-27
+
+Update/Extensions with pre-release small fixes (offline verification version; firmware is versioned independently). This version uses a new number above the published 1.1.0 so published assets are not overwritten and installed copies/update checks can recognize the new version.
+
+### New
+
+- Software updates and component catalog/Extensions page: signed catalogs, channel and host/protocol/firmware compatibility, revocation knowledge (top-level revoked and item-level status=revoked), cache/sequence protection, catalog-vs-signed-package cross-check, component lock/confirm/rollback, discovery candidates and source draft/commit state.
+- Bilingual Chinese/English Extensions page, software update dialog, command palette and offline help continue with six themes.
+
+### Fixes
+
+- When a staged version is revoked by a trusted catalog, list/detail/status-bar hints and the enable button prioritize revocation; the running version is not mislabeled as revoked.
+- A checked catalog with no available components now says "Checked; no available components.", distinct from not checked, no source or request failure.
+- If capture starts again after stopping without confirming, staged hints return to waiting; after the second stop they return to ready. Notice ownership stays with component identity and version, without overwriting other boards or recent independent status.
+
+### Boundaries
+
+- No real-board, real USB/UART, real mixed-DPI, macOS or network-distribution validation; the installer was compiled and statically checked but install/upgrade/uninstall were not exercised.
+- Firmware remains independently versioned; H03/H04 were not separately retested.
+
 ## 1.0.0 · Double-ended 01 · 2026-12-26
 
 The first universal host computer candidate (offline verification version).

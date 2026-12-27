@@ -7,7 +7,7 @@ Please fill in the following items, and preview and desensitize the file before 
 ## Basic information
 
 - Date and time (including time zone):
-- ArrayReader version (about/versions file): 1.1.0
+- ArrayReader version (about/versions file): 1.2.0
 - Windows version, architecture, graphics card:
 - Data source: actual measurement/simulation/historical playback/demonstration (must be selected according to actual situation)
 - Board type, hardware revision, firmware version, last 4 digits of UID:

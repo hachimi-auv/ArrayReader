@@ -36,6 +36,7 @@ cases = {
   "full_source_tree_install": "{#ARRAYREADER_INPUT_DIR}\\*" in iss and "recursesubdirs" in iss,
   "no_admin_other_user": "{userdocuments}" not in iss and "PrivilegesRequired=admin" not in iss,
   "build_wrapper_requires_three_params": all(x in (I / "build_installer.ps1").read_text(encoding="utf-8-sig") for x in ("$Version", "$InputDir", "$OutputDir", "validate_build_input.py")),
+  "brand_icon_sources": ("SetupIconFile=..\\assets\\brand\\ArrayReader.ico" in iss) and (I.parent / "assets" / "brand" / "ArrayReader.ico").is_file() and "IconFilename: \"{app}\\ArrayReader.exe\"" in iss and "icon=str(SRC / \"assets\" / \"brand\" / \"ArrayReader.ico\")" in (SRC / "ArrayReader.spec").read_text(encoding="utf-8-sig"),
 }
 out = {"ok": all(cases.values()), "cases": cases, "note": "静态检查，不等于安装实测；未运行 ISCC。"}
 print(json.dumps(out, ensure_ascii=False, indent=1))

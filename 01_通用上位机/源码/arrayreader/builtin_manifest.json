@@ -1,0 +1,46 @@
+{
+ "schema": 1,
+ "note": "ZH: 内置组件清单（只列既有资源，不改原文件）。EN: Built-in component manifest (lists existing resources only).",
+ "boards": [
+  {
+   "path": "L1/V1-mini/board.json",
+   "support": "official"
+  },
+  {
+   "path": "SIM/virtual.json",
+   "support": "simulation"
+  },
+  {
+   "path": "SIM/large.json",
+   "support": "simulation"
+  }
+ ],
+ "schemes": [
+  "ctia_adc.json",
+  "ctia_time.json"
+ ],
+ "profiles": [
+  "L1-12.json",
+  "SIM-24.json",
+  "SIM-32.json",
+  "SIM-100.json"
+ ],
+ "demos": [
+  "dialogue.bin",
+  "sim_2x3_both.bin",
+  "sim_24x40_both.bin",
+  "matrix_306.bin"
+ ],
+ "help_ids": [
+  "software",
+  "l1",
+  "wiring",
+  "template",
+  "versions",
+  "maintainer",
+  "errors",
+  "matrix",
+  "feedback",
+  "changelog"
+ ]
+}

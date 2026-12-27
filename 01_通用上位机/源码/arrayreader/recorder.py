@@ -95,6 +95,9 @@ class RecordingWriter:
             "board": context.get("board", {}), "session": context.get("session", {}),
             "info_by_role": context.get("info_by_role", {}),
             "calibration": context.get("calibration"),
+            # ZH: 采集时实际使用的组件版本/方案/配置/映射快照；旧记录没有该字段仍可读。
+            # EN: Component versions/scheme/profile/mapping snapshot actually used at capture time; old records without it stay readable.
+            "components": context.get("components"),
             "time_base": {"host": "monotonic_ns", "device": "microseconds_u32_wrapping"},
             "counts": {"frames": 0, "gaps": 0, "duplicates": 0, "stale": 0,
                        "bad_crc": 0, "temp_events": 0, "index_rows": 0,

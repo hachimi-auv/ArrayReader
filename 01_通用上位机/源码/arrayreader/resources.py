@@ -124,3 +124,22 @@ def load_wiring_profile(name: str) -> dict | None:
         return json.loads(path.read_text(encoding="utf-8-sig"))
     except Exception:
         return None
+
+
+def brand_dir() -> Path:
+    """ZH: 品牌素材目录：源码 assets/brand，冻结 resources/brand。 EN: Brand artwork dir: source assets/brand, frozen resources/brand."""
+    if is_frozen():
+        return resource_base() / "brand"
+    return Path(__file__).resolve().parents[1] / "assets" / "brand"
+
+
+def brand_file(name: str) -> Path:
+    """ZH: 单个品牌素材路径（调用者自行判断存在与解码失败）。 EN: Path to one brand asset (caller handles missing/decode failure)."""
+    return brand_dir() / name
+
+
+def builtin_manifest_path() -> Path:
+    """ZH: 内置组件清单路径（源码 arrayreader/，冻结 resources/）。 EN: Built-in component manifest path (source arrayreader/, frozen resources/)."""
+    if is_frozen():
+        return resource_base() / "builtin_manifest.json"
+    return Path(__file__).resolve().parent / "builtin_manifest.json"

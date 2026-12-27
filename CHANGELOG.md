@@ -2,6 +2,37 @@
 
 English · [简体中文](CHANGELOG.zh-CN.md)
 
+## 1.2.0 · 2026-12-27
+
+Windows x64 feature release with software update and board-extension centres, SMIL branding, and the accepted update/extension rework. The desktop app uses 1.2.0; the L1 V1-mini firmware remains the independently versioned 1.0.1 candidate. The published 1.1.0 release and assets are unchanged.
+
+### Added
+
+- **Software update centre**: signed catalogues from local files or HTTPS; Stable (default) and voluntary Beta channels; semantic-version, OS, architecture, install-form, minimum-OS and protocol filtering; explicit user download, no automatic installation and no channel switch. Per-source/channel cache, 24-hour throttling after user-enabled checking, coalesced requests, stale-result invalidation, replay guard and verified temporary downloads. Production update sources and production trust are not configured.
+- **Extensions centre**: built-in L1 V1-mini and SIM support resources; signed `.arboard` board packages can be imported offline or from a signed catalogue, checked for signatures/digests/host/protocol/firmware ranges and board identity, updated, rolled back, disabled or restored to built-in. Foreground/acquisition/recording/playback locks the running version; a staged version is enabled only by explicit confirmation after the session. External packages are rejected if they request hardware writes.
+- **Board/package tooling**: built-in resource manifest and manifest-driven packaging coverage for boards, readout schemes, profiles, examples and bilingual help; offline board discovery and compatibility status; invalid/missing examples, legacy draft support and unsigned test packages are not promoted to official assets.
+- **Branding**: SMIL logo artwork in the title bar and welcome page, a fixed multi-size application icon, and light/dark wordmark selection based on actual background; old icon retained as fallback. Theme/DPI-aware image cache.
+- **Manual and resource refresh**: current-version manuals and changelog at 1.2.0; 1239 bilingual message pairs and 10 help-page pairs.
+
+### Changed and fixed
+
+- Left activity bar navigation and the command palette now reach all pages and execute the selected command exactly once; selection and highlighting stay unique across simulated, empty, capture and playback states. Disabled actions explain their reason in both languages, while navigation and stop actions remain available.
+- Software, board and firmware settings/caches/network consent remain independent; catalog source drafts are committed only explicitly.
+- Board package revocation covers both top-level `revoked[]` and item-level `revoked` across offline import, download completion, enable, rollback, staged confirmation and restart recovery; a revoked staged package cannot be enabled.
+- Component compatibility and discovery follow reported identity, revision, geometry, protocol, mapping, capabilities and host/firmware ranges; multi-revision packages are kept separate; registry/cache recovery distinguishes missing, invalid and valid entries.
+- Version metadata, tests and current manuals updated to 1.2.0; version-related tests decoupled from the running app version.
+
+### Verification
+
+- Update/extension fixture suite: 65/65 (software 29, component 22, update service 12, firmware 2) plus two additional valid-cache/old-sequence checks.
+- Update/extension source suites: software 16/16, components 7/7, integration 4/4, earlier-round core 5/5, UI 12/12, rework 8/8 and 4/4; navigation 33/33 and command palette 8/8; retained bilingual regressions core 13/13, state 6/6, rework 23/23, validator 16/16.
+- 60 s simulated dual-board recording (500 Hz + 10 Hz) through 12 update/theme/language rounds: 30,136 + 602 frames, zero gaps and bad CRCs; bilingual comments/resources and 18 installer static checks pass; self-check 10/10 in each language.
+- Package 1.2.0: installer 51,883,593 bytes (SHA-256 `e91318313ab7d451f024e349accdf48e4cb3eddf2af3e57085e2c4a9fa8e8670`), portable ZIP 75,348,997 bytes (SHA-256 `6c4f0311da4e8098843d1e9be7ccbaef1d8fac4a539ba26f3d602abb8358af7b`), package EXE 6,658,514 bytes (SHA-256 `c27de92ad3391af6158a5a971a0cafe4a75845a2203a9b7a8e3e4517258d2ad8`). Extracted EXE reports 1.2.0 and self-check 10/10 in both languages; ZIP has 337 entries, all CRC-checked; installer ProductVersion 1.2.0 and NotSigned.
+
+### Not verified
+
+Real L1 hardware, USB/UART transport, hot-plug, measurement accuracy and long-term stability; actual installer install/upgrade/uninstall; real mixed-DPI displays; macOS/Linux/arm64; real HTTPS catalogue/certificate/redirect handling, production update sources/signing and component updates on hardware. Known open issues: H03, H04 (host), F06, F07 (firmware).
+
 ## 1.1.0 · 2026-12-27
 
 First public Windows x64 release; includes the accepted bilingual host source, bilingual firmware documentation and the repository home pages. The firmware has its own version (1.0.1 candidate); 1.1.0 is the desktop app version.

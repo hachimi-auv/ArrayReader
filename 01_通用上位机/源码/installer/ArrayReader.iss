@@ -34,6 +34,7 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
+SetupIconFile=..\assets\brand\ArrayReader.ico
 ; ZH: 语言选择对话框出现在许可、路径、快捷方式等欢迎/任务正文之前。
 ; EN: The language dialog appears before the license/path/shortcut welcome and task pages.
 ShowLanguageDialog=yes
@@ -71,8 +72,8 @@ Name: "changelanguage"; Description: "{cm:ChangeLanguageTask}"; Flags: unchecked
 Source: "{#ARRAYREADER_INPUT_DIR}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\ArrayReader"; Filename: "{app}\ArrayReader.exe"
-Name: "{autodesktop}\ArrayReader"; Filename: "{app}\ArrayReader.exe"; Tasks: desktopicon
+Name: "{autoprograms}\ArrayReader"; Filename: "{app}\ArrayReader.exe"; IconFilename: "{app}\ArrayReader.exe"
+Name: "{autodesktop}\ArrayReader"; Filename: "{app}\ArrayReader.exe"; IconFilename: "{app}\ArrayReader.exe"; Tasks: desktopicon
 ; ZH: 快捷方式不带 --lang，临时语言只属于命令行这一次运行。
 ; EN: The shortcut carries no --lang; a temporary language is only for one command-line run.
 

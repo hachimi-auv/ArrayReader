@@ -2,16 +2,16 @@
 
 [English](install-update.md) · 简体中文
 
-> 当前发布：**ArrayReader 1.1.0**（Windows x64，2026-12-27）。安装器与便携 ZIP 在 GitHub Releases 上。源码检查与包自检已通过；安装器未在干净机器实际安装，真实硬件未验证。
+> 当前发布：**ArrayReader 1.2.0**（Windows x64，2026-12-27）。安装器与便携 ZIP 在 GitHub Releases 上。源码检查与包自检已通过；安装器未在干净机器实际安装，真实硬件未验证。旧 1.1.0 发布及附件保持不变。
 
 ## 下载与安装
 
-- **安装器（推荐）：**[ArrayReader-1.1.0-win-x64-setup.exe](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.1.0/ArrayReader-1.1.0-win-x64-setup.exe)，51,184,927 字节，SHA-256 `8c7ddeca5439cf3531b42d57fa5c4a3b75af9468436b4d44ae3b561c59cb22ca`。Inno Setup 6 向导提供简体中文 / English，按用户安装。
-- **便携 ZIP：**[ArrayReader-1.1.0-win-x64.zip](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.1.0/ArrayReader-1.1.0-win-x64.zip)，74,628,678 字节，SHA-256 `e576bfcec35aff56c3c1f2e38accd55552fb2fcd9f406c609528ec0450b38b8a`。请完整解压 `ArrayReader-1.1.0-win-x64` 文件夹，保持 `_internal` 与 `ArrayReader.exe` 同级。
-- **校验值：**[SHA256SUMS.txt](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.1.0/SHA256SUMS.txt)。包内 `ArrayReader.exe` 为 6,418,824 字节，SHA-256 `d17c0a591aa14a7a929204bd44aa3ff5db502b50da99ba9bf58a9858b1bceced`。
-- **全部发布：**[github.com/hachimi-auv/ArrayReader/releases](https://github.com/hachimi-auv/ArrayReader/releases)。旧 1.0.0 ZIP 是历史归档，1.1.0 已取代它。
+- **安装器（推荐）：**[ArrayReader-1.2.0-win-x64-setup.exe](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.2.0/ArrayReader-1.2.0-win-x64-setup.exe)，51,883,593 字节，SHA-256 `e91318313ab7d451f024e349accdf48e4cb3eddf2af3e57085e2c4a9fa8e8670`。Inno Setup 6 向导提供简体中文 / English，按用户安装。
+- **便携 ZIP：**[ArrayReader-1.2.0-win-x64.zip](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.2.0/ArrayReader-1.2.0-win-x64.zip)，75,348,997 字节，SHA-256 `6c4f0311da4e8098843d1e9be7ccbaef1d8fac4a539ba26f3d602abb8358af7b`。请完整解压 `ArrayReader-1.2.0-win-x64` 文件夹，保持 `_internal` 与 `ArrayReader.exe` 同级。
+- **校验值：**[SHA256SUMS.txt](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.2.0/SHA256SUMS.txt)。包内 `ArrayReader.exe` 为 6,658,514 字节，SHA-256 `c27de92ad3391af6158a5a971a0cafe4a75845a2203a9b7a8e3e4517258d2ad8`。
+- **全部发布：**[github.com/hachimi-auv/ArrayReader/releases](https://github.com/hachimi-auv/ArrayReader/releases)。1.2.0 取代 1.1.0；旧 1.1.0 与 1.0.0 ZIP 作为历史版本仍可查阅。
 
-这些包没有代码签名，Windows 可能显示 SmartScreen 提示。运行前核对 SHA-256（PowerShell：`Get-FileHash .\ArrayReader-1.1.0-win-x64-setup.exe -Algorithm SHA256`）。安装器已编译，但实际安装、升级、卸载尚未验证；便携 ZIP 可作为替代。
+这些包没有代码签名，Windows 可能显示 SmartScreen 提示。运行前核对 SHA-256（PowerShell：`Get-FileHash .\ArrayReader-1.2.0-win-x64-setup.exe -Algorithm SHA256`）。安装器已编译，但实际安装、升级、卸载尚未验证；便携 ZIP 可作为替代。
 
 ## 首次启动和语言选择
 
@@ -32,20 +32,21 @@ python -B 01_通用上位机/源码/main.py --self-check
 
 自检只使用内置虚拟板，不会打开任何串口。其余参数见[源码说明](../01_通用上位机/源码/README.md)。
 
-## 更新状态
+## 更新与扩展状态
 
-| 步骤 | 状态 |
+| 项目 | 状态 |
 |---|---|
-| 版本查询 | 源码已实现：从设备 INFO 读取固件版本；真实 USB/UART 未测。 |
-| 下载 | 只从已验收的签名源下载。生产信任库没有密钥，因此未配置正式目录。 |
-| 离线验证 | 有签名与摘要校验；内部证据只使用测试源，永不进入生产信任。 |
-| 实际烧写 | L1 V1-mini 的 `hardware_writes=false` 且 `update_capability: none_declared`，不支持。 |
+| 上位机软件 | 更新中心支持本地文件或 HTTPS 的签名目录、Stable（默认）与自愿开启的 Beta、语义版本/平台/协议检查、用户显式下载且不自动安装。生产目录与生产信任未配置；默认不联网。 |
+| 板卡支持包 | L1 V1-mini 与 SIM 资源内置并可离线使用。可从离线 `.arboard` 或签名目录导入；校验签名、摘要、主机/协议/固件范围、板型身份与撤回。采集中锁定当前版本，暂存版本需显式确认。生产板卡目录未配置；外部包不等于新增正式实板验证。 |
+| 固件（L1 V1-mini） | `hardware_writes=false`、`update_capability: none_declared`，不支持真实写入或烧写。既有固件中心目录校验保留，但生产信任库为空。 |
 
-- 上位机或固件都没有自动更新。`11_固件分发/trust/production_trust.json` 的 `keys` 列表为空；没有已签名的生产目录。不要把 GitHub 令牌或其他凭据嵌入客户端。
-- 对新版上位机，从 GitHub Releases 下载新的安装器或 ZIP，并保留录制文件和 `settings.ini`。不要原地覆盖正在运行的安装。
+- 上位机不会自动下载或安装更新。`11_固件分发/trust/production_trust.json` 的 `keys` 列表为空；没有已签名的生产软件、板卡或固件目录。不要把 GitHub 令牌或其他凭据嵌入客户端。
+- 如要配置软件更新目录，请在更新中心使用你信任的签名目录（本地文件或 HTTPS）。签名目录只对所选通道和兼容平台提供内容；生产部署仍需受控签名密钥与已发布的 HTTPS 源。
+- 升级上位机时，从 GitHub Releases 下载新的安装器或 ZIP，并保留录制文件和 `settings.ini`。软件回退到旧版需要手动保留上一份完整 onedir 目录。扩展中心支持回退板卡支持包和恢复内置版本。
 
 ## 回退与恢复
 
-- 上位机软件：关闭程序，保留录制文件和 `settings.ini`，回到上一份完整的 onedir 目录或源码快照。没有已验证的安装器回退路径。
-- 固件：本轮 L1 V1-mini 没有受支持的软件更新或烧写路径。维护者做任何有线恢复前必须先核对板型标识和硬件修订版。本轮未执行、也未验证任何实板烧写流程；不要强刷裸 BIN/HEX，不要改 BOOT 选项，也不要写入其他板型的镜像。
+- 上位机软件：关闭程序，保留录制文件和 `settings.ini`，回到上一份完整的 onedir 目录或源码快照。没有已验证的自动回滚或安装器回退路径；软件更新中心不会替换正在运行的安装。
+- 板卡支持包：在扩展中心选择先前已验证且兼容的版本，或选择“恢复内置”。暂存版本须在采集/记录/回放结束后由用户显式确认。不会更改真实硬件写入。
+- 固件：L1 V1-mini 没有受支持的软件更新或烧写路径。维护者做任何有线恢复前必须先核对板型标识和硬件修订版。不要强刷裸 BIN/HEX，不要改 BOOT 选项，也不要写入其他板型的镜像。
 - 若出现任何异常（意外文件、版本或板型不对、检查失败、写入中断），立即停止；不要继续烧写，也不要将设备用于测量。保留证据并联系维护者。

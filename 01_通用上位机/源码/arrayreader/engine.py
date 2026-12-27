@@ -177,6 +177,8 @@ class BoardRecord:
         self.ports: dict[int, str] = {}
         self.conflict = ""
         self.readonly_reason = ""
+        self.component_external = False
+        self.component_reason = ""
         self.state = "idle"
         self.session: Optional[Session] = None
         self.latest_codes: Optional[np.ndarray] = None
@@ -285,6 +287,9 @@ class Engine:
         self._last_tick = 0.0
         self.ui_draw_hz = 0.0
         self.calibrations: dict[str, dict] = {}
+        self.component_resolver = None
+        self.component_snapshot_provider = None
+        self.component_display_provider = None
 
     # ------------------------------------------------------------------ logging | ZH: ------------------------------------------------------------------ 日志记录
     def _log(self, level: str, source: str, text: str):
@@ -670,11 +675,62 @@ class Engine:
     def board_display(self, b: BoardRecord) -> str:
         if b.alias:
             return b.alias
+        provider = getattr(self, "component_display_provider", None)
+        if provider is not None:
+            try:
+                text = provider(b)
+                if text:
+                    return text
+            except Exception:
+                pass
         if b.model == 1:
             return f"L1 V1-mini #{b.uid_hex[-4:]}"
         if b.model == 0xFF01:
             return f"SIM {b.rows}×{b.cols} #{b.uid_hex[-4:]}"
         return _tr("msg.edb69df0dd88", _0=b.model, _1=b.uid_hex[-4:])
+
+    def _apply_board_policy(self, board: BoardRecord, info: P.Info):
+        # ZH: 内置 L1/SIM 的硬规则不可被外部包改写；其余型号必须由唯一启用且验证通过的外部组件通过身份/修订/映射/几何/协议/固件范围校验。
+        # EN: Hard built-in L1/SIM rules cannot be widened by external packages; other models need one enabled verified external component passing identity/revision/map/geometry/protocol/firmware checks.
+        base = ""
+        if info.model == 1:
+            if info.rows != 12 or info.cols != 12 or info.map_id != 1 or info.fmt != 1:
+                base = _tr("msg.e5331cf9d8a8")
+        elif info.model == 0xFF01 and board.source == "sim":
+            base = ""
+        else:
+            base = _tr("msg.af95f17fe634")
+        board.component_external = False
+        board.component_reason = ""
+        if base and info.model != 1 and self.component_resolver is not None:
+            try:
+                ok, why = self.component_resolver(info, board.source)
+            except Exception as exc:
+                ok, why = False, type(exc).__name__
+            board.component_reason = "" if ok else str(why or "")
+            if ok:
+                board.component_external = True
+                base = ""
+            elif board.component_reason and not board.component_reason.startswith("builtin_"):
+                base = _tr("msg.af95f17fe634") + " (" + board.component_reason + ")"
+        board.readonly_reason = base
+        board.controllable = not board.conflict and not board.readonly_reason
+
+    def recheck_component_permissions(self):
+        """ZH: 组件变更后按现有 INFO 重算空闲板权限；不重建端口/会话、不改映射、不重发 START，活动会话与录盘保持锁定配置。
+        EN: Recompute idle-board permissions from existing INFO after component changes; never rebuilds ports/sessions, changes mapping or resends START; active sessions and recordings keep their locked configuration."""
+        with self.lock:
+            for b in self.boards.values():
+                info = b.info
+                if info is None:
+                    continue
+                if b.session is not None and b.session.active:
+                    continue
+                if b.recorder is not None:
+                    continue
+                if b.state in ("capturing", "waiting_first", "starting", "stopping", "stop_unconfirmed"):
+                    continue
+                self._apply_board_policy(b, info)
 
     def _on_info(self, port: PortRuntime, frame: P.Frame, now: float):
         try:
@@ -779,15 +835,7 @@ class Engine:
             board.ports[info.role] = port.id
         port.board_key = board.key
         board.info_serial += 1
-        board.readonly_reason = ""
-        if info.model == 1:
-            if info.rows != 12 or info.cols != 12 or info.map_id != 1 or info.fmt != 1:
-                board.readonly_reason = _tr("msg.e5331cf9d8a8")
-        elif info.model == 0xFF01 and port.kind == "sim":
-            pass
-        else:
-            board.readonly_reason = _tr("msg.af95f17fe634")
-        board.controllable = not board.conflict and not board.readonly_reason
+        self._apply_board_policy(board, info)
         for d in info.temp_sources:
             if d.source_id not in board.temps:
                 board.temps[d.source_id] = TempState(d.source_id, d.kind, d.period_ms,
@@ -1146,6 +1194,9 @@ class Engine:
                 cap = min(info.max_acq, info.max_port)
             elif info.model == 1:
                 return None, _tr("msg.d8bd86becd50")
+            elif getattr(b, "component_external", False) and mode == P.MODE_P2:
+                # ZH: 外部新板只开放设备已报告的 P2 上限，不推断额外模式/速率。 EN: For new external boards only P2 within the device-reported limits is offered; no extra modes/rates are inferred.
+                cap = min(info.max_acq, info.max_port)
             else:
                 return None, _tr("msg.e32f2cf62550")
         return cap, ""
@@ -1163,6 +1214,10 @@ class Engine:
             if port is None or port.info is None:
                 return False, _tr("msg.10cbbed0e7e0")
             info = port.info
+            # ZH: 发出 START 前由引擎层按当前组件状态再次确认资格，避免禁用/回退后沿用旧权限。
+            # EN: Before START the engine re-confirms eligibility against current component state so disabled/rolled-back packages never reuse stale permission.
+            if self.component_resolver is not None:
+                self._apply_board_policy(b, info)
             if b.conflict:
                 return False, _tr("msg.b738de16d1cc", _0=b.conflict)
             if b.readonly_reason:
@@ -1280,7 +1335,7 @@ class Engine:
     # ------------------------------------------------------------------ recording | ZH:  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  记录
     def _recording_context(self, b: BoardRecord, s: Session) -> dict:
         info_main = b.info
-        return {
+        ctx = {
             "app_version": self.app_version,
             "board": {"key": b.key, "model": b.model, "uid_hex": b.uid_hex,
                       "alias": b.alias, "source": b.source,
@@ -1300,6 +1355,21 @@ class Engine:
             # A snapshot (points, units, method, version, direction) frozen at record start. | ZH: 在记录开始时冻结的快照（点、单位、方法、版本、方向）。
             "calibration": self.calibrations.get(b.key),
         }
+        # ZH: 采集时冻结实际使用的组件版本、方案、配置与映射快照；旧记录没有该字段仍可读。
+        # EN: Freeze the actually used component versions, scheme, profile and mapping snapshot at capture time; older records without it stay readable.
+        provider = getattr(self, "component_snapshot_provider", None)
+        if provider is not None:
+            try:
+                snap = provider(b)
+            except Exception:
+                snap = None
+            if isinstance(snap, dict) and snap:
+                ctx["components"] = snap
+                if snap.get("board_id"):
+                    ctx["board"]["board_id"] = snap.get("board_id")
+                if snap.get("revision"):
+                    ctx["board"]["revision"] = snap.get("revision")
+        return ctx
 
     def set_calibration(self, board_key: str, snapshot: dict | None):
         "ZH: 将校准快照绑定/取消绑定到一块板（通过 board_key）。\n\n        快照必须包含sensor_id、版本、单位、方法、方向\n        和曲线点； UI显示和录制都读取此绑定。\n\nEN: Bind/unbind a calibration snapshot to one board (by board_key).\n\n        The snapshot must contain sensor_id, version, units, method, direction\n        and the curve points; UI display and recording both read this binding."

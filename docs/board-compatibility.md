@@ -2,7 +2,7 @@
 
 English · [简体中文](board-compatibility.zh-CN.md)
 
-Status for ArrayReader 1.1.0 (2026-12-27). These are source/profile facts, not a hardware-validation claim.
+Status for ArrayReader 1.2.0 (2026-12-27). These are source/profile facts, not a hardware-validation claim.
 
 | Board ID | Hardware revision | Model | Geometry | Direction | Readout scheme | Firmware in this tree | Status |
 |---|---|---|---|---|---|---|---|
@@ -16,7 +16,7 @@ Status for ArrayReader 1.1.0 (2026-12-27). These are source/profile facts, not a
 - L1 V1-mini is a 12 × 12 board with 12 row leads and 12 column leads and 24 ports; only `ctia_adc` is registered and only forward (FWD) row-drive / column-receive is supported. Use profile `L1-12` (`05_配置组合/L1-12.json`). The board definition is `03_板卡/L1/V1-mini/board.json`; `03_板卡/L1/V1-mini/固件/version.json` records firmware 1.0.1, hardware revision V1-mini, protocol major 1 / minor 1 and build_id `dual01-1.0.1`.
 - The L1 V1-mini firmware has `hardware_writes=false` and no declared update capability. It reports only the MCU die temperature source; sensor temperature is not equipped. Do not use reverse direction on L1.
 - SIM is a draft virtual board (model 0xFF01) for simulation and playback only. SIM-24 uses `03_板卡/SIM/virtual.json` (64 ports) with `ctia_adc`; SIM-32 uses the same board with `ctia_time`; SIM-100 uses `03_板卡/SIM/large.json` (200 ports) with `ctia_adc`. Do not send SIM-only bidirectional commands to a real serial port.
-- Other boards or revisions are not registered: the application treats them as read-only and does not allow control. Never apply a profile for a different board or revision.
+- Other boards or revisions are not registered by default: the application treats them as read-only and does not allow control. Signed, compatibility-checked external `.arboard` support packages may extend support, but are not additional officially bundled hardware or hardware validation; unknown, ambiguous, mismatched or incompatible boards remain read-only, and external packages must not declare real hardware writes.
 - Board definitions have `hardware_writes=false`; this round does not test hardware or change any board definition.
 
 ## Source of truth

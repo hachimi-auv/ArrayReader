@@ -1,4 +1,4 @@
-# ArrayReader 1.1.0 · 源码与复现
+# ArrayReader 1.2.0 · 源码与复现
 
 English: [README.en.md](README.en.md)
 
@@ -26,7 +26,7 @@ cryptography 51.0.1、openpyxl 3.1.5、Pillow 12.3.0、pyinstaller 6.22.3、pyin
 三个参数都必填，没有默认版本或旧发布目录回退。脚本先调用 `tools\validate_build_input.py` 校验 EXE、
 双语词表、六主题和双语帮助；缺失或旧 1.0.0 候选会立即拒绝，不写输出。build.ps1 不再自行运行 PyInstaller，
 InputDir 应来自另行锁定工具链构建的 onedir 候选（含 ArrayReader.exe 与 _internal）。
-安装向导（本轮不运行）：`installer\build_installer.ps1 -Version <v> -InputDir <同候选> -OutputDir <输出目录> -Iscc <ISCC.exe>`。
+安装向导（另行运行）：`installer\build_installer.ps1 -Version <v> -InputDir <同候选> -OutputDir <输出目录> -Iscc <ISCC.exe>`。
 
 ## 自检
 

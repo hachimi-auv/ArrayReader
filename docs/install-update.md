@@ -2,16 +2,16 @@
 
 English · [简体中文](install-update.zh-CN.md)
 
-> Current release: **ArrayReader 1.1.0** (Windows x64, 2026-12-27). The installer and portable ZIP are on GitHub Releases. Source checks and package self-check passed; the installer has not been run on a clean machine and real hardware is not validated.
+> Current release: **ArrayReader 1.2.0** (Windows x64, 2026-12-27). The installer and portable ZIP are on GitHub Releases. Source checks and package self-check passed; the installer has not been run on a clean machine and real hardware is not validated. The previous 1.1.0 release and assets are unchanged.
 
 ## Download and install
 
-- **Installer (recommended):** [ArrayReader-1.1.0-win-x64-setup.exe](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.1.0/ArrayReader-1.1.0-win-x64-setup.exe), 51,184,927 bytes, SHA-256 `8c7ddeca5439cf3531b42d57fa5c4a3b75af9468436b4d44ae3b561c59cb22ca`. The Inno Setup 6 wizard offers 简体中文 / English and installs per-user.
-- **Portable ZIP:** [ArrayReader-1.1.0-win-x64.zip](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.1.0/ArrayReader-1.1.0-win-x64.zip), 74,628,678 bytes, SHA-256 `e576bfcec35aff56c3c1f2e38accd55552fb2fcd9f406c609528ec0450b38b8a`. Extract the whole `ArrayReader-1.1.0-win-x64` folder and keep `_internal` next to `ArrayReader.exe`.
-- **Checksums:** [SHA256SUMS.txt](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.1.0/SHA256SUMS.txt). The `ArrayReader.exe` inside the package is 6,418,824 bytes with SHA-256 `d17c0a591aa14a7a929204bd44aa3ff5db502b50da99ba9bf58a9858b1bceced`.
-- **All releases:** [github.com/hachimi-auv/ArrayReader/releases](https://github.com/hachimi-auv/ArrayReader/releases). The old 1.0.0 ZIP is a historical archive; 1.1.0 supersedes it.
+- **Installer (recommended):** [ArrayReader-1.2.0-win-x64-setup.exe](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.2.0/ArrayReader-1.2.0-win-x64-setup.exe), 51,883,593 bytes, SHA-256 `e91318313ab7d451f024e349accdf48e4cb3eddf2af3e57085e2c4a9fa8e8670`. The Inno Setup 6 wizard offers 简体中文 / English and installs per-user.
+- **Portable ZIP:** [ArrayReader-1.2.0-win-x64.zip](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.2.0/ArrayReader-1.2.0-win-x64.zip), 75,348,997 bytes, SHA-256 `6c4f0311da4e8098843d1e9be7ccbaef1d8fac4a539ba26f3d602abb8358af7b`. Extract the whole `ArrayReader-1.2.0-win-x64` folder and keep `_internal` next to `ArrayReader.exe`.
+- **Checksums:** [SHA256SUMS.txt](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.2.0/SHA256SUMS.txt). The `ArrayReader.exe` inside the package is 6,658,514 bytes with SHA-256 `c27de92ad3391af6158a5a971a0cafe4a75845a2203a9b7a8e3e4517258d2ad8`.
+- **All releases:** [github.com/hachimi-auv/ArrayReader/releases](https://github.com/hachimi-auv/ArrayReader/releases). 1.2.0 supersedes 1.1.0; 1.1.0 and the old 1.0.0 ZIP remain available as historical releases.
 
-The packages are not code-signed, so Windows may show a SmartScreen prompt. Check the SHA-256 before running (PowerShell: `Get-FileHash .\ArrayReader-1.1.0-win-x64-setup.exe -Algorithm SHA256`). The installer was compiled but an actual install, upgrade and uninstall have not yet been verified; the portable ZIP is the fallback.
+The packages are not code-signed, so Windows may show a SmartScreen prompt. Check the SHA-256 before running (PowerShell: `Get-FileHash .\ArrayReader-1.2.0-win-x64-setup.exe -Algorithm SHA256`). The installer was compiled but an actual install, upgrade and uninstall have not yet been verified; the portable ZIP is the fallback.
 
 ## First start and language
 
@@ -32,20 +32,21 @@ python -B 01_通用上位机/源码/main.py --self-check
 
 The self-check uses built-in virtual boards only and never opens a serial port. See the [source README](../01_通用上位机/源码/README.en.md) for options.
 
-## Update status
+## Update and extension status
 
-| Step | Status |
+| Area | Status |
 |---|---|
-| Version query | Source implemented: reads the firmware version from device INFO; real USB/UART is untested. |
-| Download | Only from an accepted, signed source. The production trust store has no keys, so no production catalogue is configured. |
-| Offline verification | Signature and digest verification exist; the internal evidence uses a test source only, never production trust. |
-| Actual flashing | L1 V1-mini has `hardware_writes=false` and `update_capability: none_declared`; not supported. |
+| Desktop software | The update centre supports signed local-file or HTTPS catalogues, Stable (default) and voluntary Beta channels, semantic-version/platform/protocol checks, explicit user download and no automatic installation. The production catalogue and production trust are not configured; networking is off by default. |
+| Board support packages | L1 V1-mini and SIM resources are built in and work offline. Signed `.arboard` packages can be imported offline or from a signed catalogue; signature, digest, host/protocol/firmware range, board identity and revocation are checked. Captures lock the active version; staged versions need explicit confirmation. A production board catalogue is not configured; external packages are not additional officially validated hardware. |
+| Firmware (L1 V1-mini) | `hardware_writes=false` and `update_capability: none_declared`; real firmware writes and flashing are unsupported. Existing firmware-centre catalogue verification remains, but the production trust store is empty. |
 
-- There is no automatic update for the desktop app or firmware. `11_固件分发/trust/production_trust.json` has an empty `keys` list; no production catalogue is signed. Do not embed a GitHub token or other credential in the client.
-- For a newer desktop release, download its installer or ZIP from GitHub Releases and keep recordings and `settings.ini`. Never overwrite a running installation in place.
+- The desktop app does not automatically download or install updates. `11_固件分发/trust/production_trust.json` has an empty `keys` list; no production software, board or firmware catalogue is signed. Do not embed a GitHub token or other credential in the client.
+- To configure a software catalogue, use the update centre with a signed catalogue you trust (local file or HTTPS). A signed catalogue is only offered for the selected channel and compatible platform. Production deployments still need controlled signing keys and a published HTTPS source.
+- For a newer desktop release, download its installer or ZIP from GitHub Releases and keep recordings and `settings.ini`. Software rollback to an older release is manual: keep a previous complete onedir folder. The extension centre supports rolling back a board support package and restoring the built-in version.
 
 ## Rollback and recovery
 
-- Desktop software: close the application, keep your recording files and `settings.ini`, and return to the previous complete onedir folder or source snapshot. No installer rollback path has been validated.
-- Firmware: L1 V1-mini has no supported software update or flashing path in this round. A maintainer must verify the board ID and hardware revision before any wired recovery. No hardware flashing procedure was executed or validated here; do not use raw BIN/HEX flashing, change BOOT options, or write another board's image.
+- Desktop software: close the application, keep your recording files and `settings.ini`, and return to the previous complete onedir folder or source snapshot. No automatic desktop rollback or installer rollback path has been validated; the software update centre does not replace the running installation.
+- Board support packages: in the extension centre, choose a previously verified compatible version or **Restore built-in**. Staged versions require explicit confirmation after capture/recording/playback ends. No action changes real hardware writes.
+- Firmware: L1 V1-mini has no supported software update or flashing path. A maintainer must verify the board ID and hardware revision before any wired recovery. Do not use raw BIN/HEX flashing, change BOOT options, or write another board's image.
 - If anything unexpected happens (unexpected file, wrong version or board, failed check, interrupted write), stop; do not continue flashing and do not put the device into measurement use. Keep the evidence and contact the maintainer.

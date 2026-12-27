@@ -38,6 +38,7 @@ ICONS = {
     "chevron": "M8 5l6 7-6 7",
     "arrow": "M4 12h16M13 5l7 7-7 7",
     "close": "M5 5l14 14M19 5L5 19",
+    "extensions": "M4 4h6v6H4zM4 14h6v6H4zM14 4h6v6h-6zM17 13v8M13 17h8",
 }
 
 
@@ -104,6 +105,12 @@ def stylesheet(c):
     QLabel#figure{font-family:Consolas;font-weight:600;font-size:18pt;}
     QLabel#figureSmall{font-family:Consolas;font-weight:600;font-size:13pt;}
     QLabel#badge{color:%(text)s;background:%(selected)s;border:1px solid %(border)s;border-radius:4px;padding:3px 7px;}
+    QPushButton:disabled, QPushButton#mainAction:disabled, QPushButton#danger:disabled, QPushButton#primary:disabled, QPushButton#paletteButton:disabled, QPushButton#tab:disabled, QPushButton#link:disabled { background:%(selected)s; color:%(weak)s; border:1px dashed %(weak)s; }
+    QPushButton#railButton:disabled { background:%(nav)s; color:%(weak)s; border:0; border-left:2px dashed %(weak)s; }
+    QComboBox:disabled, QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled { background:%(selected)s; color:%(weak)s; border:1px dashed %(weak)s; }
+    QComboBox:disabled::drop-down { border:0; }
+    QCheckBox:disabled, QRadioButton:disabled, QLabel:disabled { color:%(weak)s; }
+    QTreeWidget:disabled, QListWidget:disabled { color:%(weak)s; }
     QLabel#badgeWarn{color:%(warn)s;background:%(selected)s;border:1px solid %(border)s;border-radius:4px;padding:3px 7px;}
     QLabel#badgeErr{color:%(error)s;background:%(selected)s;border:1px solid %(border)s;border-radius:4px;padding:3px 7px;}
     QLabel#badgeOk{color:%(ok)s;background:%(selected)s;border:1px solid %(border)s;border-radius:4px;padding:3px 7px;}

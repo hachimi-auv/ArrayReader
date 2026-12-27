@@ -35,4 +35,4 @@ At this stage, we are only designing based on downloading and guidance. USB1 is 
 
 ---
 
-**ArrayReader 1.1.0 actual interface**: The above text appears in the wiring wizard area of ​​"Firmware Center". The current version does not have a real burning entrance; L1 only views and downloads. The small characters under the device name only use one sentence to update the status without pop-up windows.
+**ArrayReader 1.2.0 actual interface**: The above text appears in the wiring wizard area of ​​"Firmware Center". The current version does not have a real burning entrance; L1 only views and downloads. The small characters under the device name only use one sentence to update the status without pop-up windows.

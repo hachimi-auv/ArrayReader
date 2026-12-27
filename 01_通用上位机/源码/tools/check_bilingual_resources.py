@@ -27,7 +27,8 @@ def check():
     if cjk: report["ok"] = False; report["errors"].append("CJK in en catalog: " + str(cjk[:20]))
     used = set()
     for p in (SRC / "arrayreader").rglob("*.py"):
-        used |= set(re.findall(r'_tr\(\s*"(msg\.[0-9a-f]+)"', p.read_text(encoding="utf-8")))
+        # ZH: 检查所有字面量翻译键（含新增的 ui.update/ui.extensions 等），以点结尾的是动态前缀。 EN: Check all literal translation keys (including new ui.update/ui.extensions); dot-terminated keys are dynamic prefixes.
+        used |= {k for k in re.findall(r'_tr\(\s*"([^"]+)"', p.read_text(encoding="utf-8")) if not k.endswith(".")}
     missing = used - set(zh)
     report["counts"]["used_ids"] = len(used)
     if missing: report["ok"] = False; report["errors"].append("used ids missing: " + str(sorted(missing)[:10]))

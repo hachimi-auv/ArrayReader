@@ -6,21 +6,21 @@
 
 - 仓库：<https://github.com/hachimi-auv/ArrayReader>
 - 最新上位机发布：<https://github.com/hachimi-auv/ArrayReader/releases/latest>
-- 上位机 1.1.0 发布：<https://github.com/hachimi-auv/ArrayReader/releases/tag/host-v1.1.0>
+- 上位机 1.2.0 发布：<https://github.com/hachimi-auv/ArrayReader/releases/tag/host-v1.2.0>
 - 固件 1.0.1 候选：<https://github.com/hachimi-auv/ArrayReader/releases/tag/fw-L1-V1-mini-v1.0.1>
 - 主图：[docs/images/arrayreader-main-zh-CN.png](images/arrayreader-main-zh-CN.png)（12 × 12 模拟数据）
 
 ## 一段话简介
 
-ArrayReader 是面向无源电阻传感器阵列的 Windows 上位机与 L1 V1-mini 固件。它能显示 12 × 12 电阻热图、记录回放，并在有匹配的传感器标定曲线时估算压力。界面支持简体中文和 English；1.1.0 安装器和便携 ZIP 在 GitHub Releases。源码与离线检查已通过，实板验证仍待进行。
+ArrayReader 是面向无源电阻传感器阵列的 Windows 上位机与 L1 V1-mini 固件。它能显示 12 × 12 电阻热图、记录回放，并在有匹配的传感器标定曲线时估算压力。界面支持简体中文和 English，并提供软件更新中心与板卡扩展中心；1.2.0 安装器和便携 ZIP 在 GitHub Releases。源码与离线检查已通过，实板验证仍待进行。
 
 ## 中文短帖
 
-> 找到一个无源电阻传感器阵列读出工具 ArrayReader：Windows 上位机 + L1 V1-mini（12×12）固件，中英双语，支持电阻热图、时序曲线、记录回放和压力标定。1.1.0 已发布，有安装版和便携 ZIP；源码与离线检查已通过，实板仍待验证。https://github.com/hachimi-auv/ArrayReader
+> 找到一个无源电阻传感器阵列读出工具 ArrayReader：Windows 上位机 + L1 V1-mini（12×12）固件，中英双语，支持电阻热图、时序曲线、记录回放、压力标定以及软件更新/扩展中心。1.2.0 已发布，有安装版和便携 ZIP；源码与离线检查已通过，实板仍待验证。https://github.com/hachimi-auv/ArrayReader
 
 ## 英文短帖
 
-> ArrayReader reads 12 × 12 passive resistive sensor arrays: a bilingual Windows desktop app (heatmap, recording/replay, calibration) plus L1 V1-mini firmware. The 1.1.0 installer and portable ZIP are available; source/offline checks passed, hardware validation is pending. https://github.com/hachimi-auv/ArrayReader
+> ArrayReader reads 12 × 12 passive resistive sensor arrays: a bilingual Windows desktop app (heatmap, recording/replay, calibration, software/extension centres) plus L1 V1-mini firmware. The 1.2.0 installer and portable ZIP are available; source/offline checks passed, hardware validation is pending. https://github.com/hachimi-auv/ArrayReader
 
 ## 发到哪里
 
@@ -35,6 +35,6 @@ ArrayReader 是面向无源电阻传感器阵列的 Windows 上位机与 L1 V1-m
 
 ## 分享时请带上这些限制
 
-- 1.1.0 是未签名的 Windows x64 构建。运行前请核对 SHA-256；安装、升级、卸载没有在干净机器上实际验证。
+- 1.2.0 是未签名的 Windows x64 构建。运行前请核对 SHA-256；安装、升级、卸载没有在干净机器上实际验证。
 - 固件 1.0.1 是离线验证候选。真实 L1 硬件、USB/UART、精度和长期稳定性未测；板端写入路径关闭。
 - 已知未关闭问题：H03、H04（上位机），F06、F07（固件）。仓库尚未选定开源许可证。

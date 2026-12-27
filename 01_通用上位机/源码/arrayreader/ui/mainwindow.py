@@ -3,6 +3,7 @@ from __future__ import annotations
 from ..i18n import tr as _tr
 from .. import i18n as _i18n
 
+import hashlib
 import html
 import json
 import math
@@ -10,7 +11,7 @@ import os
 import threading
 import time
 from collections import deque
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -18,7 +19,7 @@ import numpy as np
 from PySide6.QtCore import (Qt, QTimer, QSettings, QPointF, QRectF, QSize, QUrl,
                             QStandardPaths, QEvent, QLocale)
 from PySide6.QtGui import (QAction, QColor, QFont, QKeySequence, QShortcut, QPainter,
-                           QPixmap, QImage, QGuiApplication, QDesktopServices)
+                           QPixmap, QImage, QGuiApplication, QDesktopServices, QIcon, QBrush)
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QGridLayout, QPushButton, QLabel, QFrame, QSplitter, QTreeWidget, QTreeWidgetItem,
     QPlainTextEdit, QComboBox, QCheckBox, QSlider, QStackedWidget, QScrollArea, QListWidget,
@@ -37,10 +38,17 @@ from .. import recorder as recmod
 from .. import simulator as simmod
 from ..engine import Engine, BoardRecord, TempState
 from ..firmware_service import FirmwareService
+from ..software_update import SoftwareUpdateService, download_verified_asset, _os_norm, _arch_norm, _range_tuple, _utc
+from ..components import (ComponentManager, ComponentError, fetch_component_catalog, ComponentCatalogCache,
+                          component_catalog_effective_items, package_matches_catalog_item, validate_component_archive_bytes,
+                          component_catalog_item_state, _range_contains, catalog_digest, _geometry_pair,
+                          firmware_version_bounds)
 from .theme import (load_all as load_themes, theme_names, resolve, icon,
                     stylesheet as theme_qss)
 from .widgets import HeatmapWidget, LinePlot
 from ..version import APP_NAME, APP_VERSION, PROTOCOL_VERSION, ORGANIZATION
+from ..brand_contract import BRAND_SYMBOL, wordmark_for_background
+from .branding import BrandImageCache
 
 
 # ZH: 构造函数若收到 tr() 的带消息-ID 字符串则记录显式绑定；普通用户字符串不会。
@@ -72,10 +80,10 @@ QLabel = _BoundQLabel
 QPushButton = _BoundQPushButton
 QCheckBox = _BoundQCheckBox
 
-PAGE_WELCOME, PAGE_HEAT, PAGE_TREND, PAGE_CAL, PAGE_REC, PAGE_HEALTH, PAGE_DIAG, PAGE_FW, PAGE_HELP = range(9)
-PAGE_NAMES = [_tr("msg.79cc871ca992"), _tr("msg.bc43f84d3913"), _tr("msg.376df657e6c7"), _tr("msg.a2ae3ee8e5d2"), _tr("msg.9058a1c2c59e"), _tr("msg.28ff5ffe95bb"), _tr("msg.e0b478941707"), _tr("msg.77cbfc012be0"), _tr("msg.adf465ebf0e6")]
+PAGE_WELCOME, PAGE_HEAT, PAGE_TREND, PAGE_CAL, PAGE_REC, PAGE_HEALTH, PAGE_DIAG, PAGE_FW, PAGE_HELP, PAGE_EXTENSIONS = range(10)
+PAGE_NAMES = [_tr("msg.79cc871ca992"), _tr("msg.bc43f84d3913"), _tr("msg.376df657e6c7"), _tr("msg.a2ae3ee8e5d2"), _tr("msg.9058a1c2c59e"), _tr("msg.28ff5ffe95bb"), _tr("msg.e0b478941707"), _tr("msg.77cbfc012be0"), _tr("msg.adf465ebf0e6"), _tr("ui.extensions.title")]
 PAGE_TITLES = [_tr("msg.79cc871ca992"), _tr("msg.66606228cf51"), _tr("msg.d261a2c42b5c"), _tr("msg.992ad26bdbfa"), _tr("msg.014a69a35799"), _tr("msg.de62d2da5d06"),
-               _tr("msg.e0b478941707"), _tr("msg.7cd8dfb23fa9"), _tr("msg.adf465ebf0e6")]
+               _tr("msg.e0b478941707"), _tr("msg.7cd8dfb23fa9"), _tr("msg.adf465ebf0e6"), _tr("ui.extensions.title")]
 
 STATE_CN = {
     "idle": _tr("msg.c51d50bc7305"), "starting": _tr("msg.7e0798ca5201"), "waiting_first": _tr("msg.296088b7cb72"),
@@ -107,7 +115,8 @@ def short_uid(uid_hex: str) -> str:
 
 class MainWindow(QMainWindow):
     def __init__(self, settings: QSettings | None = None, *, engine: Engine | None = None,
-                 firmware_service: FirmwareService | None = None, language: str | None = None):
+                 firmware_service: FirmwareService | None = None, language: str | None = None,
+                 software_service: SoftwareUpdateService | None = None, components_manager: ComponentManager | None = None):
         super().__init__()
         self.settings = settings if settings is not None else QSettings(
             QSettings.IniFormat)
@@ -153,6 +162,34 @@ class MainWindow(QMainWindow):
         cache_root = Path(QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation)
                           or (Path.home() / ".arrayreader"))
         self.fw = firmware_service or FirmwareService(cache_root / "firmware")
+        self._cache_root = cache_root
+        self.software = software_service or SoftwareUpdateService(self.settings, cache_root / "software_updates", trust=self.fw.trust)
+        self.components = components_manager or ComponentManager(cache_root / "components", trust=self.fw.trust)
+        self._match_cache = {}
+        self._locked_boards = {}
+        self._ext_entries = []
+        self._ext_catalog_items = []
+        self._ext_catalog_doc = None
+        self._ext_catalog_loading = False
+        self._ext_catalog_error = ""
+        self._ext_install_state = {}
+        self._disc_sig = None
+        self._software_auto_checked = False
+        self._component_transfer = None
+        self._ext_catalog_generation = 0
+        self._ext_install_generation = 0
+        self._ext_catalog_source_used = ""
+        self._ext_source_committed = ""
+        self._ext_catalog_request_source = ""
+        self._ext_catalog_auto_sig = None
+        self._ext_ui_sig = None
+        self._component_state_sig = None
+        self._ext_catalog_cache = ComponentCatalogCache(cache_root / "component_catalog", trust=self.components.trust)
+        # ZH: 离线首启先从仍有效的磁盘目录缓存吸收撤回知识，确保未打开扩展页也不会遗漏。 EN: Absorb revocations from still-valid on-disk catalog caches at startup so offline use cannot miss them before opening Extensions.
+        self._absorb_cached_catalog_revocations()
+        self.engine.component_resolver = self._engine_component_decision
+        self.engine.component_snapshot_provider = self._component_snapshot_for_board
+        self.engine.component_display_provider = self._engine_component_display
         self.page = PAGE_WELCOME
         self.selected_key = None
         self.capture_settings = {}
@@ -180,6 +217,7 @@ class MainWindow(QMainWindow):
         self._last_fw_ctx_sig = None
         self._replay_speed = 1.0
         self._pending_arrow = False
+        self._brand_cache = BrandImageCache()
         _i18n.begin_binding_capture()
         self._build_ui()
         if self._theme_resource_warning:
@@ -196,6 +234,8 @@ class MainWindow(QMainWindow):
         self._set_page(PAGE_WELCOME if not self.engine.boards else PAGE_HEAT)
         self.refresh()
         self._text_bindings = _i18n.end_binding_capture()
+        self._bind_page_title(PAGE_TITLES[self.page])
+        QTimer.singleShot(0, self._software_auto_check)
 
     # ------------------------------------------------------------------ UI helpers | ZH: ------------------------------------------------------------------ UI 助手
     def _btn(self, parent, text="", ico=None, tip="", callback=None, role="", checkable=False):
@@ -222,6 +262,70 @@ class MainWindow(QMainWindow):
         if name:
             lab.setObjectName(name)
         return lab
+
+    def _welcome_mark_width(self) -> int:
+        # ZH: 宽窗初始 120 逻辑像素，窄一些缩小到 100，再窄则隐藏，避免挤压标题。
+        # EN: Wide window 120 logical px, medium shrink to 100, narrower hide to avoid crowding the title.
+        w = int(self.width())
+        if w >= 1080:
+            return 120
+        if w >= 760:
+            return 100
+        return 0
+
+    def _refresh_brand_art(self) -> None:
+        # ZH: 只在主题/DPR/尺寸变化时调用；不进入 33 ms refresh。缓存按 (资源,宽,高,主题,DPR)。
+        # EN: Called only on theme/DPR/size change, never from the 33 ms refresh; cached by asset/size/theme/DPR.
+        if not hasattr(self, "logo_btn") or not hasattr(self, "welcome_wordmark"):
+            return
+        cache = getattr(self, "_brand_cache", None)
+        if cache is None:
+            return
+        try:
+            dpr = float(self.devicePixelRatioF()) or 1.0
+        except Exception:
+            dpr = 1.0
+        bg = str((getattr(self, "colors", None) or {}).get("bg", "#ffffff"))
+        theme_key = str(getattr(self, "theme_id", "")) + "|" + bg
+        try:
+            sym = cache.pixmap(BRAND_SYMBOL, height=22, dpr=dpr, theme_key=theme_key)
+            if sym is not None:
+                self.logo_btn.setIcon(QIcon(sym))
+                self.logo_btn.setIconSize(QSize(max(1, round(sym.width() / dpr)), max(1, round(sym.height() / dpr))))
+                self.logo_btn.setProperty("brand_icon", "loaded")
+            else:
+                self.logo_btn.setIcon(QIcon())
+                self.logo_btn.setProperty("brand_icon", "missing")
+            width = self._welcome_mark_width()
+            if width > 0:
+                asset = wordmark_for_background(bg)
+                pm = cache.pixmap(asset, width=width, dpr=dpr, theme_key=theme_key)
+            else:
+                asset = ""
+                pm = None
+            if pm is not None:
+                self.welcome_wordmark.setPixmap(pm)
+                self.welcome_wordmark.setFixedSize(QSize(max(1, round(pm.width() / dpr)), max(1, round(pm.height() / dpr))))
+                self.welcome_wordmark.setProperty("brand_asset", asset)
+                self.welcome_wordmark.setVisible(True)
+            else:
+                self.welcome_wordmark.clear()
+                self.welcome_wordmark.setProperty("brand_asset", asset)
+                self.welcome_wordmark.setVisible(False)
+        except Exception:
+            pass
+
+    def _report_brand_failures(self) -> None:
+        # ZH: 材质缺失/损坏只记一条日志并保留 ArrayReader 文字按钮与可用窗口。
+        # EN: Missing/corrupt artwork logs once only; keep the ArrayReader text button and usable window.
+        try:
+            fails = list(getattr(getattr(self, "_brand_cache", None), "failures", []) or [])
+            old = getattr(self, "_brand_failure_count", 0)
+            if len(fails) > old:
+                self._brand_failure_count = len(fails)
+                self._log("WARN", _tr("ui.brand.category"), _tr("ui.brand.unavailable", _0=", ".join(fails)))
+        except Exception:
+            pass
 
     def _box(self, parent=None, vertical=True, margin=0, spacing=0):
         lay = QVBoxLayout(parent) if vertical else QHBoxLayout(parent)
@@ -257,6 +361,8 @@ class MainWindow(QMainWindow):
         self.logo_btn = QPushButton(" ArrayReader")
         self.logo_btn.setFlat(True)
         self.logo_btn.setToolTip(_tr("msg.7b4e49131017"))
+        self.logo_btn.setAccessibleName(_tr("msg.7b4e49131017"))
+        self.logo_btn.setProperty("brand_symbol", "top")
         self.logo_btn.clicked.connect(lambda: self._set_page(PAGE_WELCOME))
         top.addWidget(self.logo_btn)
         self.badge = self._label(_tr("msg.211357d22f4d"), "badge")
@@ -306,9 +412,19 @@ class MainWindow(QMainWindow):
             b.setIconSize(QSize(21, 21))
             b.setToolTip(tip)
             b.setAccessibleName(tip)
-            b.clicked.connect(lambda i=i: self._set_page(i))
+            b.clicked.connect(lambda checked=False, page=i: self._set_page(page))
             rl.addWidget(b)
             self.rail_buttons.append(b)
+        self.rail_extensions = QPushButton()
+        self.rail_extensions.setObjectName("railButton")
+        self.rail_extensions.setCheckable(True)
+        self.rail_extensions.setFixedSize(44, 42)
+        self.rail_extensions.setIcon(icon("extensions", self.colors.get("text", "#222222")))
+        self.rail_extensions.setIconSize(QSize(21, 21))
+        self.rail_extensions.setToolTip(_tr("ui.extensions.title"))
+        self.rail_extensions.setAccessibleName(_tr("ui.extensions.title"))
+        self.rail_extensions.clicked.connect(lambda checked=False: self._set_page(PAGE_EXTENSIONS))
+        rl.addWidget(self.rail_extensions)
         rl.addStretch(1)
         self.rail_settings = QPushButton()
         self.rail_settings.setObjectName("railButton")
@@ -379,6 +495,15 @@ class MainWindow(QMainWindow):
         self.tree.setContextMenuPolicy(Qt.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._tree_context_menu)
         sl.addWidget(self.tree, 1)
+        self.ext_discovery = QPushButton("")
+        self.ext_discovery.setObjectName("link")
+        self.ext_discovery.clicked.connect(self._open_extensions_from_discovery)
+        self.ext_discovery.setVisible(False)
+        sl.addWidget(self.ext_discovery)
+        self.ext_discovery_note = self._label("", "tiny")
+        self.ext_discovery_note.setWordWrap(True)
+        self.ext_discovery_note.setVisible(False)
+        sl.addWidget(self.ext_discovery_note)
 
         row = QHBoxLayout()
         self.btn_experience = QPushButton(_tr("msg.32486aa113e6"))
@@ -493,6 +618,12 @@ class MainWindow(QMainWindow):
         sb = QHBoxLayout(self.statusbar)
         sb.setContentsMargins(4, 0, 4, 0)
         sb.setSpacing(2)
+        self.sb_update = QPushButton("")
+        self.sb_update.setFlat(True)
+        self.sb_update.setObjectName("sb_update")
+        self.sb_update.clicked.connect(self._open_software_updates)
+        self.sb_update.setVisible(False)
+        sb.addWidget(self.sb_update)
         self.sb_items = {}
         for name in ("board", "proto", "mode", "request", "rate", "recv", "draw", "gap", "record"):
             lab = QLabel("—")
@@ -526,16 +657,31 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self._build_diagnostics_page())
         self.stack.addWidget(self._build_firmware_page())
         self.stack.addWidget(self._build_help_page())
+        self.stack.addWidget(self._build_extensions_page())
 
     def _build_welcome(self):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(32, 22, 32, 22)
         lay.addStretch(1)
-        t = self._label("ArrayReader", "heading")
-        t.setStyleSheet("font-size:22pt;font-weight:600;background:transparent;")
-        lay.addWidget(t)
-        lay.addWidget(self._label(_tr("msg.785b9a42802c"), "small"))
+        self.welcome_header = QHBoxLayout()
+        self.welcome_header.setSpacing(12)
+        self.welcome_heading = QVBoxLayout()
+        self.welcome_heading.setSpacing(2)
+        self.welcome_title = self._label("ArrayReader", "heading")
+        self.welcome_title.setStyleSheet("font-size:22pt;font-weight:600;background:transparent;")
+        self.welcome_title.setWordWrap(False)
+        self.welcome_heading.addWidget(self.welcome_title)
+        self.welcome_subtitle = self._label(_tr("msg.785b9a42802c"), "small")
+        self.welcome_heading.addWidget(self.welcome_subtitle)
+        self.welcome_header.addLayout(self.welcome_heading, 1)
+        self.welcome_wordmark = QLabel()
+        self.welcome_wordmark.setObjectName("welcomeBrand")
+        self.welcome_wordmark.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.welcome_wordmark.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.welcome_wordmark.setProperty("brandRole", "welcome")
+        self.welcome_header.addWidget(self.welcome_wordmark, 0, Qt.AlignRight | Qt.AlignVCenter)
+        lay.addLayout(self.welcome_header)
         intro = self._label(_tr("msg.18ca3608bfc3"), "")
         intro.setWordWrap(True)
         lay.addWidget(intro)
@@ -1015,6 +1161,9 @@ class MainWindow(QMainWindow):
         if persist:
             self.settings.setValue("theme", key)
             self.settings.sync()
+        self._refresh_brand_art()
+        self._report_brand_failures()
+        self._tree_sig = None
         self.update()
 
     def _open_theme_picker(self):
@@ -1100,7 +1249,34 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
         self._sync_language_buttons()
+        try:
+            self._retranslate_extensions_static()
+        except Exception:
+            pass
         self.refresh()
+
+    def _retranslate_extensions_static(self):
+        # ZH: 扩展页的下拉/占位/表头不来自绑定构造器，语言切换时显式重设。 EN: Extensions page combo/placeholder/header text is not constructor-bound; reset it explicitly on language change.
+        if not hasattr(self, "ext_filter"):
+            return
+        self.ext_search.setPlaceholderText(_tr("ui.extensions.search"))
+        labels = [( _tr("ui.extensions.filter.all"), "all"), (_tr("ui.extensions.filter.installed"), "installed"),
+                  (_tr("ui.extensions.filter.available"), "available"), (_tr("ui.extensions.filter.updatable"), "updatable"),
+                  (_tr("ui.extensions.filter.compatible"), "compatible"), (_tr("ui.extensions.filter.incompatible"), "incompatible")]
+        for i, (label, key) in enumerate(labels):
+            if i < self.ext_filter.count():
+                self.ext_filter.setItemText(i, label)
+        self.ext_tree.setHeaderLabels([_tr("ui.extensions.col.extension"), _tr("ui.extensions.col.board"), _tr("ui.extensions.col.version")])
+        self.ext_source_edit.setPlaceholderText(_tr("ui.update.source.placeholder"))
+        self._update_ext_source_note()
+        self.ext_allow_test.setText(_tr("ui.extensions.allow_test"))
+        if hasattr(self, "ext_allow_network"):
+            self.ext_allow_network.setText(_tr("ui.extensions.network_allow"))
+        self.ext_check_btn.setText(_tr("ui.extensions.check_catalog"))
+        self.ext_import_btn.setText(_tr("ui.extensions.import"))
+        self.rail_extensions.setToolTip(_tr("ui.extensions.title"))
+        self.rail_extensions.setAccessibleName(_tr("ui.extensions.title"))
+        self._refresh_extensions(True, force=True)
 
     def _switch_language_dialog(self) -> None:
         """ZH: 设置对话框里的语言入口。 EN: Language entry in the settings dialog."""
@@ -1109,9 +1285,20 @@ class MainWindow(QMainWindow):
         dlg.deleteLater()
 
     def _open_palette(self):
+        # ZH: 面板关闭后才执行所选项一次；Esc/取消/无匹配时 choice 为 None，不执行任何动作。
+        # EN: Execute the chosen command exactly once after the panel closes; Esc/cancel/no match leaves choice None and does nothing.
         dlg = CommandPalette(self)
-        dlg.exec()
-        dlg.deleteLater()
+        choice = None
+        try:
+            dlg.exec()
+            choice = dlg.choice if callable(dlg.choice) else None
+        finally:
+            dlg.deleteLater()
+        if choice is not None:
+            try:
+                choice()
+            except Exception as exc:
+                self._log("ERROR", _tr("ui.palette.command_error"), "%s: %s" % (type(exc).__name__, exc))
 
     def _toggle_side(self):
         self._side_override = not self.side.isVisible()
@@ -1154,21 +1341,58 @@ class MainWindow(QMainWindow):
         super().resizeEvent(e)
         if hasattr(self, "side"):
             self._arrange()
+        try:
+            self._refresh_brand_art()
+        except Exception:
+            pass
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        try:
+            self._refresh_brand_art()
+            wh = self.windowHandle()
+            if wh is not None and not getattr(self, "_brand_screen_hooked", False):
+                wh.screenChanged.connect(lambda *_: self._refresh_brand_art())
+                self._brand_screen_hooked = True
+        except Exception:
+            pass
+
+    def event(self, e):
+        res = super().event(e)
+        if e.type() == QEvent.Type.DevicePixelRatioChange:
+            try:
+                self._refresh_brand_art()
+            except Exception:
+                pass
+        return res
 
     def _set_page(self, i: int):
+        # ZH: 页面号只接受整数（绝不把 clicked(bool) 当页码）；点击当前页也保持唯一选中态。
+        # EN: Only an integer page index is accepted (never treated as clicked(bool)); clicking the current page keeps one unique highlight.
+        if isinstance(i, bool) or not isinstance(i, int):
+            return
         if not (0 <= i < self.stack.count()):
             return
         self.page = i
         self.stack.setCurrentIndex(i)
         self.page_title.setText(PAGE_TITLES[i])
+        self._bind_page_title(PAGE_TITLES[i])
         for k, b in enumerate(self.rail_buttons):
             b.setChecked(k == i)
+        if hasattr(self, "rail_extensions"):
+            self.rail_extensions.setChecked(i == PAGE_EXTENSIONS)
         if i == PAGE_HELP:
             self._load_help_index()
         if i == PAGE_FW:
             self._force_fw_refresh = True
         if i == PAGE_REC:
             self._refresh_recent_records()
+        if i == PAGE_EXTENSIONS:
+            try:
+                self._restore_component_catalog_from_cache()
+                self._refresh_extensions(True)
+            except Exception:
+                pass
         self.refresh()
 
     # ------------------------------------------------------------------ board helpers | ZH: ------------------------------------------------------------------ 董事会帮手
@@ -1185,40 +1409,39 @@ class MainWindow(QMainWindow):
 
     @staticmethod
     def _load_board_profiles():
-        out = {}
+        # ZH: 只从内置清单解析，不再按目录遍历顺序覆盖；外部组件由 components 管理器统一解析。
+        # EN: Resolve only from the built-in manifest, never by directory traversal order; external components go through the components manager.
         try:
-            for path in resources.boards_dir().rglob("*.json"):
-                try:
-                    data = json.loads(path.read_text(encoding="utf-8-sig"))
-                except Exception:
-                    continue
-                if isinstance(data, dict) and "model" in data and "revision" in data:
-                    out[(data.get("model"), data.get("revision"))] = data
+            from ..builtin_catalog import load_builtin
+            return load_builtin().board_profiles()
         except Exception:
-            pass
-        return out
+            return {}
 
     def _device_dict(self, b: BoardRecord):
         info = b.info
         if info is None:
             return {}
-        profile = self._board_profiles.get((b.model, info.hw_revision)) or {}
-        schemes = profile.get("schemes") or []
-        scheme = schemes[0] if len(schemes) == 1 else None
+        res = self._resolve_device(b) or {}
+        board = res.get("board") or {}
+        profile = res.get("profile") or {}
+        schemes = list(board.get("schemes") or [])
+        scheme = profile.get("scheme_id") if profile else (schemes[0] if len(schemes) == 1 else None)
         return {
-            "model": b.model, "board_id": "L1" if b.model == 1 else ("SIM" if b.model == 0xFF01 else None),
+            "model": b.model, "board_id": res.get("board_id") if res.get("ok") else None,
             "hw_revision": info.hw_revision, "rows": info.rows, "cols": info.cols,
             "map_id": info.map_id, "protocol_major": 1, "host_version": APP_VERSION,
             "boot": info.boot, "app_version": info.app_version,
             "version_state": info.version_state, "version_problem": info.version_problem,
             "conflict": b.conflict or "", "source": b.source, "update_ready": False,
             "update_channels": [], "calibration_schema": None,
-            # From the board registry (03_板卡/**/board.json), never guessed.
-            "processor": profile.get("processor"), "scheme": scheme,
-            "schemes": list(schemes), "directions": profile.get("directions"),
-            # INFO.boot is a session identifier, not a bootloader version. | ZH: INFO.boot 是会话标识符，而不是引导加载程序版本。
-            "bootloader_version": profile.get("bootloader_version"),
-            "layout_id": profile.get("layout_id"),
+            # ZH: 来自同一个已解析组件（外部启用验证通过优先，否则内置）；未匹配时只读。 EN: From the same resolved component (verified enabled external first, else built-in); unmatched is read-only.
+            "processor": board.get("processor"), "scheme": scheme,
+            "schemes": schemes, "directions": board.get("directions"),
+            "bootloader_version": board.get("bootloader_version"),
+            "layout_id": board.get("layout_id"),
+            "component_source": res.get("source"), "component_version": res.get("version"),
+            "component_id": res.get("component_id"), "component_status": board.get("status"),
+            "read_only": not bool(res.get("ok")), "component_reason": res.get("reason") if not res.get("ok") else "",
         }
 
     def _version_decision(self, b: BoardRecord):
@@ -1480,6 +1703,10 @@ class MainWindow(QMainWindow):
         mhz = int(self.rate_combo.currentData() or 500000)
         single = self.single_check.isChecked()
         direction = int(self.dir_combo.currentData() or 1)
+        res = self._resolve_device(b)
+        if not res or not res.get("ok"):
+            self._log("WARN", _tr("ui.update.title"), _tr("ui.update.readonly", _0=self._component_reason_text(self._component_reason_code(res))))
+            return
         self._save_capture_controls(b.key)
         ok, msg = self.engine.start_capture(b.key, mode=mode, single=single, mhz=mhz, direction=direction)
         if not ok:
@@ -1496,6 +1723,10 @@ class MainWindow(QMainWindow):
         else:
             if b.session is None or not b.session.active:
                 self._log("WARN", _tr("msg.9058a1c2c59e"), _tr("msg.9a50cde521bd"))
+                return
+            res = self._resolve_device(b)
+            if not res or not res.get("ok"):
+                self._log("WARN", _tr("msg.9058a1c2c59e"), _tr("ui.update.readonly", _0=self._component_reason_text(self._component_reason_code(res))))
                 return
             ok, path = self.engine.start_recording(b.key)
             if ok:
@@ -1811,9 +2042,17 @@ class MainWindow(QMainWindow):
                     self.selected_key = boards[0].key if boards else None
             b = self.engine.boards.get(self.selected_key) if self.selected_key else None
             self._refresh_log()
+            self._sync_component_state()
             self._refresh_tree(boards)
             self._refresh_top(b)
             self._maybe_auto_fw_check()
+            self._sync_component_locks()
+            if self.page == PAGE_EXTENSIONS:
+                # ZH: 扩展页可见时按真实锁/生命周期状态增量同步，不打断搜索、过滤、选中、滚动和焦点。 EN: While Extensions is visible, incrementally sync real lock/lifecycle state without disturbing search, filter, selection, scroll or focus.
+                self._refresh_extensions()
+            self._refresh_software_chip()
+            self._refresh_discovery_link()
+            self._maybe_auto_component_catalog()
             if self.page == PAGE_CAL:
                 self._refresh_calibration_view()
             if self.recording is not None and self.replay_playing:
@@ -1845,6 +2084,20 @@ class MainWindow(QMainWindow):
                 pass
 
     # ------------------------------------------------------------------ tree | ZH:  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  树
+    def _tree_info_child(self, parent, text):
+        # ZH: 设备树纯信息子项不可选择并弱化显示；点击不会改变当前板卡，避免误导为操作入口。
+        # EN: Pure-information device-tree children are unselectable and visually subdued; clicks never change the current board, so they are not mistaken for actions.
+        it = QTreeWidgetItem([str(text)])
+        it.setFlags(it.flags() & ~Qt.ItemIsSelectable)
+        it.setData(0, Qt.UserRole, None)
+        it.setToolTip(0, _tr("ui.tree.info_only"))
+        try:
+            it.setForeground(0, QBrush(QColor(self.colors.get("weak", "#888888"))))
+        except Exception:
+            pass
+        parent.addChild(it)
+        return it
+
     def _refresh_tree(self, boards):
         sig = []
         for b in boards:
@@ -1876,20 +2129,18 @@ class MainWindow(QMainWindow):
             self.tree.addTopLevelItem(it)
             for role, pid in sorted(b.ports.items()):
                 p = self.engine.ports.get(pid)
-                cit = QTreeWidgetItem([f"{P.ROLE_NAMES.get(role, role)} · {p.label if p else '—'} · role {role}"])
-                cit.setData(0, Qt.UserRole + 1, None)
-                it.addChild(cit)
+                self._tree_info_child(it, f"{P.ROLE_NAMES.get(role, role)} · {p.label if p else '—'} · role {role}")
             if b.conflict:
-                it.addChild(QTreeWidgetItem(["⚠ " + b.conflict]))
+                self._tree_info_child(it, "⚠ " + b.conflict)
             if b.readonly_reason:
-                it.addChild(QTreeWidgetItem([_tr("msg.081853a4d8c8") + b.readonly_reason]))
+                self._tree_info_child(it, _tr("msg.081853a4d8c8") + b.readonly_reason)
             if info is not None and info.bidir is not None:
-                it.addChild(QTreeWidgetItem([_tr("msg.63607d53274d", _0=info.bidir.profile_id, _1=info.bidir.profile_rev)]))
+                self._tree_info_child(it, _tr("msg.63607d53274d", _0=info.bidir.profile_id, _1=info.bidir.profile_rev))
             cs = self.engine.calibrations.get(b.key)
             if cs:
-                it.addChild(QTreeWidgetItem([_tr("msg.318511b8b9d3", _0=cs.get('sensor_id'), _1=cs.get('version'), _2=cs.get('method', 'pchip'), _3=cs.get('direction', ''))]))
+                self._tree_info_child(it, _tr("msg.318511b8b9d3", _0=cs.get('sensor_id'), _1=cs.get('version'), _2=cs.get('method', 'pchip'), _3=cs.get('direction', '')))
             else:
-                it.addChild(QTreeWidgetItem([_tr("msg.cfdb59fe2544")]))
+                self._tree_info_child(it, _tr("msg.cfdb59fe2544"))
             if b.key == self.selected_key:
                 cur = it
         for p in self.engine.ports.values():
@@ -1925,39 +2176,105 @@ class MainWindow(QMainWindow):
             self.cur_label.setText(_tr("msg.8c8350da7605"))
         short = self._board_short(b) if b is not None else ""
         active = b is not None and b.state in ("capturing", "waiting_first", "starting")
+        busy = b is not None and b.state in ("capturing", "waiting_first", "starting", "stopping", "stop_unconfirmed")
         replay = self.demo is not None or self.recording is not None
+        board_ready = (b is not None and b.info is not None and bool(getattr(b, "controllable", False))
+                       and not b.readonly_reason and not b.conflict)
+        main_enabled = False
         if replay:
-            if active:
-                # Still offer a target-labelled stop for a background capture. | ZH: 仍然提供带有目标标记的停止点以进行背景捕获。
+            if busy:
+                # ZH: 回放期间的后台采集仍始终提供有目标的停止入口。 EN: A background capture during replay still always offers a target-labelled stop.
                 self.main_btn.setText(_tr("msg.a6754bde283e") + short + _tr("msg.b81b85b75d1e"))
                 self._set_object(self.main_btn, "danger")
                 self._set_btn_icon(self.main_btn, "stop", True)
+                main_enabled = True; mtip = _tr("msg.3d1d2d6aefc5")
             else:
                 self.main_btn.setText(_tr("msg.05258cb0c6b4") + (_tr("msg.b7518ad52fb7") if self.demo is not None else _tr("msg.747545e4a7a0")))
                 self._set_object(self.main_btn, "mainAction")
                 self._set_btn_icon(self.main_btn, "play", True)
+                mtip = _tr("ui.controls.start.disabled.replay")
         elif active:
             self.main_btn.setText(_tr("msg.a6754bde283e") + short)
             self._set_object(self.main_btn, "danger")
             self._set_btn_icon(self.main_btn, "stop", True)
+            main_enabled = True; mtip = _tr("msg.3d1d2d6aefc5")
         elif b is not None and b.state in ("stopping", "stop_unconfirmed"):
             self.main_btn.setText(_tr("msg.09d830c13177") + short)
             self._set_object(self.main_btn, "danger")
             self._set_btn_icon(self.main_btn, "stop", True)
+            main_enabled = True; mtip = _tr("msg.3d1d2d6aefc5")
         else:
             self.main_btn.setText(_tr("msg.d4b764ec9e33") + short if b is not None else _tr("msg.79cc871ca992"))
             self._set_object(self.main_btn, "mainAction")
             self._set_btn_icon(self.main_btn, "play", True)
+            if b is None:
+                mtip = _tr("ui.controls.start.disabled.no_board")
+            elif b.info is None:
+                mtip = _tr("ui.controls.start.disabled.await_info")
+            elif not board_ready:
+                why = b.readonly_reason or b.conflict or self._component_reason_text(self._component_reason_code(self._resolve_device(b)))
+                mtip = _tr("ui.controls.start.disabled.readonly", _0=why)
+            else:
+                main_enabled = True; mtip = _tr("msg.3d1d2d6aefc5")
+        self.main_btn.setEnabled(main_enabled)
+        self.main_btn.setToolTip(mtip)
+        self.main_btn.setAccessibleName(mtip or self.main_btn.text())
         rec_on = b is not None and b.recorder is not None
         self.record_btn.setText(_tr("msg.9aa72a2a599b") if rec_on else _tr("msg.9058a1c2c59e"))
-        self.record_btn.setEnabled(not replay and b is not None and (rec_on or (b.session is not None and b.session.active)))
+        record_enabled = (not replay) and b is not None and (rec_on or (b.session is not None and b.session.active))
+        self.record_btn.setEnabled(record_enabled)
+        if replay:
+            rtip = _tr("ui.controls.record.disabled.replay")
+        elif b is None:
+            rtip = _tr("ui.controls.record.disabled.no_board")
+        elif not record_enabled:
+            rtip = _tr("ui.controls.record.disabled.no_session")
+        else:
+            rtip = _tr("msg.02b32285aa34")
+        self.record_btn.setToolTip(rtip)
+        self.record_btn.setAccessibleName(rtip)
         # direction combo only editable for simulated bidirectional board | ZH: 方向组合仅可编辑模拟双向板
         bi = b.info.bidir is not None if b is not None and b.info is not None else False
-        self.dir_combo.setEnabled(not replay and bool(bi) and b.source == "sim")
-        self.single_check.setEnabled(not replay and b is not None)
-        self.mode_combo.setEnabled(not replay)
-        self.rate_combo.setEnabled(not replay)
+        dir_enabled = (not replay) and (not busy) and bool(bi) and b is not None and b.source == "sim"
+        self.dir_combo.setEnabled(dir_enabled)
+        if dir_enabled:
+            dtip = _tr("msg.c92dadaea3a4")
+        elif replay:
+            dtip = _tr("ui.controls.dir.disabled.replay")
+        elif busy:
+            dtip = _tr("ui.controls.dir.disabled.capturing")
+        elif b is None:
+            dtip = _tr("ui.controls.dir.disabled.no_board")
+        elif b.info is None:
+            dtip = _tr("ui.controls.dir.disabled.await_info")
+        elif not bi:
+            dtip = _tr("ui.controls.dir.disabled.unidirectional")
+        else:
+            dtip = _tr("ui.controls.dir.disabled.serial")
+        self.dir_combo.setToolTip(dtip)
+        self.dir_combo.setAccessibleName(dtip)
+        settings_enabled = (not replay) and (not busy) and board_ready
+        self.single_check.setEnabled(settings_enabled)
+        self.mode_combo.setEnabled(settings_enabled)
+        self.rate_combo.setEnabled(settings_enabled)
+        if replay:
+            stip = _tr("ui.controls.rate.disabled.replay")
+        elif busy:
+            stip = _tr("ui.controls.settings.disabled.capturing")
+        elif b is None:
+            stip = _tr("ui.controls.settings.disabled.no_board")
+        elif b.info is None:
+            stip = _tr("ui.controls.settings.disabled.await_info")
+        elif not board_ready:
+            why = b.readonly_reason or b.conflict or self._component_reason_text(self._component_reason_code(self._resolve_device(b)))
+            stip = _tr("ui.controls.settings.disabled.readonly", _0=why)
+        else:
+            stip = ""
         self._refresh_mode_options(b)
+        for w in (self.single_check, self.mode_combo, self.rate_combo):
+            w.setToolTip(stip)
+            w.setAccessibleName(stip or w.currentText() if hasattr(w, "currentText") else stip or w.text())
+
         # Small-screen banner: current running version remains an entry even | ZH: 小屏横幅：当前运行版本仍为条目
         # when the device sidebar is collapsed. | ZH: 当设备侧边栏折叠时。
         if b is not None:
@@ -2925,6 +3242,13 @@ class MainWindow(QMainWindow):
     def eventFilter(self, obj, ev):
         "ZH: 单击设备行的下（版本）行可打开其固件中心。\n\nEN: Single click on the lower (version) line of a device row opens its firmware center."
         try:
+            # ZH: 纯说明子项不可选中，点击时吞掉按下事件以保持当前板卡选中行。 EN: Pure-info children are not selectable; swallow presses so the current board row keeps selection.
+            if obj is self.tree.viewport() and ev.type() == QEvent.MouseButtonPress and ev.button() == Qt.LeftButton:
+                pos = ev.position().toPoint() if hasattr(ev, "position") else ev.pos()
+                item = self.tree.itemAt(pos)
+                if (item is not None and item.parent() is not None and not (item.flags() & Qt.ItemIsSelectable)
+                        and item.data(0, Qt.UserRole) is None):
+                    return True
             if obj is self.tree.viewport() and ev.type() == QEvent.MouseButtonRelease and ev.button() == Qt.LeftButton:
                 pos = ev.position().toPoint() if hasattr(ev, "position") else ev.pos()
                 item = self.tree.itemAt(pos)
@@ -2964,12 +3288,1513 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
 
+    # ------------------------------------------------------------------ components / software updates | ZH: ------------------------------------------------------------------ 组件与软件更新
+    def _engine_component_decision(self, info, source):
+        # ZH: 引擎只在既有内置规则未放行时调用；返回外部组件是否唯一验证通过。
+        # EN: The engine calls this only when built-in rules did not accept the board; returns whether one external component verifies.
+        return self.components.engine_controllable(info.model, getattr(info, "hw_revision", None), info, source)
+
+    def _engine_component_display(self, b):
+        # ZH: 按已验证外部组件显示板型、修订、短号和模拟标识；用户别名由 engine.board_display 更早返回并保留。
+        # EN: Show verified external board type, revision, short id and simulated marker; user aliases are returned earlier by engine.board_display and preserved.
+        if not getattr(b, "component_external", False) or getattr(b, "info", None) is None:
+            return ""
+        res = self._resolve_device(b) or {}
+        if not res.get("ok") or res.get("source") != "external":
+            return ""
+        board = res.get("board") or {}
+        bid = str(res.get("board_id") or board.get("board_id") or "?")
+        rev = str(res.get("revision") or board.get("revision") or getattr(b.info, "hw_revision", "") or "?")
+        short = str(getattr(b, "uid_hex", ""))[-4:] or "----"
+        text = "%s %s #%s" % (bid, rev, short)
+        support = str(res.get("support") or board.get("status") or "").lower()
+        capabilities = board.get("capabilities") if isinstance(board.get("capabilities"), dict) else {}
+        if getattr(b, "source", "") == "sim" or support == "simulation" or capabilities.get("sim_only"):
+            text += " · " + _tr("msg.b63d8b5e42b9")
+        return text
+
+    def _bind_page_title(self, title):
+        # ZH: 只更新页面标题的显式消息-ID 绑定；若页面标题已被调用方换成普通文本则绝不覆盖。
+        # EN: Update only the explicit message-ID binding for the page title; a plain-text replacement made by a caller is never overwritten.
+        recs = getattr(self, "_text_bindings", None)
+        if not recs or not hasattr(self, "page_title"):
+            return
+        key = getattr(title, "msg_key", None)
+        for rec in recs:
+            if rec.get("obj") is self.page_title and rec.get("kind") == "text" and rec.get("index") is None:
+                if self.page_title.text() != str(title):
+                    return
+                if key is not None:
+                    rec["value"] = str(title)
+                    rec["parts"] = [(key, dict(getattr(title, "msg_params", {}) or {}))]
+                return
+
+    def _resolve_device(self, b):
+        info = b.info
+        if info is None:
+            return None
+        serial = getattr(b, "info_serial", 0)
+        try:
+            comp_sig = self.components.active_signature()
+        except Exception:
+            comp_sig = ()
+        key = (b.key, serial, info.hw_revision, info.rows, info.cols, info.map_id, b.source, comp_sig)
+        cached = self._match_cache.get(key)
+        if cached is not None:
+            return cached
+        try:
+            res = self.components.resolve_board(info.model, info.hw_revision, source=b.source, map_id=info.map_id,
+                                                 rows=info.rows, cols=info.cols, protocol_minor=info.minor,
+                                                 app_version=info.app_version)
+        except Exception as exc:
+            res = {"ok": False, "read_only": True, "reason": "resolver_error", "detail": str(exc),
+                   "board": None, "profile": None, "scheme": None, "source": None, "board_id": None,
+                   "revision": info.hw_revision, "version": "", "package_id": "", "support": "unknown",
+                   "component_id": None, "profile_id": None, "scheme_id": None, "component_version": ""}
+        if len(self._match_cache) > 512:
+            self._match_cache.clear()
+        self._match_cache[key] = res
+        return res
+
+    def _component_reason_code(self, res):
+        return (res or {}).get("reason") or "unknown_board"
+
+    def _component_reason_text(self, code):
+        known_update = ("unknown_board", "ambiguous_identity", "map_mismatch", "geometry_mismatch",
+                        "protocol_incompatible", "firmware_incompatible", "simulation_only",
+                        "scheme_unavailable", "hardware_writes_forbidden", "no_network")
+        if code in known_update:
+            return _tr("ui.update.reason." + code)
+        known_ext = ("host_incompatible", "map_mismatch", "scheme_mismatch", "board_mismatch", "revision_mismatch",
+                     "channel_not_allowed", "test_channel", "revoked", "catalog_expired", "metadata_missing",
+                     "no_platform_asset", "asset_revoked", "bad_channel", "catalog_mismatch", "package_id", "version",
+                     "model", "board_id", "scheme", "firmware_range", "host_min", "host_max", "protocol_range",
+                     "bad_input", "incompatible", "installed_current", "installed_newer", "no_board_info", "no_device_info",
+                     "revision", "map_ids", "bad_channel", "protocol_range", "capability_incompatible")
+        if code in known_ext:
+            return _tr("ui.extensions.reason." + code)
+        return str(code or "")
+
+    def _component_snapshot_for_board(self, b):
+        res = self._resolve_device(b)
+        info = b.info
+        if not res or not res.get("ok"):
+            return {"available": False, "reason": self._component_reason_code(res),
+                    "board_id": (res or {}).get("board_id"), "revision": info.hw_revision if info else None}
+        board = res.get("board") or {}
+        profile = res.get("profile") or {}
+        scheme = res.get("scheme") or {}
+
+        def digest(obj):
+            return hashlib.sha256(json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()[:16] if obj else None
+        return {"available": True, "source": res.get("source"), "board_id": res.get("board_id"),
+                "revision": res.get("revision"), "identity": res.get("identity") or res.get("component_id"),
+                "package_id": res.get("package_id") or None,
+                "component_version": res.get("version") or None, "component_id": res.get("component_id"),
+                "status": board.get("status"), "support": res.get("support"),
+                "scheme_id": profile.get("scheme_id"), "scheme_version": profile.get("scheme_version"),
+                "scheme_label": scheme.get("label"), "profile_id": profile.get("id"),
+                "profile_rev": profile.get("profile_rev"), "map_id": profile.get("map_id"),
+                "wiring": profile.get("wiring"), "board_digest": digest(board),
+                "scheme_digest": digest(scheme), "profile_digest": digest(profile),
+                "host_app_version": APP_VERSION}
+
+    def _sync_component_locks(self):
+        # ZH: 采集中/录盘/回放时锁定对应组件身份；会话结束后释放，暂存版本等待用户确认。
+        # EN: Lock the component identity during capture/recording/replay; release after the session, leaving staged versions awaiting user confirmation.
+        wanted = {}
+        try:
+            with self.engine.lock:
+                boards = list(self.engine.boards.values())
+            for b in boards:
+                if (b.session is not None and b.session.active) or b.recorder is not None:
+                    res = self._resolve_device(b)
+                    if res and res.get("ok") and res.get("component_id"):
+                        wanted[b.key] = res["component_id"]
+            if self.recording is not None:
+                comp = ((self.recording.manifest or {}).get("components") or {})
+                if comp.get("available") and comp.get("board_id"):
+                    ident = comp.get("identity") or ("%s@%s" % (comp.get("board_id"), comp.get("revision") or ""))
+                    wanted["replay"] = ident
+            released = False
+            for key, cid in list(self._locked_boards.items()):
+                if key not in wanted:
+                    self.components.release_lock(cid, key)
+                    del self._locked_boards[key]
+                    released = True
+            for key, cid in wanted.items():
+                if key not in self._locked_boards:
+                    self.components.acquire_lock(cid, key)
+                    self._locked_boards[key] = cid
+            if released:
+                # ZH: 会话/回放结束后按最新组件状态重算空闲板权限，不自动重启采集或改映射。
+                # EN: After a session/replay ends, recompute idle-board permissions from the latest components without auto-restarting capture or changing mapping.
+                try:
+                    self.engine.recheck_component_permissions()
+                except Exception:
+                    pass
+                self._tree_sig = None
+        except Exception:
+            pass
+
+    def _refresh_software_chip(self):
+        if not hasattr(self, "sb_update"):
+            return
+        try:
+            dec = self.software.decision(self.components.installed_versions())
+            state = dec.get("state")
+            target = dec.get("target")
+            if state == "update_available" and target:
+                text = _tr("ui.update.chip", _0=target.get("version", ""))
+                tip = _tr("ui.update.state.update_available", _0=target.get("version", ""))
+                if self.sb_update.text() != text:
+                    self.sb_update.setText(text)
+                self.sb_update.setToolTip(tip)
+                if self.sb_update.isHidden():
+                    self.sb_update.setVisible(True)
+            elif not self.sb_update.isHidden():
+                self.sb_update.setVisible(False)
+        except Exception:
+            pass
+
+    def _software_auto_check(self):
+        if self._closed or self._software_auto_checked:
+            return
+        self._software_auto_checked = True
+        try:
+            self.software.check_async(manual=False)
+        except Exception:
+            pass
+
+    def _open_software_updates(self):
+        dlg = SoftwareUpdatesDialog(self)
+        dlg.exec()
+        dlg.deleteLater()
+        self._refresh_software_chip()
+        self._disc_sig = None
+        try:
+            self._refresh_extensions()
+        except Exception:
+            pass
+        self.refresh()
+
+    def _absorb_cached_catalog_revocations(self):
+        # ZH: 只从当前管理器中仍能验签/校验/未过期的目录缓存吸收撤回，不把损坏缓存当可信信息。
+        # EN: Absorb revocations only from catalog caches that still verify/validate/unexpired under the current trust; corrupt caches are never trusted.
+        try:
+            for rec in self._ext_catalog_cache.valid_entries():
+                self.components.absorb_component_catalog(rec["source"], rec["envelope"])
+        except Exception:
+            pass
+
+    def _catalog_source(self):
+        if str(self.settings.value("extensions/catalog_source_cleared", "0")).lower() in ("1", "true", "yes"):
+            # ZH: 用户已明确确认清空时不再从软件源推导旧/默认目录地址。 EN: After an explicit clear, never derive a default catalog address from the software source.
+            return ""
+        explicit = str(self.settings.value("extensions/catalog_source", "") or "")
+        if explicit.strip():
+            return explicit.strip()
+        src = str(self.software.source or "")
+        low = src.replace("\\", "/")
+        if low.endswith("/software/stable.json"):
+            return src[:len(src) - len("/software/stable.json")] + "/boards/catalog.json"
+        if low.endswith("/software/beta.json"):
+            return src[:len(src) - len("/software/beta.json")] + "/boards/catalog.json"
+        return ""
+
+    def _ext_allow_test(self):
+        return str(self.settings.value("extensions/allow_test", "0")).lower() in ("1", "true", "yes")
+
+    def _select_catalog_asset(self, item):
+        # ZH: 只选择未撤回且与当前 OS/架构/安装形态/最小系统匹配的 .arboard 资产；缺少平台字段视为通用资产。
+        # EN: Pick only a non-revoked .arboard asset matching current OS/arch/install form/min OS; missing platform fields mean a platform-neutral asset.
+        pinfo = self.software.platform_info
+        for a in item.get("assets", []) or []:
+            if not isinstance(a, dict) or a.get("revoked") is True:
+                continue
+            if a.get("format") not in (None, "arboard"):
+                continue
+            if a.get("os") and _os_norm(a.get("os")) != _os_norm(pinfo.get("os")):
+                continue
+            if a.get("arch") and _arch_norm(a.get("arch")) != _arch_norm(pinfo.get("arch")):
+                continue
+            if a.get("install_form") and str(a.get("install_form")).casefold() != str(pinfo.get("install_form", "")).casefold():
+                continue
+            if a.get("min_os") and pinfo.get("os_version") and _range_tuple(pinfo.get("os_version")) < _range_tuple(a.get("min_os")):
+                continue
+            return a
+        return None
+
+    def _component_compatible_with_host(self, item, device=None):
+        # ZH: 目录项统一兼容规则（列表/发现/安装选择共用）；检查通道、撤回/过期、平台资产、主机/协议/固件范围、板卡/修订/映射/方案元数据，并可对具体设备核对 INFO。
+        # EN: Single compatibility rule for catalog rows/discovery/install selection: channel, revocation/expiry, platform asset, host/protocol/firmware ranges, board/revision/map/scheme metadata and optional device INFO.
+        try:
+            channel = item.get("channel")
+            if channel not in ("stable", "beta", "test"):
+                return False, "bad_channel"
+            if channel in ("beta", "test") and not self._ext_allow_test():
+                return False, "channel_not_allowed"
+            doc = self._ext_catalog_doc
+            if isinstance(doc, dict) and doc.get("expires_at"):
+                try:
+                    if _utc(doc.get("expires_at")) <= datetime.now(timezone.utc):
+                        return False, "catalog_expired"
+                except Exception:
+                    return False, "catalog_expired"
+                state = component_catalog_item_state(doc, item)
+                if state != "published":
+                    return False, state or "revoked"
+            if item.get("status") not in (None, "published"):
+                return False, str(item.get("status") or "revoked")
+            host_min, host_max = item.get("host_min"), item.get("host_max")
+            if not isinstance(host_min, str) or parse_semver(host_min) is None:
+                return False, "metadata_missing"
+            if host_max is not None and (not isinstance(host_max, str) or parse_semver(host_max) is None):
+                return False, "metadata_missing"
+            if host_max is not None and parse_semver(host_min) > parse_semver(host_max):
+                return False, "metadata_missing"
+            hv = parse_semver(self.software.host_version)
+            if hv is None or hv < parse_semver(host_min) or (host_max is not None and hv > parse_semver(host_max)):
+                return False, "host_incompatible"
+            if item.get("protocol_range") is None:
+                return False, "metadata_missing"
+            if not _range_contains(item.get("protocol_range"), self.software.protocol):
+                return False, "protocol_incompatible"
+            # ZH: 目录条目的固件下限必填，上限缺省或 null 表示无上限；共用闭区间解析拒绝非法值与倒置顺序。
+            # EN: Catalog items require a firmware lower bound while an absent/null upper bound means no limit; the shared inclusive parser rejects invalid values and reversed order.
+            fmin, fmax, fw_ok = firmware_version_bounds(item)
+            if not fw_ok or fmin is None:
+                return False, "metadata_missing"
+            maps = item.get("map_ids")
+            if not isinstance(maps, list) or not maps or any(type(m) is not int for m in maps):
+                return False, "metadata_missing"
+            if not isinstance(item.get("scheme_id"), str) or not item.get("scheme_id") or type(item.get("scheme_version")) is not int:
+                return False, "metadata_missing"
+            if not isinstance(item.get("board_id"), str) or not item.get("board_id") or not isinstance(item.get("board_revision"), str) or not item.get("board_revision"):
+                return False, "metadata_missing"
+            if type(item.get("board_model")) is not int:
+                return False, "metadata_missing"
+            if self._select_catalog_asset(item) is None:
+                return False, "no_platform_asset"
+            if device is not None:
+                level, why = self._catalog_device_fit(item, device)
+                return level != "incompatible", why
+            return True, ""
+        except Exception:
+            return False, "incompatible"
+
+    def _catalog_device_fit(self, item, device, res=None):
+        # ZH: 对具体连接板给出 confirmed/candidate/incompatible：已知不兼容给具体原因；仅有目录而缺几何/仿真证据时只标候选；不把其他板的包判成当前板不兼容。
+        # EN: Classify an item for a connected device as confirmed/candidate/incompatible: known mismatches get a concrete reason; catalog-only items lacking geometry/simulation evidence stay candidates; packages for other boards are not marked incompatible with the current board.
+        try:
+            ok, why = self._component_compatible_with_host(item)
+            if not ok:
+                return "incompatible", why
+            info = getattr(device, "info", None)
+            if info is None:
+                return "incompatible", "no_board_info"
+            if int(item.get("board_model", -1)) != int(getattr(device, "model", -1)):
+                return "incompatible", "board_mismatch"
+            if not getattr(info, "hw_revision", None) or item.get("board_revision") != info.hw_revision:
+                return "incompatible", "revision_mismatch"
+            maps = item.get("map_ids") or []
+            if getattr(info, "map_id", None) is not None and info.map_id not in maps:
+                return "incompatible", "map_mismatch"
+            # ZH: 设备固件已知时按闭区间核对；上限缺省/null 只查下限，未知设备固件版本仍拒绝。
+            # EN: With known device firmware, check inclusive bounds; an absent/null upper bound checks only the lower bound, and unknown device firmware is still rejected.
+            fmin, fmax, fw_ok = firmware_version_bounds(item)
+            fv = parse_semver(getattr(info, "app_version", None)) if getattr(info, "app_version", None) else None
+            if (fv is None or not fw_ok or fmin is None or fv < parse_semver(fmin)
+                    or (fmax is not None and fv > parse_semver(fmax))):
+                return "incompatible", "firmware_incompatible"
+            req_caps = item.get("capabilities_required")
+            if type(req_caps) is int and (int(getattr(info, "caps", 0)) & req_caps) != req_caps:
+                return "incompatible", "capability_incompatible"
+            ctx = self.components.installed_context_for_item(item)
+            if ctx is not None:
+                board = ctx.get("board") or {}
+                caps = board.get("capabilities") if isinstance(board.get("capabilities"), dict) else {}
+                status = str(board.get("status") or "").lower()
+                sim_only = status == "simulation" or bool(caps.get("sim_only")) or str(ctx.get("support") or "").lower() == "simulation"
+                if sim_only and getattr(device, "source", "") != "sim":
+                    return "incompatible", "simulation_only"
+                geom = _geometry_pair(board.get("geometry"))
+                if geom is None:
+                    geoms = {(p.get("rows"), p.get("cols")) for p in ctx.get("profiles") or [] if p.get("rows") and p.get("cols")}
+                    if geoms and (getattr(info, "rows", None), getattr(info, "cols", None)) not in geoms:
+                        return "incompatible", "geometry_mismatch"
+                elif (getattr(info, "rows", None), getattr(info, "cols", None)) != geom:
+                    return "incompatible", "geometry_mismatch"
+                if item.get("scheme_id") not in (board.get("schemes") or []):
+                    return "incompatible", "scheme_mismatch"
+                if not any(p.get("scheme_id") == item.get("scheme_id") and p.get("scheme_version") == item.get("scheme_version")
+                           and p.get("map_id") in maps for p in ctx.get("profiles") or []):
+                    return "incompatible", "scheme_mismatch"
+                return "confirmed", ""
+            geom = None
+            if item.get("board_rows") is not None and item.get("board_cols") is not None:
+                geom = (int(item["board_rows"]), int(item["board_cols"]))
+            elif item.get("geometry") is not None:
+                geom = _geometry_pair(item.get("geometry"))
+            if geom is not None and (getattr(info, "rows", None), getattr(info, "cols", None)) != geom:
+                return "incompatible", "geometry_mismatch"
+            sim_known = None
+            if type(item.get("simulation_only")) is bool:
+                sim_known = bool(item["simulation_only"])
+            elif str(item.get("board_status") or "").lower() == "simulation" or str(item.get("support") or "").lower() == "simulation":
+                sim_known = True
+            elif item.get("board_status") or item.get("support"):
+                sim_known = False
+            if sim_known is True and getattr(device, "source", "") != "sim":
+                return "incompatible", "simulation_only"
+            if geom is not None and sim_known is not None:
+                return "confirmed", ""
+            return "candidate", ""
+        except Exception:
+            return "incompatible", "incompatible"
+
+    def _device_catalog_status(self):
+        # ZH: 逐个有效 INFO 设备区分 confirmed（discovered）、证据不足的 candidate、已知不兼容和未识别；设备发现只针对当前连接板。
+        # EN: Per valid-INFO device distinguish confirmed discovered matches, evidence-limited candidates, known incompatibilities and unknown boards; discovery concerns only currently connected boards.
+        out = []
+        try:
+            items = list(self._ext_catalog_items or [])
+        except Exception:
+            items = []
+
+        def _sv(it):
+            try:
+                return parse_semver(it.get("version", ""))
+            except Exception:
+                return None
+        items = [it for it in items if _sv(it) is not None]
+        items.sort(key=lambda it: _sv(it), reverse=True)
+        allow_test = self._ext_allow_test()
+        with self.engine.lock:
+            boards = list(self.engine.boards.values())
+        for b in boards:
+            info = b.info
+            if info is None:
+                continue
+            res = self._resolve_device(b) or {}
+            confirmed, candidates, reasons = [], [], []
+            identity_candidates = False
+            for item in items:
+                if int(item.get("board_model", -1)) != int(b.model):
+                    continue
+                if getattr(info, "hw_revision", None) and item.get("board_revision") == info.hw_revision:
+                    identity_candidates = True
+                if item.get("channel") in ("beta", "test") and not allow_test:
+                    continue
+                level, why = self._catalog_device_fit(item, b, res)
+                if level == "incompatible":
+                    if (identity_candidates and why and why not in reasons
+                            and item.get("board_revision") == getattr(info, "hw_revision", None)):
+                        reasons.append(why)
+                    continue
+                better = True
+                if res.get("ok") and res.get("source") == "external":
+                    current = res.get("version") or ""
+                    try:
+                        cv = parse_semver(current)
+                        iv = parse_semver(item.get("version", ""))
+                        if cv is None or iv is None:
+                            better = False
+                        elif item.get("id") == res.get("package_id"):
+                            better = iv > cv
+                        else:
+                            better = iv >= cv
+                    except Exception:
+                        better = False
+                if not better:
+                    continue
+                if level == "confirmed":
+                    confirmed.append(item)
+                else:
+                    candidates.append(item)
+            if confirmed:
+                out.append({"board": b, "state": "discovered", "matches": confirmed, "candidates": candidates,
+                            "reasons": reasons, "resolution": res})
+            elif candidates:
+                out.append({"board": b, "state": "candidate", "matches": [], "candidates": candidates,
+                            "reasons": reasons, "resolution": res})
+            elif res.get("ok"):
+                out.append({"board": b, "state": "resolved", "matches": [], "candidates": [],
+                            "reasons": reasons, "resolution": res})
+            elif identity_candidates and items:
+                out.append({"board": b, "state": "incompatible", "matches": [], "candidates": [],
+                            "reasons": reasons or ["incompatible"], "resolution": res})
+            else:
+                out.append({"board": b, "state": "unknown", "matches": [], "candidates": [],
+                            "reasons": reasons, "resolution": res})
+        return out
+
+    def _device_catalog_offers(self):
+        # ZH: 返回全部确认/候选目录建议（含类别）；只有确认项计入严格的匹配，候选需安装后核对。
+        # EN: Return every confirmed/candidate catalog offer with its class; only confirmed entries count as strict matches and candidates require package verification after install.
+        out = []
+        for st in self._device_catalog_status():
+            for item in st.get("matches") or []:
+                out.append((st["board"], item, "confirmed"))
+            for item in st.get("candidates") or []:
+                out.append((st["board"], item, "candidate"))
+        return out
+
+    def _device_catalog_match(self):
+        # ZH: 仅返回已确认且兼容的（设备, 目录项）对；候选或已知不兼容项不得冒充匹配。
+        # EN: Return only confirmed compatible (device, item) pairs; candidates or known-incompatible entries are never presented as matches.
+        out = []
+        for st in self._device_catalog_status():
+            if st.get("state") == "discovered" and st.get("matches"):
+                out.append((st["board"], st["matches"][0]))
+        return out
+
+    def _refresh_discovery_link(self):
+        if not hasattr(self, "ext_discovery"):
+            return
+        try:
+            states = self._device_catalog_status()
+            offers = self._device_catalog_offers()
+            sig = tuple((s["board"].key, s.get("state"),
+                         tuple((it.get("id"), it.get("version")) for it in s.get("matches") or []),
+                         tuple((it.get("id"), it.get("version")) for it in s.get("candidates") or []),
+                         tuple(s.get("reasons") or [])) for s in states)
+            if sig == self._disc_sig:
+                return
+            self._disc_sig = sig
+            self.ext_discovery.setVisible(bool(offers))
+            has_confirmed = any(kind == "confirmed" for _b, _it, kind in offers)
+            if offers:
+                self.ext_discovery.setText(_tr("ui.extensions.discovery") if has_confirmed else _tr("ui.extensions.discovery.candidate"))
+            notes = []
+            for st in states:
+                try:
+                    label = self.engine.board_display(st["board"])
+                except Exception:
+                    label = _tr("msg.edb69df0dd88", _0=getattr(st["board"], "model", "?"),
+                                _1=str(getattr(st["board"], "uid_hex", ""))[-4:] or "----")
+                if st.get("state") == "incompatible":
+                    detail = "; ".join(dict.fromkeys(self._component_reason_text(x) for x in st.get("reasons") or [] if x))
+                    if not detail:
+                        detail = _tr("ui.extensions.tip.incompatible")
+                    notes.append(_tr("ui.extensions.discovery.incompatible_reason", _0=label, _1=detail))
+                elif st.get("state") == "unknown":
+                    notes.append(_tr("ui.extensions.discovery.no_compatible") if self._ext_catalog_items else _tr("ui.extensions.discovery.unknown"))
+                if st.get("candidates"):
+                    notes.append(_tr("ui.extensions.discovery.candidate_note", _0=label))
+            note = "\n".join(dict.fromkeys(notes))
+            if hasattr(self, "ext_discovery_note"):
+                self.ext_discovery_note.setText(note)
+                self.ext_discovery_note.setVisible(bool(note))
+        except Exception:
+            pass
+
+    def _open_extensions_from_discovery(self):
+        self._set_page(PAGE_EXTENSIONS)
+        offers = self._device_catalog_offers()
+        pick = next((item for _b, item, kind in offers if kind == "confirmed"), None)
+        if pick is None and offers:
+            pick = offers[0][1]
+        if pick is not None:
+            self._ext_select_catalog_item(pick)
+
+    def _ext_set_status(self, text, preserve_staged=False):
+        if hasattr(self, "ext_status_label"):
+            self.ext_status_label.setText(str(text))
+        # ZH: 普通状态替换暂存提示时清除跟踪；只有暂存状态自身的刷新可保留归属。 EN: A regular status clears staged-notice ownership; only the staged status's own refresh may preserve it.
+        if not preserve_staged:
+            self._ext_staged_status = None
+
+    def _ext_staged_phase(self, entry):
+        """ZH: 暂存提示统一判定：撤回优先，其次锁定等待，最后才是可确认启用。 EN: Single staged-notice decision: revoked first, then locked waiting, otherwise ready to enable."""
+        if not isinstance(entry, dict) or not entry.get("pending_version"):
+            return ""
+        if entry.get("pending_revoked"):
+            return "revoked"
+        if entry.get("locked"):
+            return "locked"
+        return "ready"
+
+    def _ext_staged_row_text(self, entry):
+        """ZH: 列表/详情共用的暂存状态文案，暂存版本撤回时明确指向暂存版本。 EN: Staged row/detail wording shared by list and detail, naming the staged version when it was revoked."""
+        phase = self._ext_staged_phase(entry)
+        if phase == "revoked":
+            return _tr("ui.extensions.status.pending_revoked")
+        if phase == "locked":
+            return _tr("ui.extensions.status.staged")
+        if phase == "ready":
+            return _tr("ui.extensions.status.staged_ready")
+        return ""
+
+    def _ext_staged_status_text(self, phase, version):
+        """ZH: 状态栏暂存文案与同一 phase 判定保持同步，撤回/等待/可确认互斥。 EN: Status-bar staged wording follows the same phase decision; revoked, waiting and ready are mutually exclusive."""
+        if phase == "revoked":
+            return _tr("ui.extensions.status.pending_revoked")
+        if phase == "locked":
+            return _tr("ui.extensions.staged_result", _0=version)
+        return _tr("ui.extensions.status.staged_ready")
+
+    def _ext_set_staged_status(self, res):
+        """ZH: 显示暂存进度并记录身份/版本归属；后续由同一判定随撤回、锁定或解锁更新。 EN: Show staging progress with identity/version ownership; later refreshes update it from the same phase decision for revocation, lock or unlock."""
+        version = res.get("pending_version") or res.get("version") or ""
+        phase = "locked" if bool(res.get("locked", res.get("staged", False))) else "ready"
+        self._ext_set_status(self._ext_staged_status_text(phase, version), preserve_staged=True)
+        self._ext_staged_status = {"identity": res.get("identity") or "", "version": version, "phase": phase}
+
+    def _import_component_dialog(self):
+        path, _flt = QFileDialog.getOpenFileName(self, _tr("ui.extensions.import"), "", "ArrayReader board (*.arboard);;*")
+        if path:
+            self._import_component_path(path)
+        return path
+
+    def _import_component_path(self, path):
+        ok = False
+        try:
+            res = self.components.install_archive(path, allow_beta=self._ext_allow_test(),
+                                                  allow_test=self._ext_allow_test(), source="offline")
+            ok = True
+            self._refresh_component_permissions()
+            if res.get("staged"):
+                self._ext_set_staged_status(res)
+            else:
+                self._ext_set_status(_tr("ui.extensions.import_ok", _0=res.get("board_id"), _1=res.get("active_version")))
+        except Exception as exc:
+            code = getattr(exc, "code", "") or type(exc).__name__
+            if code == "component_locked":
+                msg = _tr("ui.extensions.locked_error")
+            elif code == "revoked":
+                msg = _tr("ui.extensions.revoked_error")
+            else:
+                msg = _tr("ui.extensions.import_failed", _0=str(exc))
+            self._ext_set_status(msg)
+            self._log("WARN", _tr("ui.extensions.title"), msg)
+        self._refresh_extensions()
+        return ok
+
+    def _previous_component_catalog(self, src):
+        # ZH: 先读磁盘缓存；同源内存目录亦可作为已接受基线，用于拒绝旧序号或同号异内容。
+        # EN: Prefer the on-disk cache; an in-memory catalog for the same source is also an accepted baseline for rollback/conflict checks.
+        prev = self._ext_catalog_cache.load(src)
+        try:
+            baseline = self.components.trusted_catalog_baseline(src)
+            if baseline.get("state") == "valid" and (prev.get("state") != "valid" or int(baseline.get("sequence", 0)) > int(prev.get("sequence", 0))):
+                return baseline
+        except Exception:
+            pass
+        if prev.get("state") == "valid":
+            return prev
+        if isinstance(self._ext_catalog_doc, dict) and self._ext_catalog_source_used == src:
+            return {"state": "valid", "catalog": self._ext_catalog_doc,
+                    "sequence": int(self._ext_catalog_doc.get("sequence", 0) or 0),
+                    "digest": catalog_digest(self._ext_catalog_doc)}
+        return prev
+
+    def _ext_committed_source(self):
+        # ZH: 仅返回用户确认/启动时解析的已提交来源；编辑框草稿绝不参与自动请求。 EN: Return only the user-committed/startup-resolved source; editor drafts never drive automatic requests.
+        return str(getattr(self, "_ext_source_committed", "") or "")
+
+    def _ext_source_dirty(self):
+        # ZH: 编辑框当前文本与已提交来源不同即视为未提交草稿（包括清空）。 EN: Any editor text differing from the committed source is an uncommitted draft, including an empty field.
+        return self._ext_catalog_source_edit() != self._ext_committed_source()
+
+    def _update_ext_source_note(self):
+        # ZH: 明确显示草稿/已提交来源的区别，避免编辑中误以为已生效。 EN: Clearly show draft versus committed source so edits are never mistaken for an active request.
+        if not hasattr(self, "ext_source_note"):
+            return
+        try:
+            committed = self._ext_committed_source()
+            draft = self._ext_catalog_source_edit()
+            if draft != committed:
+                text = (_tr("ui.extensions.catalog.source_dirty", _0=committed or _tr("ui.extensions.catalog.source_none"))
+                        if draft else _tr("ui.extensions.catalog.source_empty_draft"))
+            else:
+                text = (_tr("ui.extensions.catalog.source_committed", _0=committed) if committed
+                        else _tr("ui.extensions.catalog.source_none"))
+            self.ext_source_note.setText(text)
+            self.ext_source_note.setVisible(bool(text))
+        except Exception:
+            pass
+
+    def _commit_ext_catalog_source(self, draft):
+        # ZH: 只有回车/检查目录触发的显式提交才更新已提交来源；清空会写明确的清空标记，绝不静默回退旧地址。
+        # EN: An explicit Enter/Check is the only path that changes the committed source; an empty commit writes an explicit cleared marker and never silently falls back to the old address.
+        value = str(draft or "").strip()
+        if value == self._ext_committed_source():
+            return False
+        self._invalidate_ext_catalog_request()
+        self._ext_source_committed = value
+        self.settings.setValue("extensions/catalog_source", value)
+        self.settings.setValue("extensions/catalog_source_cleared", "0" if value else "1")
+        self.settings.sync()
+        self._ext_catalog_items = []
+        self._ext_catalog_doc = None
+        self._ext_catalog_error = ""
+        self._ext_catalog_source_used = ""
+        self._ext_catalog_request_source = ""
+        self._ext_catalog_auto_sig = None
+        self._disc_sig = None
+        self._update_ext_source_note()
+        self._refresh_extensions()
+        self._refresh_discovery_link()
+        return True
+
+    def _restore_component_catalog_from_cache(self):
+        # ZH: 打开扩展页时只从已提交来源的磁盘缓存恢复已验证目录；草稿未提交时不恢复旧源，损坏显示 cache_invalid。
+        # EN: On opening Extensions restore a verified catalog only for the committed source; uncommitted drafts never restore an old source, and corruption shows cache_invalid.
+        if self._ext_catalog_items or self._ext_catalog_loading or self._ext_source_dirty():
+            return
+        src = self._ext_committed_source()
+        if not src:
+            return
+        res = self._ext_catalog_cache.load(src)
+        if res.get("state") == "valid":
+            self._ext_catalog_source_used = src
+            self._ext_catalog_doc = res["catalog"]
+            self._ext_catalog_items = component_catalog_effective_items(res["catalog"])
+            self._ext_catalog_error = ""
+            try:
+                self.components.absorb_component_catalog(src, res["envelope"])
+            except Exception:
+                pass
+        elif res.get("state") == "error":
+            self._ext_catalog_source_used = src
+            self._ext_catalog_error = "cache_invalid"
+            self._ext_set_status(_tr("ui.extensions.catalog.error", _0="cache_invalid"))
+
+    def _check_component_catalog(self, *args):
+        # ZH: 回车/检查目录先提交草稿；同一已提交来源的在途请求合并，不重复发出；切换来源后旧请求按代际丢弃。
+        # EN: Enter/Check first commits the draft; repeated checks for the same committed source coalesce, while a source switch discards old in-flight results by generation.
+        draft = self._ext_catalog_source_edit()
+        if draft != self._ext_committed_source() and draft.lower().startswith("http://"):
+            # ZH: 明文 HTTP 不是有效新源，拒绝提交并保留原已提交来源与目录。 EN: Plain HTTP is not a valid new source; reject it without replacing the committed source or current catalog.
+            self._ext_catalog_error = "insecure_source"
+            self._ext_set_status(_tr("ui.extensions.catalog.error", _0="plain HTTP is not allowed"))
+            self._update_ext_source_note()
+            return False
+        if draft != self._ext_committed_source():
+            self._commit_ext_catalog_source(draft)
+        src = self._ext_committed_source()
+        if not src:
+            self._ext_catalog_items = []
+            self._ext_catalog_doc = None
+            self._ext_catalog_error = "no_source"
+            self._ext_catalog_source_used = ""
+            self._disc_sig = None
+            self._ext_set_status(_tr("ui.extensions.catalog.source_empty"))
+            self._update_ext_source_note()
+            self._refresh_extensions()
+            return False
+        if self._ext_catalog_loading and self._ext_catalog_request_source == src:
+            # ZH: 相同请求身份（已提交来源+当前授权代际）只保留一个后台查询。 EN: Keep a single background query per request identity (committed source plus current authorisation generation).
+            return False
+        if self._ext_catalog_loading:
+            self._invalidate_ext_catalog_request()
+        low = src.lower()
+        if low.startswith("http://"):
+            self._ext_catalog_items = []
+            self._ext_catalog_doc = None
+            self._ext_catalog_error = "insecure_source"
+            self._ext_set_status(_tr("ui.extensions.catalog.error", _0="plain HTTP is not allowed"))
+            self._refresh_extensions()
+            return False
+        if str(self.settings.value("extensions/catalog_source", "") or "") != src:
+            # ZH: 首次显式检查/确认旧默认值时才落盘；输入过程不会写设置。 EN: Persist only on explicit check/first use, never while typing.
+            self.settings.setValue("extensions/catalog_source", src)
+            self.settings.setValue("extensions/catalog_source_cleared", "0")
+            self.settings.sync()
+        if src != self._ext_catalog_source_used:
+            self._ext_catalog_items = []
+            self._ext_catalog_doc = None
+            self._ext_catalog_error = ""
+            self._ext_catalog_source_used = src
+            self._disc_sig = None
+        allow = bool(self._ext_allow_network())
+        if low.startswith("https://") and not allow:
+            prev = self._ext_catalog_cache.load(src)
+            if prev.get("state") == "valid":
+                self._ext_catalog_doc = prev["catalog"]
+                self._ext_catalog_items = component_catalog_effective_items(prev["catalog"])
+                try:
+                    self.components.absorb_component_catalog(src, prev["envelope"])
+                except Exception:
+                    pass
+            self._ext_catalog_error = "no_network"
+            self._ext_set_status(_tr("ui.extensions.catalog.error", _0=_tr("ui.update.reason.no_network")))
+            self._disc_sig = None
+            self._refresh_extensions()
+            self._refresh_discovery_link()
+            return False
+        prev = self._previous_component_catalog(src)
+        prev_seq = int(prev.get("sequence", 0)) if prev.get("state") == "valid" else None
+        prev_digest = prev.get("digest", "") if prev.get("state") == "valid" else None
+        self._ext_catalog_source_used = src
+        self._ext_catalog_request_source = src
+        self._ext_catalog_generation += 1
+        gen = self._ext_catalog_generation
+        self._ext_catalog_loading = True
+        self._ext_catalog_error = ""
+        self._ext_set_status(_tr("ui.extensions.catalog.loading"))
+        trust = self.components.trust
+        cache = self._ext_catalog_cache
+        holder = self
+
+        def still_current():
+            # ZH: 请求身份由代际、已提交来源、正在加载来源和请求来源共同确定。 EN: Request identity combines generation, committed source, loading source and request source.
+            return (gen == holder._ext_catalog_generation and holder._ext_catalog_source_used == src
+                    and holder._ext_catalog_request_source == src and holder._ext_committed_source() == src)
+
+        def work():
+            try:
+                doc, env = fetch_component_catalog(src, trust=trust, allow_network=allow, timeout=self.software.timeout,
+                                                  previous_sequence=prev_seq, previous_digest=prev_digest, return_envelope=True)
+                if not still_current():
+                    return
+                if src.lower().startswith("https://") and not holder._ext_allow_network():
+                    return
+                try:
+                    holder.components.absorb_component_catalog(src, env)
+                except Exception as exc:
+                    holder.recovered_revocation_error = type(exc).__name__
+                holder._ext_catalog_doc = doc
+                holder._ext_catalog_items = component_catalog_effective_items(doc)
+                holder._ext_catalog_error = ""
+                try:
+                    cache.save(src, env)
+                except Exception as exc:
+                    holder._ext_catalog_error = getattr(exc, "code", "") or "cache_save_failed"
+            except Exception as exc:
+                if not still_current():
+                    return
+                if isinstance(prev, dict) and prev.get("state") == "valid":
+                    holder._ext_catalog_doc = prev["catalog"]
+                    holder._ext_catalog_items = component_catalog_effective_items(prev["catalog"])
+                    if prev.get("envelope"):
+                        try:
+                            holder.components.absorb_component_catalog(src, prev["envelope"])
+                        except Exception:
+                            pass
+                holder._ext_catalog_error = getattr(exc, "code", "") or str(exc)
+            finally:
+                if still_current():
+                    holder._ext_catalog_request_source = ""
+                    holder._ext_catalog_loading = False
+        threading.Thread(target=work, name="ComponentCatalogCheck", daemon=True).start()
+        QTimer.singleShot(150, self._poll_component_catalog)
+        return True
+
+    def _ext_catalog_source_edit(self):
+        # ZH: 仅返回编辑框草稿文本，不回退已提交来源；内部请求只使用已提交来源。 EN: Return only the editor draft, never falling back to a committed source; internal requests use the committed source exclusively.
+        try:
+            return self.ext_source_edit.text().strip()
+        except Exception:
+            return ""
+
+    def _poll_component_catalog(self):
+        if self._ext_catalog_loading:
+            QTimer.singleShot(150, self._poll_component_catalog)
+            return
+        if self._ext_catalog_error:
+            self._ext_set_status(_tr("ui.extensions.catalog.error", _0=self._ext_catalog_error))
+        else:
+            msg = self._ext_catalog_status_text()
+            if self._ext_catalog_items and not self._device_catalog_offers():
+                msg += " " + _tr("ui.extensions.catalog.no_match")
+            self._ext_set_status(msg)
+        self._disc_sig = None
+        self._refresh_extensions(True)
+        self.refresh()
+
+    def _maybe_auto_component_catalog(self):
+        # ZH: 只有编辑框没有未提交草稿时，才按已提交来源自动合并一次查询；输入中/清空草稿绝不发出请求。
+        # EN: Only when the editor has no uncommitted draft may one coalesced automatic query use the committed source; typing or a cleared draft never causes a request.
+        try:
+            if self._ext_catalog_loading or self._ext_source_dirty():
+                return
+            src = self._ext_committed_source()
+            if not src:
+                return
+            with self.engine.lock:
+                boards = [b for b in self.engine.boards.values() if b.info is not None]
+            if not boards:
+                return
+            low = src.lower()
+            if low.startswith("http://"):
+                return
+            if low.startswith("https://") and not self._ext_allow_network():
+                return
+            if self._ext_catalog_items and self._ext_catalog_source_used == src:
+                return
+            if self._ext_catalog_source_used == src and self._ext_catalog_error in ("no_source", "no_network"):
+                return
+            sig = (src, tuple(sorted((b.key, b.info_serial) for b in boards)))
+            if sig == self._ext_catalog_auto_sig:
+                return
+            self._ext_catalog_auto_sig = sig
+            self._check_component_catalog()
+        except Exception:
+            pass
+
+    def _refresh_component_permissions(self):
+        # ZH: 组件生命周期变化后立即重算空闲板权限并清理解析缓存；不触碰活动会话/端口/映射。
+        # EN: Recompute idle-board permissions and drop resolution caches immediately after component lifecycle changes; active sessions/ports/mapping are untouched.
+        try:
+            self._match_cache.clear()
+        except Exception:
+            pass
+        try:
+            self.engine.recheck_component_permissions()
+        except Exception:
+            pass
+        try:
+            self._component_state_sig = self.components.active_signature()
+        except Exception:
+            self._component_state_sig = None
+        self._disc_sig = None
+        self._tree_sig = None
+        self._ext_ui_sig = None
+
+    def _sync_component_state(self):
+        # ZH: 即使外部直接改注册表，刷新时也检测启用身份/版本签名变化并同步 UI/引擎权限。 EN: Even direct registry changes are detected on refresh by the enabled identity/version signature and synchronised to UI/engine permissions.
+        try:
+            sig = self.components.active_signature()
+        except Exception:
+            sig = None
+        if sig != getattr(self, "_component_state_sig", None):
+            self._component_state_sig = sig
+            self._refresh_component_permissions()
+
+    def _install_component_catalog_item(self, item):
+        if self._ext_install_state.get("running"):
+            return False
+        compat, why = self._component_compatible_with_host(item)
+        if not compat:
+            self._ext_set_status(self._component_reason_text(why))
+            return False
+        asset = self._select_catalog_asset(item)
+        if asset is None:
+            self._ext_set_status(_tr("ui.extensions.catalog_no_platform_asset"))
+            return False
+        src = self._ext_catalog_source_used or self._ext_committed_source()
+        if not src:
+            self._ext_catalog_error = "no_source"
+            self._ext_set_status(_tr("ui.extensions.catalog.no_source"))
+            return False
+        low = src.lower()
+        if low.startswith("http://"):
+            self._ext_set_status(_tr("ui.extensions.catalog.error", _0="plain HTTP is not allowed"))
+            return False
+        allow_net = bool(self._ext_allow_network())
+        if low.startswith("https://") and not allow_net:
+            self._ext_set_status(_tr("ui.update.reason.no_network"))
+            return False
+        if src and not str(self.settings.value("extensions/catalog_source", "") or ""):
+            self.settings.setValue("extensions/catalog_source", src)
+            self.settings.sync()
+        cancel = threading.Event()
+        self._ext_install_state = {"running": True, "item": item, "path": None, "error": "", "error_code": "", "result": None,
+                                   "cancel": cancel, "source": src, "generation": self._ext_catalog_generation}
+        holder = self
+        dest = self._cache_root / "components_downloads" / "packages"
+        trust, hv, hp = self.components.trust, self.components.host_version, self.components.host_protocol
+        schemes = self.components._builtin_schemes
+        timeout = self.software.timeout
+        igen = self._ext_install_generation
+
+        def work():
+            try:
+                path = download_verified_asset(asset, dest, source=src, fetcher=None, allow_network=allow_net,
+                                               timeout=timeout, cancel=cancel)
+                if cancel.is_set() or igen != holder._ext_install_generation:
+                    try:
+                        Path(path).unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                    raise ComponentError("download cancelled", "cancelled")
+                blob = Path(path).read_bytes()
+                allowed = holder._ext_allow_test()
+                ctx = validate_component_archive_bytes(blob, trust=trust, host_version=hv, host_protocol=hp,
+                                                       allow_beta=allowed, allow_test=allowed, builtin_schemes=schemes)
+                matched, reasons = package_matches_catalog_item(ctx, item)
+                if not matched:
+                    raise ComponentError("downloaded package does not match catalog item: " + ",".join(reasons), "catalog_mismatch")
+                if cancel.is_set() or igen != holder._ext_install_generation:
+                    raise ComponentError("download cancelled", "cancelled")
+                res = holder.components.install_archive(path, allow_beta=allowed, allow_test=allowed, source="catalog")
+                holder._ext_install_state.update({"running": False, "result": res, "path": str(path)})
+            except Exception as exc:
+                holder._ext_install_state.update({"running": False, "error": str(exc), "error_code": getattr(exc, "code", "") or type(exc).__name__})
+        self._ext_set_status(_tr("ui.update.downloading", _0="0"))
+        threading.Thread(target=work, name="ComponentInstall", daemon=True).start()
+        QTimer.singleShot(150, self._poll_component_install)
+        return True
+
+    def _poll_component_install(self):
+        if self._ext_install_state.get("running"):
+            QTimer.singleShot(150, self._poll_component_install)
+            return
+        st = self._ext_install_state
+        err = st.get("error")
+        if err:
+            code = st.get("error_code") or ""
+            msg = _tr("ui.extensions.import_failed", _0=self._component_reason_text(code) if code else err)
+            self._ext_set_status(msg)
+        else:
+            res = st.get("result") or {}
+            self._refresh_component_permissions()
+            if res.get("staged"):
+                self._ext_set_staged_status(res)
+            else:
+                self._ext_set_status(_tr("ui.extensions.import_ok", _0=res.get("board_id"), _1=res.get("active_version")))
+        self._ext_install_state["running"] = False
+        self._refresh_extensions()
+        self.refresh()
+
+    def _build_extensions_page(self):
+        page = QWidget()
+        v = QVBoxLayout(page)
+        v.setContentsMargins(12, 8, 12, 8)
+        v.setSpacing(6)
+        top = QHBoxLayout()
+        self.ext_search = QLineEdit()
+        self.ext_search.setPlaceholderText(_tr("ui.extensions.search"))
+        self.ext_search.textChanged.connect(lambda *_: self._refresh_extensions())
+        top.addWidget(self.ext_search, 1)
+        self.ext_filter = QComboBox()
+        for label, key in ((_tr("ui.extensions.filter.all"), "all"), (_tr("ui.extensions.filter.installed"), "installed"),
+                           (_tr("ui.extensions.filter.available"), "available"), (_tr("ui.extensions.filter.updatable"), "updatable"),
+                           (_tr("ui.extensions.filter.compatible"), "compatible"), (_tr("ui.extensions.filter.incompatible"), "incompatible")):
+            self.ext_filter.addItem(label, key)
+        self.ext_filter.currentIndexChanged.connect(lambda *_: self._refresh_extensions())
+        top.addWidget(self.ext_filter)
+        self.ext_allow_test = QCheckBox(_tr("ui.extensions.allow_test"))
+        self.ext_allow_test.setChecked(self._ext_allow_test())
+        self.ext_allow_test.toggled.connect(self._save_ext_allow_test)
+        top.addWidget(self.ext_allow_test)
+        self.ext_allow_network = QCheckBox(_tr("ui.extensions.network_allow"))
+        self.ext_allow_network.setChecked(self._ext_allow_network())
+        self.ext_allow_network.toggled.connect(self._save_ext_allow_network)
+        top.addWidget(self.ext_allow_network)
+        self.ext_check_btn = QPushButton(_tr("ui.extensions.check_catalog"))
+        self.ext_check_btn.clicked.connect(self._check_component_catalog)
+        top.addWidget(self.ext_check_btn)
+        self.ext_import_btn = QPushButton(_tr("ui.extensions.import"))
+        self.ext_import_btn.clicked.connect(self._import_component_dialog)
+        top.addWidget(self.ext_import_btn)
+        v.addLayout(top)
+        srcrow = QHBoxLayout()
+        srcrow.addWidget(QLabel(_tr("ui.extensions.catalog_source")))
+        self.ext_source_edit = QLineEdit()
+        self._ext_source_committed = self._catalog_source()
+        self.ext_source_edit.setText(self._ext_source_committed)
+        self.ext_source_edit.setPlaceholderText(_tr("ui.update.source.placeholder"))
+        self.ext_source_edit.textChanged.connect(self._on_ext_catalog_source_changed)
+        self.ext_source_edit.returnPressed.connect(self._check_component_catalog)
+        srcrow.addWidget(self.ext_source_edit, 1)
+        v.addLayout(srcrow)
+        self.ext_source_note = QLabel("")
+        self.ext_source_note.setWordWrap(True)
+        self.ext_source_note.setObjectName("small")
+        v.addWidget(self.ext_source_note)
+        self._update_ext_source_note()
+        split = QSplitter(Qt.Horizontal)
+        self.ext_tree = QTreeWidget()
+        self.ext_tree.setHeaderLabels([_tr("ui.extensions.col.extension"), _tr("ui.extensions.col.board"), _tr("ui.extensions.col.version")])
+        self.ext_tree.setRootIsDecorated(False)
+        self.ext_tree.setAlternatingRowColors(True)
+        self.ext_tree.setColumnWidth(0, 160)
+        self.ext_tree.setColumnWidth(1, 230)
+        self.ext_tree.setColumnWidth(2, 200)
+        self.ext_tree.currentItemChanged.connect(self._ext_selected)
+        split.addWidget(self.ext_tree)
+        detail = QWidget()
+        dl = QVBoxLayout(detail)
+        dl.setContentsMargins(8, 4, 4, 4)
+        self.ext_detail_title = QLabel(_tr("ui.extensions.detail.no_selection"))
+        self.ext_detail_title.setWordWrap(True)
+        self.ext_detail_title.setStyleSheet("font-weight:600;")
+        dl.addWidget(self.ext_detail_title)
+        self.ext_detail_meta = QLabel("")
+        self.ext_detail_meta.setWordWrap(True)
+        self.ext_detail_meta.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        dl.addWidget(self.ext_detail_meta)
+        self.ext_detail_notes = QTextBrowser()
+        self.ext_detail_notes.setOpenLinks(False)
+        self.ext_detail_notes.setOpenExternalLinks(False)
+        self.ext_detail_notes.setMaximumHeight(120)
+        dl.addWidget(self.ext_detail_notes)
+        self.ext_detail_manual = QTextBrowser()
+        self.ext_detail_manual.setOpenLinks(False)
+        self.ext_detail_manual.setOpenExternalLinks(False)
+        dl.addWidget(self.ext_detail_manual, 1)
+        note = QLabel(_tr("ui.extensions.manual_note"))
+        note.setWordWrap(True)
+        note.setObjectName("tiny")
+        dl.addWidget(note)
+        buttons = QGridLayout()
+        self.ext_action_install = QPushButton(_tr("ui.extensions.action.install"))
+        self.ext_action_install.clicked.connect(self._ext_action_install)
+        self.ext_action_restore = QPushButton(_tr("ui.extensions.action.restore"))
+        self.ext_action_restore.clicked.connect(lambda: self._ext_action_simple("restore"))
+        self.ext_action_toggle = QPushButton(_tr("ui.extensions.action.disable"))
+        self.ext_action_toggle.clicked.connect(lambda: self._ext_action_simple("toggle"))
+        self.ext_action_uninstall = QPushButton(_tr("ui.extensions.action.uninstall"))
+        self.ext_action_uninstall.clicked.connect(lambda: self._ext_action_simple("uninstall"))
+        self.ext_action_rollback = QPushButton(_tr("ui.extensions.action.rollback"))
+        self.ext_action_rollback.clicked.connect(lambda: self._ext_action_simple("rollback"))
+        self.ext_action_commit = QPushButton(_tr("ui.extensions.action.commit"))
+        self.ext_action_commit.clicked.connect(lambda: self._ext_action_simple("commit"))
+        for i, w in enumerate((self.ext_action_install, self.ext_action_restore, self.ext_action_toggle,
+                               self.ext_action_uninstall, self.ext_action_rollback, self.ext_action_commit)):
+            buttons.addWidget(w, i // 3, i % 3)
+        dl.addLayout(buttons)
+        split.addWidget(detail)
+        split.setSizes([680, 420])
+        v.addWidget(split, 1)
+        self.ext_status_label = QLabel("")
+        self.ext_status_label.setWordWrap(True)
+        self.ext_status_label.setObjectName("small")
+        v.addWidget(self.ext_status_label)
+        for w in (self.ext_action_install, self.ext_action_restore, self.ext_action_toggle,
+                  self.ext_action_uninstall, self.ext_action_rollback, self.ext_action_commit):
+            w.setEnabled(False)
+        self._ext_current = None
+        return page
+
+    def _save_ext_allow_test(self, checked=False):
+        self.settings.setValue("extensions/allow_test", "1" if self.ext_allow_test.isChecked() else "0")
+        self.settings.sync()
+        self._invalidate_ext_catalog_request()
+        self._ext_catalog_auto_sig = None
+        self._disc_sig = None
+        self._refresh_extensions()
+
+    def _ext_allow_network(self):
+        # ZH: 组件目录与下载使用独立的联网授权，不读取或写入 software_updates/allow_network。
+        # EN: Component catalogs and downloads use their own network consent and never read or write software_updates/allow_network.
+        return str(self.settings.value("extensions/allow_network", "0")).lower() in ("1", "true", "yes")
+
+    def _invalidate_ext_catalog_request(self):
+        # ZH: 撤权/换源/换通道后递增组件目录代际，迟到的旧结果不得覆盖状态；同时取消在途组件安装。
+        # EN: Revoking consent or changing source/channel increments the component-catalog generation so late results cannot overwrite state; an in-flight component install is cancelled too.
+        self._ext_catalog_generation += 1
+        self._ext_install_generation = getattr(self, "_ext_install_generation", 0) + 1
+        self._ext_catalog_loading = False
+        self._ext_catalog_request_source = ""
+        st = getattr(self, "_ext_install_state", {}) or {}
+        if st.get("running") and st.get("cancel") is not None:
+            try:
+                st["cancel"].set()
+            except Exception:
+                pass
+
+    def _save_ext_allow_network(self, checked=False):
+        self.settings.setValue("extensions/allow_network", "1" if self.ext_allow_network.isChecked() else "0")
+        self.settings.sync()
+        self._invalidate_ext_catalog_request()
+        self._ext_catalog_auto_sig = None
+        if not self._ext_allow_network():
+            self._ext_catalog_error = "no_network"
+            self._ext_set_status(_tr("ui.extensions.catalog.error", _0=_tr("ui.update.reason.no_network")))
+        self._disc_sig = None
+        self._refresh_discovery_link()
+
+    def _on_ext_catalog_source_changed(self, *a):
+        # ZH: 输入/粘贴/清空只更新草稿提示，不落盘、不取消已提交来源的请求、不触发自动查询；回车或检查目录才提交。
+        # EN: Typing/pasting/clearing only updates the draft note: no persistence, no cancellation of committed-source work and no automatic request; Enter or Check commits.
+        self._update_ext_source_note()
+
+    def _ext_format_geometry(self, geom):
+        if isinstance(geom, (list, tuple)) and len(geom) == 2 and all(isinstance(x, int) for x in geom):
+            return "%d×%d" % (geom[0], geom[1])
+        if isinstance(geom, (list, tuple)) and geom and isinstance(geom[0], (list, tuple)):
+            return self._ext_format_geometry(geom[0])
+        return "—"
+
+    def _ext_catalog_status_text(self):
+        if self._ext_catalog_loading:
+            return _tr("ui.extensions.catalog.loading")
+        if self._ext_catalog_error:
+            return _tr("ui.extensions.catalog.error", _0=self._ext_catalog_error)
+        if isinstance(self._ext_catalog_doc, dict):
+            if self._ext_catalog_items:
+                return _tr("ui.extensions.catalog.loaded", _0=len(self._ext_catalog_items))
+            return _tr("ui.extensions.catalog.loaded_empty")
+        return _tr("ui.extensions.catalog.none")
+
+    def _ext_rows(self):
+        rows = []
+        try:
+            comps = self.components.list_components()
+        except Exception:
+            comps = []
+        builtin_ids = set()
+        for c in comps:
+            if c.get("source") == "builtin":
+                builtin_ids.add((c.get("board_id"), c.get("revision")))
+        for c in comps:
+            builtin = c.get("source") == "builtin"
+            status_bits = []
+            if builtin:
+                status_bits.append(_tr("ui.extensions.status.builtin"))
+            else:
+                status_bits.append(_tr("ui.extensions.status.disabled") if c.get("enabled") is False else _tr("ui.extensions.status.installed"))
+                if c.get("locked"):
+                    status_bits.append(_tr("ui.extensions.status.locked"))
+                if c.get("pending_version"):
+                    # ZH: 暂存状态统一经同一判定：撤回优先，其次锁定等待，最后可确认；仅是文案，不自动升级。 EN: Staged status uses the shared decision: revoked first, then locked waiting, otherwise ready; wording only, never auto-promotion.
+                    status_bits.append(self._ext_staged_row_text(c))
+                if c.get("revoked"):
+                    status_bits.append(_tr("ui.extensions.status.revoked"))
+            rows.append({"kind": "builtin" if builtin else "external", "board_id": c.get("board_id"), "revision": c.get("revision"),
+                         "identity": c.get("identity") or self.components._identity(c.get("board_id"), c.get("revision")),
+                         "version": c.get("version") or "", "package_id": c.get("package_id") or "",
+                         "source": _tr("ui.extensions.source.builtin") if builtin else _tr("ui.extensions.source.external"),
+                         "status": " · ".join(status_bits), "state": "installed",
+                         "compatible": True if builtin or c.get("enabled") is not False else False,
+                         "notes": c.get("notes") or {}, "manuals": c.get("manuals") or {}, "component": c,
+                         "geometry": c.get("geometry"), "directions": c.get("directions") or [], "status_raw": c.get("status", ""),
+                         "model": c.get("model"), "enabled": c.get("enabled", True), "locked": c.get("locked", False),
+                         "builtin_override": c.get("builtin_override", False), "pending_version": c.get("pending_version"),
+                         "previous_version": c.get("previous_version"),
+                         "revoked": bool(c.get("revoked", False)), "pending_revoked": bool(c.get("pending_revoked", False)),
+                         "previous_revoked": bool(c.get("previous_revoked", False)),
+                         "builtin_exists": (c.get("board_id"), c.get("revision")) in builtin_ids})
+        for item in self._ext_catalog_items:
+            compat, why = self._component_compatible_with_host(item)
+            installed = [r for r in rows if r["kind"] == "external" and r["board_id"] == item.get("board_id")
+                         and r["revision"] == item.get("board_revision")]
+            same_pkg = [r for r in installed if (r.get("package_id") or "") == (item.get("id") or "")]
+            installed_current = False
+            installed_newer = False
+            update = False
+            installed_version = same_pkg[0]["version"] if same_pkg else ""
+            if same_pkg:
+                try:
+                    iv = parse_semver(item.get("version", ""))
+                    cv = parse_semver(installed_version)
+                    update = bool(iv is not None and cv is not None and iv > cv)
+                    installed_newer = bool(iv is not None and cv is not None and iv < cv)
+                    installed_current = bool(iv is not None and cv is not None and iv == cv)
+                except Exception:
+                    update = installed_newer = installed_current = False
+            install_allowed = bool(compat and not installed_current and not installed_newer)
+            if not compat:
+                status = _tr("ui.extensions.filter.incompatible") + (" · " + self._component_reason_text(why) if why else "")
+            elif update:
+                status = _tr("ui.extensions.status.update_available")
+            elif installed_current or installed_newer:
+                status = _tr("ui.extensions.status.installed")
+            else:
+                status = _tr("ui.extensions.status.available")
+            rows.append({"kind": "catalog", "item": item, "board_id": item.get("board_id"), "revision": item.get("board_revision"),
+                         "version": item.get("version"), "package_id": item.get("id"), "source": _tr("ui.extensions.source.catalog"),
+                         "status": status, "state": "available", "compatible": compat, "compat_reason": why,
+                         "update": update, "installed_current": installed_current, "installed_newer": installed_newer,
+                         "installed_version": installed_version, "install_allowed": install_allowed,
+                         "notes": item.get("notes") or {}, "manuals": {}, "component": item,
+                         "geometry": [item.get("board_rows"), item.get("board_cols")] if item.get("board_rows") and item.get("board_cols") else None,
+                         "directions": item.get("board_directions") or [], "model": item.get("board_model"),
+                         "enabled": True, "locked": False, "board_channels": item.get("channel"), "status_raw": item.get("status", "")})
+        return rows
+
+    def _ext_ui_key(self, r):
+        if not isinstance(r, dict):
+            return None
+        # ZH: 选中记录按身份而非版本保持；同一组件版本切换（如暂存确认/回退）后仍停在原行。 EN: Selection is kept by identity rather than version, so a version switch such as commit/rollback keeps the same row selected.
+        if r.get("identity"):
+            return (r.get("kind"), r.get("identity"))
+        return (r.get("kind"), r.get("board_id"), r.get("revision"), r.get("package_id"))
+
+    def _ext_ui_signature(self, rows):
+        # ZH: 扩展页面是否需要重绘只看会改变列表/按钮/说明的状态，锁定变化也会触发；定时刷新不重建无关控件。
+        # EN: Whether the Extensions page must repaint depends only on state that changes rows/buttons/descriptions, including locks; periodic refresh never churns unrelated widgets.
+        return tuple((self._ext_ui_key(r), r.get("status"), bool(r.get("compatible")), r.get("compat_reason"),
+                      bool(r.get("locked")), bool(r.get("enabled")), r.get("pending_version"), r.get("previous_version"),
+                      bool(r.get("update")), bool(r.get("installed_current")), bool(r.get("installed_newer")),
+                      bool(r.get("install_allowed")), bool(r.get("revoked")), bool(r.get("pending_revoked")),
+                      bool(r.get("previous_revoked")), bool(r.get("builtin_override"))) for r in rows)
+
+    def _ext_sync_staged_status(self, rows):
+        # ZH: 仅更新仍属于同一组件身份与暂存版本的提示；撤回、重新加锁、解锁均由同一判定驱动，不覆盖独立状态或改版本。 EN: Update only the notice still owned by the same component identity and staged version; revocation, re-lock and unlock share one decision without overwriting independent status or changing versions.
+        st = getattr(self, "_ext_staged_status", None)
+        if not isinstance(st, dict):
+            return
+        identity, version = st.get("identity"), st.get("version")
+        row = next((r for r in rows if r.get("kind") == "external" and r.get("identity") == identity), None)
+        if row is None:
+            return
+        pending = row.get("pending_version")
+        if not pending or pending != version:
+            # ZH: 原暂存版本已被确认/替换/卸载，停止跟踪但保留当前状态栏消息。 EN: The tracked staged version was committed, replaced or uninstalled; stop tracking while leaving the current status message untouched.
+            self._ext_staged_status = None
+            return
+        phase = self._ext_staged_phase(row)
+        if not phase:
+            self._ext_staged_status = None
+            return
+        if phase != st.get("phase"):
+            self._ext_set_status(self._ext_staged_status_text(phase, version), preserve_staged=True)
+            self._ext_staged_status = {"identity": identity, "version": version, "phase": phase}
+
+    def _refresh_extensions(self, update_status=False, force=False):
+        if not hasattr(self, "ext_tree"):
+            return
+        rows = self._ext_rows()
+        self._ext_sync_staged_status(rows)
+        query = self.ext_search.text().strip().casefold()
+        key = self.ext_filter.currentData() or "all"
+        shown = []
+        for r in rows:
+            if r["kind"] == "catalog" and not self._ext_allow_test() and r.get("board_channels") in ("test", "beta"):
+                continue
+            text = " ".join(str(x) for x in (r.get("board_id"), r.get("revision"), r.get("version"), r.get("package_id"),
+                                              r.get("source"), r.get("status"), (r.get("notes") or {}).get("zh-CN", ""),
+                                              (r.get("notes") or {}).get("en-US", ""), self._ext_format_geometry(r.get("geometry")),
+                                              " ".join(r.get("directions") or []), r.get("status_raw", ""))).casefold()
+            if query and query not in text:
+                continue
+            if key == "installed" and r["kind"] == "catalog":
+                continue
+            if key == "available" and r["kind"] != "catalog":
+                continue
+            if key == "updatable" and not r.get("update"):
+                continue
+            if key == "compatible" and not r.get("compatible"):
+                continue
+            if key == "incompatible" and r.get("compatible"):
+                continue
+            shown.append(r)
+        shown.sort(key=lambda r: (0 if r["kind"] == "builtin" else (1 if r["kind"] == "external" else 2),
+                                  str(r.get("board_id")), str(r.get("revision")), str(r.get("version"))))
+        self._ext_entries = shown
+        sig = self._ext_ui_signature(shown)
+        if not force and sig == getattr(self, "_ext_ui_sig", None):
+            if update_status:
+                self._ext_set_status(self._ext_catalog_status_text())
+            return
+        prev_key = self._ext_ui_key(self._ext_current)
+        prev_scroll = self.ext_tree.verticalScrollBar().value()
+        tree_had_focus = self.ext_tree.hasFocus()
+        self.ext_tree.blockSignals(True)
+        self.ext_tree.clear()
+        select_idx = None
+        for i, r in enumerate(shown):
+            name = "%s · %s" % (r.get("board_id"), r.get("package_id") or _tr("ui.extensions.title"))
+            board_txt = "%s · %s · %s" % (r.get("revision") or "—", self._ext_format_geometry(r.get("geometry")),
+                                           ", ".join(r.get("directions") or []) or "—")
+            ver_txt = "%s · %s · %s" % (r.get("version") or "—", r.get("source"), r.get("status"))
+            it = QTreeWidgetItem([name, board_txt, ver_txt])
+            it.setData(0, Qt.UserRole, i)
+            it.setToolTip(0, name)
+            it.setToolTip(1, board_txt)
+            it.setToolTip(2, ver_txt)
+            self.ext_tree.addTopLevelItem(it)
+            if prev_key is not None and self._ext_ui_key(r) == prev_key:
+                select_idx = i
+        matched_previous = select_idx is not None
+        if select_idx is None:
+            select_idx = 0
+        if shown:
+            self.ext_tree.setCurrentItem(self.ext_tree.topLevelItem(select_idx))
+        self.ext_tree.blockSignals(False)
+        if shown:
+            self._ext_show_entry(shown[select_idx])
+            self.ext_tree.doItemsLayout()
+            if matched_previous:
+                self.ext_tree.verticalScrollBar().setValue(prev_scroll)
+            else:
+                self.ext_tree.verticalScrollBar().setValue(0)
+            if tree_had_focus and self.ext_tree.isVisible():
+                self.ext_tree.setFocus(Qt.OtherFocusReason)
+        else:
+            self._ext_current = None
+            self._ext_show_entry(None)
+        self._ext_ui_sig = sig
+        if update_status:
+            self._ext_set_status(self._ext_catalog_status_text())
+
+    def _ext_selected(self, item, prev=None):
+        if item is None:
+            self._ext_show_entry(None)
+            return
+        idx = item.data(0, Qt.UserRole)
+        if idx is None or idx < 0 or idx >= len(self._ext_entries):
+            self._ext_show_entry(None)
+            return
+        self._ext_show_entry(self._ext_entries[idx])
+
+    def _ext_set_action(self, btn, enabled, visible, tip=""):
+        # ZH: 只禁用确实不满足条件的按钮，并给出原因提示；不适用按钮直接隐藏。 EN: Disable only genuinely unavailable actions with a reason tooltip; inapplicable buttons are hidden.
+        btn.setEnabled(bool(enabled))
+        btn.setVisible(bool(visible))
+        btn.setToolTip(str(tip or ""))
+        btn.setAccessibleName(str(tip or btn.text()))
+
+    def _ext_show_entry(self, row):
+        self._ext_current = row
+        for w in (self.ext_action_install, self.ext_action_restore, self.ext_action_toggle,
+                  self.ext_action_uninstall, self.ext_action_rollback, self.ext_action_commit):
+            self._ext_set_action(w, False, False, "")
+        if row is None:
+            self.ext_detail_title.setText(_tr("ui.extensions.detail.no_selection"))
+            self.ext_detail_meta.setText("")
+            self.ext_detail_notes.setPlainText("")
+            self.ext_detail_manual.setPlainText("")
+            return
+        kind = row.get("kind")
+        if kind == "builtin":
+            title = "%s · %s · %s" % (row.get("board_id"), row.get("revision"), _tr("ui.extensions.builtin"))
+        else:
+            title = "%s · %s %s · %s" % (row.get("board_id"), row.get("package_id"), row.get("version"), row.get("source"))
+        self.ext_detail_title.setText(title)
+        status_txt = row.get("status", "")
+        compat_txt = _tr("ui.extensions.filter.incompatible") if not row.get("compatible") else _tr("ui.extensions.filter.compatible")
+        if row.get("compat_reason"):
+            compat_txt += " · " + self._component_reason_text(row.get("compat_reason"))
+        meta = "%s: %s\n%s: %s\n%s: %s\n%s: %s" % (
+            _tr("ui.update.channel"), status_txt, _tr("ui.extensions.detail.compat"), compat_txt,
+            _tr("ui.extensions.col.board"), "%s %s · %s · %s" % (row.get("board_id"), row.get("revision"),
+                                                                 self._ext_format_geometry(row.get("geometry")), ", ".join(row.get("directions") or []) or "—"),
+            _tr("ui.update.current"), row.get("version") or ("—" if kind == "builtin" else "?"))
+        if kind == "catalog" and row.get("installed_version"):
+            meta += "\n" + _tr("ui.extensions.status.installed") + ": " + str(row.get("installed_version"))
+        self.ext_detail_meta.setText(meta)
+        notes = row.get("notes") or {}
+        self.ext_detail_notes.setPlainText(_tr("ui.extensions.notes_zh") + "\n" + str(notes.get("zh-CN", "")) + "\n\n" +
+                                           _tr("ui.extensions.notes_en") + "\n" + str(notes.get("en-US", "")))
+        manuals = row.get("manuals") or {}
+        if manuals.get("zh-CN") or manuals.get("en-US"):
+            text = (_tr("ui.extensions.manual_zh") + "\n" + str(manuals.get("zh-CN", "")) + "\n\n" +
+                    _tr("ui.extensions.manual_en") + "\n" + str(manuals.get("en-US", "")))
+        else:
+            text = _tr("ui.extensions.no_manual")
+        self.ext_detail_manual.setPlainText(text)
+        if kind == "catalog":
+            if row.get("installed_current"):
+                self._ext_set_action(self.ext_action_install, False, True, _tr("ui.extensions.tip.installed_current"))
+                self.ext_action_install.setText(_tr("ui.extensions.action.installed"))
+            elif row.get("installed_newer"):
+                self._ext_set_action(self.ext_action_install, False, True, _tr("ui.extensions.tip.installed_newer"))
+                self.ext_action_install.setText(_tr("ui.extensions.action.installed"))
+            elif not row.get("compatible"):
+                tip = self._component_reason_text(row.get("compat_reason")) if row.get("compat_reason") else _tr("ui.extensions.tip.incompatible")
+                self._ext_set_action(self.ext_action_install, False, True, tip)
+                self.ext_action_install.setText(_tr("ui.extensions.action.install"))
+            else:
+                label = _tr("ui.extensions.action.update") if row.get("update") else _tr("ui.extensions.action.install")
+                self._ext_set_action(self.ext_action_install, True, True, label)
+                self.ext_action_install.setText(label)
+        elif kind == "external":
+            for w in (self.ext_action_restore, self.ext_action_toggle, self.ext_action_uninstall,
+                      self.ext_action_rollback, self.ext_action_commit):
+                w.setVisible(True)
+            locked = bool(row.get("locked"))
+            revoked = bool(row.get("revoked"))
+            pending_revoked = bool(row.get("pending_revoked"))
+            previous_revoked = bool(row.get("previous_revoked"))
+            locked_tip = _tr("ui.extensions.tip.locked")
+            # ZH: 使用中的组件只禁用具体破坏性动作；下载暂存仍由目录安装入口提供。 EN: Only destructive actions are disabled while in use; catalog download/staging stays available through the catalog install entry.
+            can_restore = bool(row.get("builtin_override")) and not locked
+            self._ext_set_action(self.ext_action_restore, can_restore, True,
+                                 locked_tip if locked else ("" if row.get("builtin_override") else _tr("ui.extensions.tip.restore_unavailable")))
+            toggle_allowed = not locked and (row.get("enabled", True) or not revoked)
+            toggle_tip = locked_tip if locked else (_tr("ui.extensions.tip.revoked") if (not row.get("enabled", True) and revoked) else "")
+            self._ext_set_action(self.ext_action_toggle, toggle_allowed, True, toggle_tip)
+            self.ext_action_toggle.setText(_tr("ui.extensions.action.disable") if row.get("enabled", True) else _tr("ui.extensions.action.enable"))
+            self._ext_set_action(self.ext_action_uninstall, not locked, True, locked_tip if locked else "")
+            has_previous = bool(row.get("previous_version"))
+            can_rollback = has_previous and not locked and not previous_revoked
+            rollback_tip = (locked_tip if locked else (_tr("ui.extensions.tip.previous_revoked") if previous_revoked else
+                            ("" if has_previous else _tr("ui.extensions.tip.no_previous"))))
+            self._ext_set_action(self.ext_action_rollback, can_rollback, True, rollback_tip)
+            if row.get("pending_version"):
+                can_commit = not locked and not pending_revoked
+                # ZH: 撤回提示优先于锁定等待与可确认提示，并明确指向暂存版本。 EN: Revocation outranks locked-waiting and ready hints and explicitly names the staged version.
+                if pending_revoked:
+                    commit_tip = _tr("ui.extensions.tip.pending_revoked")
+                elif locked:
+                    commit_tip = locked_tip
+                else:
+                    commit_tip = _tr("ui.extensions.action.commit_pending", _0=row.get("pending_version"))
+                self._ext_set_action(self.ext_action_commit, can_commit, True, commit_tip)
+                self.ext_action_commit.setText(_tr("ui.extensions.action.commit_pending", _0=row.get("pending_version")))
+            else:
+                self._ext_set_action(self.ext_action_commit, False, True, _tr("ui.extensions.tip.no_pending"))
+                self.ext_action_commit.setText(_tr("ui.extensions.action.commit"))
+
+    def _ext_action_install(self):
+        row = self._ext_current
+        if row is None or row.get("kind") != "catalog":
+            self._ext_set_status(_tr("ui.extensions.catalog_select"))
+            return
+        if not row.get("install_allowed", False) or not row.get("compatible"):
+            why = row.get("compat_reason") or ("installed_current" if row.get("installed_current") else "installed_newer")
+            self._ext_set_status(self._component_reason_text(why))
+            return
+        self._install_component_catalog_item(row.get("item"))
+
+    def _ext_select_catalog_item(self, item):
+        want = (item.get("id"), item.get("version"), item.get("board_id"), item.get("board_revision"))
+        for i, r in enumerate(getattr(self, "_ext_entries", [])):
+            it = r.get("item") if isinstance(r.get("item"), dict) else {}
+            if r.get("kind") == "catalog" and (it is item or (it.get("id"), it.get("version"), it.get("board_id"), it.get("board_revision")) == want):
+                self.ext_tree.setCurrentItem(self.ext_tree.topLevelItem(i))
+                return True
+        return False
+
+    def _ext_action_simple(self, action):
+        row = self._ext_current
+        if row is None or row.get("kind") != "external":
+            return False
+        bid = row.get("board_id")
+        rev = row.get("revision")
+        identity = row.get("identity") or self.components._identity(bid, rev)
+        ok = False
+        try:
+            if action == "restore":
+                self.components.restore_builtin(bid, rev)
+            elif action == "toggle":
+                if row.get("enabled", True):
+                    self.components.disable(bid, rev)
+                else:
+                    self.components.enable(bid, rev)
+            elif action == "uninstall":
+                self.components.uninstall(bid, rev)
+            elif action == "rollback":
+                self.components.rollback(bid, rev)
+            elif action == "commit":
+                self.components.commit_pending(bid, rev)
+            ok = True
+            versions = self.components.installed_versions()
+            version = versions.get(identity, versions.get(bid, ""))
+            self._ext_set_status(_tr("ui.extensions.import_ok", _0="%s %s" % (bid, rev), _1=version))
+        except Exception as exc:
+            code = getattr(exc, "code", "") or type(exc).__name__
+            if code == "component_locked":
+                msg = _tr("ui.extensions.locked_error")
+            elif code == "revoked":
+                msg = _tr("ui.extensions.revoked_error")
+            else:
+                msg = _tr("ui.extensions.import_failed", _0=str(exc))
+            self._ext_set_status(msg)
+            self._log("WARN", _tr("ui.extensions.title"), msg)
+        self._refresh_component_permissions()
+        self._refresh_extensions()
+        self.refresh()
+        return ok
+
     def closeEvent(self, e):
         try:
             self.timer.stop()
         except Exception:
             pass
         self._closed = True
+        try:
+            for key, cid in list(self._locked_boards.items()):
+                self.components.release_lock(cid, key)
+            self._locked_boards.clear()
+        except Exception:
+            pass
         try:
             self.settings.setValue("geometry", self.saveGeometry())
             self.settings.sync()
@@ -3121,6 +4946,7 @@ class CommandPalette(QDialog):
         super().__init__(win, Qt.Dialog | Qt.FramelessWindowHint)
         self.win = win
         self.choice = None
+        self._chosen = False
         self.setWindowTitle(_tr("msg.5c28d848278b"))
         self.edit = QLineEdit()
         self.edit.setPlaceholderText(_tr("msg.52dd1d9c01fd"))
@@ -3199,8 +5025,12 @@ class CommandPalette(QDialog):
             self.items.setCurrentRow(0)
 
     def confirm(self, *a):
+        # ZH: 同一面板只确认一次；无匹配/无选中项不执行也不关闭。 EN: Confirm a panel at most once; no match/selection neither executes nor closes it.
+        if getattr(self, "_chosen", False):
+            return
         it = self.items.currentItem()
         if it is not None:
+            self._chosen = True
             self.choice = it.data(Qt.UserRole)
             self.accept()
 
@@ -3274,3 +5104,289 @@ class DeviceDialog(QDialog):
         if it is not None and it.data(Qt.UserRole):
             return it.data(Qt.UserRole)
         return None
+
+
+class SoftwareUpdatesDialog(QDialog):
+    """ZH: 软件更新设置与详情：当前版本、Stable/Beta、联网授权、更新源、上次检查、立即检查、恢复跳过、下载核验与打开目录。
+    EN: Software update settings and details: current version, Stable/Beta, network consent, source, last check, manual check, restore-skipped, verified download and open folder."""
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.win = win
+        self.svc = win.software
+        self.setWindowTitle(_tr("ui.update.title"))
+        self.resize(660, 600)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 12, 12, 12)
+        form = QGridLayout()
+        self.lbl_current = QLabel(_tr("ui.update.current") + ": " + str(self.svc.host_version))
+        form.addWidget(self.lbl_current, 0, 0, 1, 2)
+        self.channel = QComboBox()
+        self.channel.addItem(_tr("ui.update.channel.stable"), "stable")
+        self.channel.addItem(_tr("ui.update.channel.beta"), "beta")
+        self.channel.setCurrentIndex(0 if self.svc.channel == "stable" else 1)
+        form.addWidget(QLabel(_tr("ui.update.channel")), 1, 0)
+        form.addWidget(self.channel, 1, 1)
+        self.allow_net = QCheckBox(_tr("ui.update.allow_network"))
+        self.allow_net.setChecked(bool(self.svc.allow_network))
+        form.addWidget(self.allow_net, 2, 0, 1, 2)
+        form.addWidget(QLabel(_tr("ui.update.source")), 3, 0)
+        self.source = QLineEdit(self.svc.source)
+        self.source.setPlaceholderText(_tr("ui.update.source.placeholder"))
+        form.addWidget(self.source, 3, 1)
+        self.lbl_last = QLabel("")
+        form.addWidget(self.lbl_last, 4, 0, 1, 2)
+        lay.addLayout(form)
+        row = QHBoxLayout()
+        self.btn_check = QPushButton(_tr("ui.update.check_now"))
+        self.btn_check.clicked.connect(self._check_now)
+        row.addWidget(self.btn_check)
+        self.btn_restore = QPushButton(_tr("ui.update.restore_skipped"))
+        self.btn_restore.clicked.connect(self._restore_skipped)
+        row.addWidget(self.btn_restore)
+        row.addStretch(1)
+        self.btn_close = QPushButton(_tr("ui.update.close"))
+        self.btn_close.clicked.connect(self.accept)
+        row.addWidget(self.btn_close)
+        lay.addLayout(row)
+        self.detail = QLabel("")
+        self.detail.setWordWrap(True)
+        self.detail.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        lay.addWidget(self.detail)
+        self.badge = QLabel("")
+        self.badge.setStyleSheet("font-weight:600;")
+        self.badge.setVisible(False)
+        lay.addWidget(self.badge)
+        self.notes = QTextBrowser()
+        self.notes.setOpenLinks(False)
+        self.notes.setOpenExternalLinks(False)
+        lay.addWidget(self.notes, 1)
+        self.warnings = QLabel("")
+        self.warnings.setWordWrap(True)
+        lay.addWidget(self.warnings)
+        self.status = QLabel("")
+        self.status.setWordWrap(True)
+        lay.addWidget(self.status)
+        act = QHBoxLayout()
+        self.btn_skip = QPushButton(_tr("ui.update.skip"))
+        self.btn_skip.clicked.connect(self._skip)
+        act.addWidget(self.btn_skip)
+        self.btn_download = QPushButton(_tr("ui.update.download"))
+        self.btn_download.clicked.connect(self._start_download)
+        act.addWidget(self.btn_download)
+        self.btn_cancel = QPushButton(_tr("ui.update.cancel"))
+        self.btn_cancel.clicked.connect(self._cancel_download)
+        self.btn_cancel.setEnabled(False)
+        act.addWidget(self.btn_cancel)
+        self.btn_open = QPushButton(_tr("ui.update.open_folder"))
+        self.btn_open.clicked.connect(self._open_folder)
+        self.btn_open.setEnabled(False)
+        act.addWidget(self.btn_open)
+        act.addStretch(1)
+        lay.addLayout(act)
+        self.instructions = QLabel(_tr("ui.update.instructions"))
+        self.instructions.setWordWrap(True)
+        lay.addWidget(self.instructions)
+        self._dec = {}
+        self._downloaded_path = None
+        self._download = {"running": False, "cancel": threading.Event(), "progress": 0, "result": None}
+        self.channel.currentIndexChanged.connect(self._settings_changed)
+        self.allow_net.toggled.connect(self._settings_changed)
+        self.source.editingFinished.connect(self._settings_changed)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self._refresh_state)
+        self.timer.start(200)
+        self._refresh_state()
+
+    def _settings_changed(self, *a):
+        channel = self.channel.currentData()
+        src = self.source.text().strip()
+        # ZH: 标准目录布局下切换 Stable/Beta 时同步切换源文件名（stable.json ↔ beta.json）；自定义源保持原样。
+        # EN: Under the standard layout switching Stable/Beta swaps the source filename (stable.json ↔ beta.json); custom sources are kept unchanged.
+        low = src.replace("\\", "/")
+        if channel == "beta" and low.endswith("/software/stable.json"):
+            src = src[:-len("/software/stable.json")] + "/software/beta.json"
+            self.source.setText(src)
+        elif channel == "stable" and low.endswith("/software/beta.json"):
+            src = src[:-len("/software/beta.json")] + "/software/stable.json"
+            self.source.setText(src)
+        self.svc.configure(channel=channel, allow_network=self.allow_net.isChecked(), source=src)
+        self._refresh_state()
+
+    def _check_now(self):
+        self._settings_changed()
+        self.svc.check_async(manual=True)
+        self._refresh_state()
+
+    def _restore_skipped(self):
+        self.svc.restore_skipped()
+        self._refresh_state()
+
+    def _skip(self):
+        self.svc.skip_current()
+        self._refresh_state()
+
+    def _state_text(self, dec):
+        state = dec.get("state")
+        target = dec.get("target") or {}
+        if state == "update_available":
+            return _tr("ui.update.state.update_available", _0=target.get("version", ""))
+        if state == "no_source":
+            return _tr("ui.update.state.no_source")
+        if state == "network_disabled":
+            return _tr("ui.update.state.no_network")
+        if state == "not_checked":
+            return _tr("ui.update.state.not_checked")
+        if state == "checking":
+            return _tr("ui.update.state.checking")
+        if state == "error":
+            reason = dec.get("reason") or ""
+            if reason == "no_trust":
+                return _tr("ui.update.state.no_trust")
+            if reason == "no_network":
+                return _tr("ui.update.state.no_network")
+            return _tr("ui.update.state.error", _0=reason, _1=dec.get("detail") or "")
+        if state == "up_to_date":
+            if dec.get("asset_state") == "no_platform_asset" or dec.get("reason") == "no_platform_asset":
+                return _tr("ui.update.state.no_platform_asset")
+            return _tr("ui.update.state.up_to_date")
+        if state == "skipped":
+            return _tr("ui.update.state.skipped", _0=dec.get("reason", ""))
+        if state == "waiting_for_stable":
+            return _tr("ui.update.state.waiting_for_stable")
+        if state == "expired_catalog":
+            return _tr("ui.update.state.expired_catalog")
+        if state == "invalid_catalog":
+            return _tr("ui.update.state.invalid_catalog", _0=dec.get("reason", ""))
+        if state == "invalid_current_version":
+            return _tr("ui.update.state.invalid_current_version", _0=dec.get("reason", ""))
+        return str(state or "")
+
+    def _refresh_state(self):
+        try:
+            usable = self.svc.decision(self.win.components.installed_versions())
+        except Exception as exc:
+            usable = {"state": "error", "reason": type(exc).__name__, "detail": str(exc)}
+        self._dec = usable
+        state = usable.get("state")
+        cd = usable.get("cached_decision")
+        effective = usable
+        if state != "update_available" and isinstance(cd, dict) and cd.get("state") == "update_available":
+            effective = cd
+        target = effective.get("target")
+        text = self._state_text(usable)
+        if effective is not usable:
+            text += "\n" + _tr("ui.update.cached")
+        if self._download.get("running"):
+            self.status.setText(_tr("ui.update.downloading", _0=str(self._download.get("progress", 0))))
+        else:
+            msg = self._download.get("message") or ""
+            self.status.setText(text + (("\n" + msg) if msg else ""))
+        last = usable.get("last_success") or 0.0
+        last_txt = datetime.fromtimestamp(float(last)).strftime("%Y-%m-%d %H:%M:%S") if last else _tr("ui.update.never")
+        cache_txt = _tr("ui.update.cached") if usable.get("cached") else _tr("ui.update.not_cached")
+        if usable.get("expired"):
+            cache_txt += " · " + _tr("ui.update.state.expired_catalog")
+        self.lbl_last.setText(_tr("ui.update.last_success") + ": " + last_txt + " · " + cache_txt)
+        primary = state == "update_available"
+        if target:
+            asset = target.get("_asset") or {}
+            ver = target.get("version", "")
+            chan = target.get("channel", "")
+            pre = False
+            try:
+                sv = parse_semver(ver)
+                pre = bool(sv and sv.is_prerelease)
+            except Exception:
+                pre = False
+            show_badge = chan == "beta" or pre
+            self.badge.setVisible(show_badge)
+            self.badge.setText(_tr("ui.update.prerelease_badge") + (" · " + ver if show_badge else ""))
+            size = asset.get("bytes")
+            size_txt = ("%.1f MB" % (size / (1024 * 1024))) if isinstance(size, int) and size >= 1024 * 1024 else (
+                ("%.1f KB" % (size / 1024)) if isinstance(size, int) else "—")
+            lines = [_tr("ui.update.current") + ": " + str(self.svc.host_version),
+                     _tr("ui.update.target") + ": " + ver,
+                     _tr("ui.update.channel") + ": " + (_tr("ui.update.channel." + chan) if chan in ("stable", "beta") else str(chan)),
+                     _tr("ui.update.platform") + ": " + "%s / %s / %s" % (asset.get("os", "—"), asset.get("arch", "—"), asset.get("install_form", "—")),
+                     _tr("ui.update.size") + ": " + size_txt,
+                     _tr("ui.update.compatible")]
+            if chan == "beta":
+                lines.append(_tr("ui.update.beta_note"))
+            self.detail.setText("\n".join(lines))
+            notes = target.get("notes") or {}
+            self.notes.setPlainText(_tr("ui.update.notes.zh") + "\n" + str(notes.get("zh-CN", "")) + "\n\n" +
+                                    _tr("ui.update.notes.en") + "\n" + str(notes.get("en-US", "")))
+            warns = target.get("_warnings") or target.get("warnings") or []
+            if warns:
+                self.warnings.setText(_tr("ui.update.warnings", _0=", ".join(
+                    "%s (%s)" % (w.get("id"), w.get("need") or w.get("installed") or "") for w in warns if isinstance(w, dict))))
+            else:
+                self.warnings.setText("")
+            self.btn_skip.setEnabled(primary)
+            self.btn_download.setEnabled(primary and not self._download.get("running"))
+        else:
+            self.badge.setVisible(False)
+            self.detail.setText("")
+            self.notes.setPlainText("")
+            self.warnings.setText("")
+            self.btn_skip.setEnabled(False)
+            self.btn_download.setEnabled(False)
+        if self._download.get("running"):
+            self.status.setText(_tr("ui.update.downloading", _0=str(self._download.get("progress", 0))))
+            self.btn_cancel.setEnabled(True)
+        else:
+            self.btn_cancel.setEnabled(False)
+            res = self._download.get("result")
+            if isinstance(res, dict):
+                self._download["result"] = None
+                if res.get("path"):
+                    self._downloaded_path = res["path"]
+                    self._download["message"] = _tr("ui.update.downloaded", _0=res["path"])
+                    self.btn_open.setEnabled(True)
+                else:
+                    self._download["message"] = _tr("ui.update.download_failed", _0=res.get("error", ""))
+                    self.btn_open.setEnabled(False)
+                self.status.setText(self._state_text(self._dec) + "\n" + self._download["message"])
+                self.btn_download.setEnabled(primary)
+
+    def _start_download(self):
+        dec = self._dec or {}
+        if dec.get("state") != "update_available" or not dec.get("target"):
+            return
+        asset = dec["target"].get("_asset")
+        if not asset or self._download.get("running"):
+            return
+        cancel = threading.Event()
+        self._download = {"running": True, "cancel": cancel, "progress": 0, "result": None, "message": ""}
+        dest = self.win._cache_root / "software_downloads"
+        self.btn_download.setEnabled(False)
+        self.btn_cancel.setEnabled(True)
+        self.btn_open.setEnabled(False)
+        self.status.setText(_tr("ui.update.downloading", _0="0"))
+        holder = self
+
+        def progress(done, total):
+            holder._download["progress"] = int(done * 100 / max(1, total))
+
+        def work():
+            try:
+                path = self.svc.download_asset(asset, dest, progress=progress, cancel=cancel)
+                holder._download.update({"running": False, "result": {"path": str(path)}})
+            except Exception as exc:
+                holder._download.update({"running": False, "result": {"error": str(exc)}})
+        threading.Thread(target=work, name="SoftwareDownload", daemon=True).start()
+
+    def _cancel_download(self):
+        try:
+            self._download.get("cancel").set()
+        except Exception:
+            pass
+
+    def _open_folder(self):
+        if not self._downloaded_path:
+            return
+        try:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(self._downloaded_path).parent)))
+        except Exception:
+            pass
