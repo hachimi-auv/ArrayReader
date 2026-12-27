@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "scheme_id": "ctia_adc",
+  "version": 1,
+  "label": "积分 · ADC 双采样",
+  "output": "R16",
+  "quantity": "resistance",
+  "status": "design"
+}

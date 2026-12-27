@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "SIM-100",
+  "title": "大阵列",
+  "board_id": "SIM",
+  "revision": "large",
+  "scheme_id": "ctia_adc",
+  "scheme_version": 1,
+  "rows": 100,
+  "cols": 100,
+  "wiring": "even_odd",
+  "map_id": 9,
+  "profile_rev": 1,
+  "sensor_id": null,
+  "source": "simulation"
+}

@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "id": "contrast",
+  "name": "高对比度 · 黑",
+  "kind": "hc-dark",
+  "colors": {
+    "bg": "#000000",
+    "panel": "#000000",
+    "nav": "#000000",
+    "top": "#000000",
+    "border": "#D0D0D0",
+    "text": "#FFFFFF",
+    "weak": "#E2E2E2",
+    "accent": "#FFFF00",
+    "onAccent": "#000000",
+    "selected": "#003C85",
+    "ok": "#8AFFAB",
+    "warn": "#FFFF00",
+    "error": "#FF9494",
+    "status": "#000000",
+    "onStatus": "#FFFFFF"
+  }
+}

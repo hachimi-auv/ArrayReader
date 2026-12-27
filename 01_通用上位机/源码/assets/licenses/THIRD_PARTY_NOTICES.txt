@@ -1,0 +1,25 @@
+ArrayReader 1.0.0 - Third-Party Notices / 第三方声明
+
+ArrayReader itself is an internal project application (ArrayLab).  This candidate is
+not digitally code-signed.
+
+Bundled runtime components (as installed on the build machine):
+- Qt 6.12 / PySide6 6.12.0 (The Qt Company) - LGPL v3 (Qt for Python / PySide6).
+  https://www.qt.io/licensing/ ; https://doc.qt.io/qtforpython-6/licenses.html
+- NumPy 2.5.3 - BSD-3-Clause. https://numpy.org/copyright
+- pyserial 3.5 - BSD-3-Clause. https://github.com/pyserial/pyserial/blob/master/LICENSE.txt
+- cryptography 51.0.1 - Apache-2.0 OR BSD-3-Clause. https://github.com/pyca/cryptography/blob/main/LICENSE
+  (includes OpenSSL / libssl components under Apache-2.0; see cryptography's LICENSE)
+- openpyxl 3.1.5 - MIT. https://foss.heptapod.net/openpyxl/openpyxl/-/blob/branch/3.1/LICENCE.rst
+- et_xmlfile 2.0.0 - MIT.
+- Pillow 12.3.0 - MIT-CMU (HPND). https://python-pillow.org/
+- PyInstaller 6.22.3 bootloader - GPL-2.0-or-later with bootloader exception.
+  https://pyinstaller.org/en/stable/license.html
+
+The full license texts are distributed with the corresponding installed Python
+packages (site-packages/*.dist-info) and with the official upstream projects.
+Qt/PySide6 is dynamically linked; the onedir distribution lets users replace the
+shared Qt libraries.  This file is a notice, not legal advice.
+
+This candidate was built for offline evaluation inside the project.  No production
+signing key, personal access token, or third-party firmware is included.

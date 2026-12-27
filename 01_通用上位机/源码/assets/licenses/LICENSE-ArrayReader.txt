@@ -1,0 +1,2 @@
+ArrayReader 1.0.0 - internal ArrayLab project candidate. All rights reserved by the project.
+No warranty. Offline evaluation candidate only; not for production use without independent acceptance.

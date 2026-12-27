@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "board_id": "SIM",
+  "revision": "virtual",
+  "model": 65281,
+  "geometry": null,
+  "ports": 64,
+  "directions": [
+    "FWD",
+    "REV"
+  ],
+  "map_ids": [
+    9
+  ],
+  "processor": null,
+  "schemes": [
+    "ctia_adc",
+    "ctia_time"
+  ],
+  "protocol": "1.1-draft",
+  "status": "simulation",
+  "hardware_writes": false
+}

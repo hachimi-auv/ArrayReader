@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "id": "lavender",
+  "name": "浅色 · HRS 浅紫",
+  "kind": "light",
+  "colors": {
+    "bg": "#F2F2F2",
+    "panel": "#FFFFFF",
+    "nav": "#EDEDF5",
+    "top": "#C4B7D7",
+    "border": "#D5CCDF",
+    "text": "#30283E",
+    "weak": "#5D536C",
+    "accent": "#705697",
+    "onAccent": "#FFFFFF",
+    "selected": "#E4F6D4",
+    "ok": "#1F6B3A",
+    "warn": "#884900",
+    "error": "#A52A1A",
+    "status": "#705697",
+    "onStatus": "#FFFFFF"
+  }
+}

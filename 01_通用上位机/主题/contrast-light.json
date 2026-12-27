@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "id": "contrast-light",
+  "name": "高对比度 · 白",
+  "kind": "hc-light",
+  "colors": {
+    "bg": "#FFFFFF",
+    "panel": "#FFFFFF",
+    "nav": "#FFFFFF",
+    "top": "#FFFFFF",
+    "border": "#000000",
+    "text": "#000000",
+    "weak": "#202020",
+    "accent": "#000070",
+    "onAccent": "#FFFFFF",
+    "selected": "#C6E8FF",
+    "ok": "#005000",
+    "warn": "#623000",
+    "error": "#900000",
+    "status": "#FFFFFF",
+    "onStatus": "#000000"
+  }
+}

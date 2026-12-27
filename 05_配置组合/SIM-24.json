@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "SIM-24",
+  "title": "矩形阵列",
+  "board_id": "SIM",
+  "revision": "virtual",
+  "scheme_id": "ctia_adc",
+  "scheme_version": 1,
+  "rows": 24,
+  "cols": 40,
+  "wiring": "24x40",
+  "map_id": 9,
+  "profile_rev": 1,
+  "sensor_id": null,
+  "source": "simulation"
+}

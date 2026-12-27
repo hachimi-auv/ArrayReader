@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "id": "paper",
+  "name": "浅色 · 纸白",
+  "kind": "light",
+  "colors": {
+    "bg": "#F3F3F3",
+    "panel": "#FFFFFF",
+    "nav": "#E8E8E8",
+    "top": "#F8F8F8",
+    "border": "#CFCFCF",
+    "text": "#232323",
+    "weak": "#535B66",
+    "accent": "#0067B5",
+    "onAccent": "#FFFFFF",
+    "selected": "#CFE8FF",
+    "ok": "#176B43",
+    "warn": "#894B00",
+    "error": "#B42318",
+    "status": "#0067AC",
+    "onStatus": "#FFFFFF"
+  }
+}

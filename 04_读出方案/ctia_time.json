@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "scheme_id": "ctia_time",
+  "version": 1,
+  "label": "积分 · 比较器计时",
+  "output": "R16",
+  "quantity": "resistance",
+  "status": "simulation"
+}

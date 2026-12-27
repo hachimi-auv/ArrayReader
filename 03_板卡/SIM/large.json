@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "board_id": "SIM",
+  "revision": "large",
+  "model": 65281,
+  "geometry": null,
+  "ports": 200,
+  "directions": [
+    "FWD",
+    "REV"
+  ],
+  "map_ids": [
+    9
+  ],
+  "processor": null,
+  "schemes": [
+    "ctia_adc"
+  ],
+  "protocol": "1.1-draft",
+  "status": "simulation",
+  "hardware_writes": false
+}

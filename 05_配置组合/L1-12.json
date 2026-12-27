@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "L1-12",
+  "title": "L1 Mini",
+  "board_id": "L1",
+  "revision": "V1-mini",
+  "scheme_id": "ctia_adc",
+  "scheme_version": 1,
+  "rows": 12,
+  "cols": 12,
+  "wiring": "fixed",
+  "map_id": 1,
+  "profile_rev": 1,
+  "sensor_id": null,
+  "source": "simulation"
+}

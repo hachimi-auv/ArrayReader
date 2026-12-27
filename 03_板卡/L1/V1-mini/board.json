@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "board_id": "L1",
+  "revision": "V1-mini",
+  "model": 1,
+  "geometry": [
+    12,
+    12
+  ],
+  "ports": 24,
+  "directions": [
+    "FWD"
+  ],
+  "map_ids": [
+    1
+  ],
+  "processor": "STM32H743VIT6",
+  "schemes": [
+    "ctia_adc"
+  ],
+  "protocol": "1.0",
+  "status": "design",
+  "hardware_writes": false
+}

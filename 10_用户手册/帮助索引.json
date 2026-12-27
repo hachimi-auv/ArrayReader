@@ -1,0 +1,177 @@
+{
+ "schema": 1,
+ "entries": [
+  {
+   "id": "software",
+   "title": "软件使用说明",
+   "file": "01_软件使用说明.md",
+   "contexts": [
+    "software",
+    "welcome",
+    "heatmap",
+    "trend",
+    "records",
+    "temperature",
+    "calibration",
+    "diagnostics",
+    "changelog",
+    "matrix"
+   ],
+   "keywords": [
+    "安装",
+    "首次",
+    "快捷键",
+    "主题",
+    "记录",
+    "回放",
+    "导出"
+   ],
+   "summary": "安装、界面、采集、热图、标定、回放、固件中心"
+  },
+  {
+   "id": "l1",
+   "title": "L1 / V1-mini 使用卡",
+   "file": "02_L1_V1-mini_快速使用.md",
+   "contexts": [
+    "device_l1"
+   ],
+   "keywords": [
+    "L1",
+    "V1-mini",
+    "USB1",
+    "USB2",
+    "FPC",
+    "接线"
+   ],
+   "summary": "L1 板卡接线与使用（B 端维护）"
+  },
+  {
+   "id": "wiring",
+   "title": "更新接线与现场提示",
+   "file": "03_更新接线与现场提示.md",
+   "contexts": [
+    "firmware",
+    "wiring"
+   ],
+   "keywords": [
+    "单线",
+    "USB1",
+    "USB2",
+    "双口",
+    "换线",
+    "更新"
+   ],
+   "summary": "单口更新接线向导与现场提示"
+  },
+  {
+   "id": "template",
+   "title": "新板手册模板",
+   "file": "04_新板手册模板.md",
+   "contexts": [
+    "device_unknown",
+    "device_sim"
+   ],
+   "keywords": [
+    "新板",
+    "模板"
+   ],
+   "summary": "新板使用卡模板"
+  },
+  {
+   "id": "versions",
+   "title": "固件版本说明",
+   "file": "05_固件版本说明.md",
+   "contexts": [
+    "firmware",
+    "software"
+   ],
+   "keywords": [
+    "版本号",
+    "小字",
+    "SemVer",
+    "撤回",
+    "下载"
+   ],
+   "summary": "版本来源、小字文案、目录字段与通道"
+  },
+  {
+   "id": "maintainer",
+   "title": "维护者发布指南",
+   "file": "06_维护者发布指南.md",
+   "contexts": [
+    "firmware"
+   ],
+   "keywords": [
+    "维护者",
+    "签名",
+    "catalog",
+    "package",
+    "发布"
+   ],
+   "summary": "维护者工具和发布流程"
+  },
+  {
+   "id": "errors",
+   "title": "错误码与排查",
+   "file": "07_错误码与排查.md",
+   "contexts": [
+    "errors",
+    "diagnostics"
+   ],
+   "keywords": [
+    "错误",
+    "ACK",
+    "BUSY",
+    "RATE_LIMIT",
+    "排查",
+    "诊断"
+   ],
+   "summary": "ACK 结果码、状态词、错误文案和排查"
+  },
+  {
+   "id": "matrix",
+   "title": "支持矩阵",
+   "file": "08_支持矩阵.md",
+   "contexts": [
+    "matrix",
+    "software"
+   ],
+   "keywords": [
+    "支持",
+    "范围",
+    "未测",
+    "系统"
+   ],
+   "summary": "支持范围与未测项"
+  },
+  {
+   "id": "feedback",
+   "title": "问题反馈模板",
+   "file": "09_问题反馈模板.md",
+   "contexts": [
+    "feedback",
+    "diagnostics"
+   ],
+   "keywords": [
+    "反馈",
+    "模板",
+    "脱敏"
+   ],
+   "summary": "问题反馈模板"
+  },
+  {
+   "id": "changelog",
+   "title": "更新日志",
+   "file": "10_更新日志.md",
+   "contexts": [
+    "changelog"
+   ],
+   "keywords": [
+    "1.0.0",
+    "更新",
+    "新增"
+   ],
+   "summary": "ArrayReader 1.0.0 更新日志"
+  }
+ ]
+}

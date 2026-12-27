@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "app_version": "1.0.1",
+  "hardware_revision": "V1-mini",
+  "protocol_major": 1,
+  "protocol_minor": 1,
+  "build_id": "dual01-1.0.1",
+  "status": "candidate-fix02-offline-verified-hardware-unverified"
+}

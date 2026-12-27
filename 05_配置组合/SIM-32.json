@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "SIM-32",
+  "title": "交错接线",
+  "board_id": "SIM",
+  "revision": "virtual",
+  "scheme_id": "ctia_time",
+  "scheme_version": 1,
+  "rows": 32,
+  "cols": 32,
+  "wiring": "32x32_interleaved",
+  "map_id": 9,
+  "profile_rev": 1,
+  "sensor_id": null,
+  "source": "simulation"
+}
