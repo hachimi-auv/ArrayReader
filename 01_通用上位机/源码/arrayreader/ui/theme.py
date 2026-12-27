@@ -1,9 +1,6 @@
-"""Theme data, semantic colours and Qt stylesheet for the workbench.
-
-Colours come only from the JSON theme files; the measurement colormap stays
-fixed independently of the application theme.
-"""
+"ZH: 工作台的主题数据、语义颜色和 Qt 样式表。\n\n颜色仅来自 JSON 主题文件；测量颜色图保持不变\n独立于应用程序主题固定。\n\nEN: Theme data, semantic colours and Qt stylesheet for the workbench.\n\nColours come only from the JSON theme files; the measurement colormap stays\nfixed independently of the application theme."
 from __future__ import annotations
+from ..i18n import tr as _tr
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
@@ -11,7 +8,7 @@ from PySide6.QtSvg import QSvgRenderer
 
 from .. import resources
 
-COLOR_KEYS = "bg panel nav top border text weak accent onAccent selected ok warn error status onStatus".split()
+from ..theme_contract import COLOR_KEYS
 
 ICONS = {
     "logo": "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
@@ -130,19 +127,47 @@ def apply_stylesheet(widget, colors):
     widget.setStyleSheet(stylesheet(colors))
 
 
+
+_DARK_MIN = {'bg':'#181818','panel':'#1F1F1F','nav':'#181818','top':'#181818','border':'#363636','text':'#E1E1E1','weak':'#B1B1B1','accent':'#0078D4','onAccent':'#FFFFFF','selected':'#094771','ok':'#67D49C','warn':'#F3C277','error':'#FF8686','status':'#0071B9','onStatus':'#FFFFFF'}
+_LIGHT_MIN = {'bg':'#F3F3F3','panel':'#FFFFFF','nav':'#E8E8E8','top':'#F8F8F8','border':'#CFCFCF','text':'#232323','weak':'#535B66','accent':'#0067B5','onAccent':'#FFFFFF','selected':'#CFE8FF','ok':'#176B43','warn':'#894B00','error':'#B42318','status':'#0067AC','onStatus':'#FFFFFF'}
+
+
+def minimal_themes():
+    """ZH: 主题资源缺失时的内置最小主题（深/浅两张）。EN: Built-in minimal dark/light themes when theme files are missing."""
+    return {
+        "graphite": {"schema": 1, "id": "graphite", "kind": "dark", "name": "深色 · 石墨（内置最小）",
+                     "name_en": "Dark · Graphite (built-in minimal)", "colors": dict(_DARK_MIN)},
+        "paper": {"schema": 1, "id": "paper", "kind": "light", "name": "浅色 · 纸白（内置最小）",
+                  "name_en": "Light · Paper (built-in minimal)", "colors": dict(_LIGHT_MIN)},
+    }
+
+
 def load_all():
     return resources.load_themes()
 
 
 def theme_names(themes):
-    return {"system": "跟随系统 · 浅色 / 深色",
-            **{k: v.get("name", k) for k, v in themes.items()}}
+    # ZH: 主题显示名随当前语言；颜色数据不变。
+    # EN: Theme display names follow the current language; colors are untouched.
+    from .. import i18n as _i18n
+    en = _i18n.current_language() == "en-US"
+    return {"system": _tr("msg.2d270c77e6ef"),
+            **{k: (v.get("name_en", v.get("name", k)) if en else v.get("name", k))
+               for k, v in themes.items()}}
 
 
 def resolve(theme_id, themes):
+    if not themes:
+        themes = minimal_themes()
     if theme_id == "system":
         from PySide6.QtWidgets import QApplication
-        theme_id = "graphite" if QApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark else "paper"
+        prefer = "graphite" if QApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark else "paper"
+        theme_id = prefer if prefer in themes else next(iter(themes))
     if theme_id not in themes:
-        theme_id = "paper" if theme_id != "graphite" else "graphite"
+        for cand in ("paper", "graphite"):
+            if cand in themes:
+                theme_id = cand
+                break
+        else:
+            theme_id = next(iter(themes))
     return themes[theme_id]

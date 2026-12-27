@@ -1,7 +1,9 @@
-"""Real local HTTPS test source -> FirmwareService -> cache -> download -> verify.
+"""ZH: 真实的本机 HTTPS 测试源 → FirmwareService → 缓存 → 下载 → 验证。
+无互联网、无正式信任根。打印 JSON 报告并断言全部项目。
+用法：python -B 01_通用上位机/源码/tests/test_firmware_service.py
 
+EN: Real local HTTPS test source -> FirmwareService -> cache -> download -> verify.
 No internet, no production trust.  Prints a JSON report and asserts everything.
-Usage: python -B 01_通用上位机/源码/tests/test_firmware_service.py
 """
 from __future__ import annotations
 
@@ -56,14 +58,14 @@ def main():
     ok, ctx = svc.verify_cached_package(res["path"], t)
     assert ok, ctx
     print("download verified", res["size"], res["sha256"][:16])
-    # tamper file -> re-verification must refuse
+    # tamper file -> re-verification must refuse | ZH: 篡改文件->重新验证必须拒绝
     blob = bytearray(Path(res["path"]).read_bytes()); blob[-1] ^= 1
     tam = cache / "tampered.arfw"; tam.write_bytes(blob)
     ok2, why = svc.verify_cached_package(tam, t)
     assert not ok2
     print("tampered rejected:", str(why)[:80])
 
-    # offline cache reuse without network: new service, online=False; no request
+    # offline cache reuse without network: new service, online=False; no request | ZH: 无网络情况下离线缓存复用：新服务，online=False；没有要求
     svc2 = FirmwareService(cache / "fwcache", test_mode=True,
                            trust_path=str(src / "test_trust.json"))
     svc2.configure(source_url=url, online=False)
@@ -72,7 +74,7 @@ def main():
     assert dec2.cached and "（缓存）" in dec2.text, dec2
     print("offline cached decision", dec2.text)
 
-    # production trust must reject the test envelope
+    # production trust must reject the test envelope | ZH: 生产信托必须拒绝测试信封
     prod = FirmwareService(cache / "prod", test_mode=False).trust
     from arrayreader import firmware_pack as FP
     bad = 0
@@ -83,7 +85,7 @@ def main():
     assert bad
     print("production trust rejects test envelope:", bad)
 
-    # async non-blocking check with a delayed server (short delay in this test)
+    # async non-blocking check with a delayed server (short delay in this test) | ZH: 使用延迟服务器进行异步非阻塞检查（此测试中延迟较短）
     srv.shutdown(); srv.server_close()
     srv2 = HTS.make_server(src, cache / "cert.pem", cache / "key.pem", 0, 1.2)
     th2 = threading.Thread(target=srv2.serve_forever, daemon=True); th2.start()

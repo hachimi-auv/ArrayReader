@@ -1,4 +1,4 @@
-"""Application entry: GUI, --version, --self-check, --trace, --interop."""
+"ZH: 应用程序入口：GUI、--version、--self-check、--trace、--interop。\n\nEN: Application entry: GUI, --version, --self-check, --trace, --interop."
 from __future__ import annotations
 
 import os
@@ -17,6 +17,14 @@ def _print(*a):
 
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    from . import i18n as _i18n
+
+    # ZH: 临时 --lang 只影响本次进程；非法值不写偏好。
+    # EN: Temporary --lang affects only this process; invalid values never change preferences.
+    _lang_raw, _lang_given = _i18n.parse_lang_argument(argv)
+    _forced_lang = _i18n.normalize_language(_lang_raw) if _lang_given is not None else None
+    if _forced_lang:
+        _i18n.set_language(_forced_lang)
     if "--version" in argv:
         _print(f"{APP_NAME} {APP_VERSION} ({APP_BUILD}) protocol {PROTOCOL_VERSION}")
         if "--version-out" in argv:
@@ -56,7 +64,17 @@ def main(argv=None) -> int:
     from PySide6.QtWidgets import QApplication
     from PySide6.QtCore import QSettings, QStandardPaths
     from .ui.mainwindow import MainWindow
-    app = QApplication.instance() or QApplication(sys.argv)
+    _qt_argv = [sys.argv[0]]
+    _skip = False
+    for _a in sys.argv[1:]:
+        if _skip:
+            _skip = False; continue
+        if _a == '--lang':
+            _skip = True; continue
+        if _a.startswith('--lang='):
+            continue
+        _qt_argv.append(_a)
+    app = QApplication.instance() or QApplication(_qt_argv)
     app.setStyle("Fusion")
     app.setOrganizationName("ArrayLab")
     app.setApplicationName("ArrayReader")
@@ -64,7 +82,7 @@ def main(argv=None) -> int:
     cfg = Path(QStandardPaths.writableLocation(QStandardPaths.AppConfigLocation) or (Path.home() / '.arrayreader'))
     cfg.mkdir(parents=True, exist_ok=True)
     settings = QSettings(str(cfg / 'settings.ini'), QSettings.IniFormat)
-    win = MainWindow(settings)
+    win = MainWindow(settings, language=_forced_lang)
     win.show()
     if "--demo" in argv:
         i = argv.index("--demo")

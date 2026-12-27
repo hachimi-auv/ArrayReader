@@ -63,7 +63,8 @@ int proto_length_ok(uint8_t type, uint16_t length, uint16_t sid, uint16_t data_l
         if (data_len != 0u && length != data_len) return 0;
         return 1;
     default:
-        /* 未知 type：结构上只要求长度可被本解析器容纳（由 CRC 验证兜底）。 */
+        /* ZH: 未知 type：结构上只要求长度可被本解析器容纳，是否有效由 CRC 验证兜底。
+         * EN: Unknown type: structurally only the parser capacity is required; CRC validation remains the gate. */
         return length <= PROTO_PARSER_CAP;
     }
 }
@@ -88,7 +89,8 @@ void proto_parser_feed(proto_parser_t *p, const uint8_t *data, size_t n, uint32_
     while (n > 0u) {
         size_t space = (size_t)PROTO_PARSER_CAP - (size_t)p->len;
         if (space == 0u) {
-            /* Buffer full: drop the earliest byte and try to resynchronise. */
+            /* ZH: 缓冲区已满：丢弃最早一个字节并尝试重新同步。
+             * EN: Buffer full: drop the earliest byte and try to resynchronise. */
             p->header_errors++;
             proto_parser_drop1(p);
             space = (size_t)PROTO_PARSER_CAP - (size_t)p->len;
@@ -112,7 +114,8 @@ int proto_parser_next(proto_parser_t *p, proto_frame_t *out)
             i++;
         }
         if (i + 1u >= p->len) {
-            /* Preserve a trailing 0xA5: it may be the start of a split magic. */
+            /* ZH: 保留末尾的 0xA5：它可能是被拆开的魔数首字节。
+             * EN: Preserve a trailing 0xA5: it may be the start of a split magic. */
             if (p->buf[p->len - 1u] == 0xA5u) {
                 p->buf[0] = 0xA5u;
                 p->len = 1u;

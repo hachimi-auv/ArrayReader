@@ -1,9 +1,6 @@
-"""Read-only interpretation of the three bundled protocol demo files.
-
-They are synthetic conversations, never sent to a serial port.  The loader
-turns them into the same session/matrix structure used for playback.
-"""
+"ZH: 三个捆绑协议演示文件的只读解释。\n\n它们是合成对话，从未发送到串行端口。  装载机\n将它们转换为用于播放的相同会话/矩阵结构。\n\nEN: Read-only interpretation of the three bundled protocol demo files.\n\nThey are synthetic conversations, never sent to a serial port.  The loader\nturns them into the same session/matrix structure used for playback."
 from __future__ import annotations
+from .i18n import tr as _tr
 
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -52,8 +49,7 @@ class Demo:
         return [s.direction_name for s in self.sessions]
 
     def summary(self) -> str:
-        return (f"{self.title} · {self.rows}×{self.cols} · {len(self.sessions)} 个会话 · "
-                f"{'/'.join(self.directions())} · 合成离线样例")
+        return (_tr("msg.539e6bd9f5fa", _0=self.title, _1=self.rows, _2=self.cols, _3=len(self.sessions), _4='/'.join(self.directions())))
 
 
 def load_demo(path) -> Demo:
@@ -62,7 +58,7 @@ def load_demo(path) -> Demo:
     stream = P.Stream()
     frames = stream.feed(blob)
     if not frames:
-        raise ValueError("演示文件没有完整帧")
+        raise ValueError(_tr("msg.ab0c510cd9a5"))
     info = None
     last_start = None
     sid_meta = {}
@@ -102,17 +98,17 @@ def load_demo(path) -> Demo:
                                     np.frombuffer(f.payload, dtype="<u2").copy(),
                                     single, mode, start_kind))
     if info is None:
-        raise ValueError("演示文件缺少 INFO")
+        raise ValueError(_tr("msg.ff3cf5403db9"))
     name = p.name
     if name == "dialogue.bin":
-        title = "L1 V1.0 单次握手 → 500 Hz 单帧 → 查询 → 停止"
-        notes = "共享 V1.0 对话样例（12×12，144 点，含饱和/超量程/无效点）"
+        title = _tr("msg.a23008ccb0c1")
+        notes = _tr("msg.d6ac08b2c7cc")
     elif "2x3" in name:
-        title = "SIM 2×3 双向 · 单次 FWD + REV"
-        notes = "同一逻辑矩阵的两次单次会话：FWD sid31、REV sid32"
+        title = _tr("msg.b4e72e16e1bc")
+        notes = _tr("msg.e78a02a03a48")
     elif "24x40" in name:
-        title = "SIM 24×40 双向 · 单次 FWD + REV"
-        notes = "R1C1=4 kΩ，R24C37=9.736 kΩ，末三格为饱和/超量程/无效"
+        title = _tr("msg.1b65b03015b5")
+        notes = _tr("msg.299da732e088")
     else:
         title = name
     demo = Demo(str(p), name, title, "demo", info.rows, info.cols, info, sessions, len(frames), notes)
@@ -125,7 +121,7 @@ def demo_paths():
 
 
 def check_demo(demo: Demo) -> dict:
-    """Return facts used by UI verification and self-check (no hardware)."""
+    "ZH: 返回 UI 验证和自检使用的事实（无硬件）。\n\nEN: Return facts used by UI verification and self-check (no hardware)."
     out = {"name": demo.name, "rows": demo.rows, "cols": demo.cols,
            "sessions": len(demo.sessions), "directions": demo.directions()}
     if "24x40" in demo.name:

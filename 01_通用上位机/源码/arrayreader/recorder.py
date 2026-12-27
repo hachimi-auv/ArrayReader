@@ -1,10 +1,6 @@
-"""Versioned raw recording, time-indexed replay and CSV export.
-
-A recording is a directory: manifest.json (human-readable), frames.bin (complete
-wire DATA frames exactly as received), index.jsonl (offset/seq/time) and
-temps.jsonl.  Nothing in this module talks to a device.
-"""
+"ZH: 版本化原始录制、时间索引重播和 CSV 导出。\n\n记录是一个目录：manifest.json（人类可读）、frames.bin（完整\n与收到的数据帧完全相同）、index.jsonl（偏移量/序列/时间）和\ntemps.jsonl。  该模块中没有任何内容与设备通信。\n\nEN: Versioned raw recording, time-indexed replay and CSV export.\n\nA recording is a directory: manifest.json (human-readable), frames.bin (complete\nwire DATA frames exactly as received), index.jsonl (offset/seq/time) and\ntemps.jsonl.  Nothing in this module talks to a device."
 from __future__ import annotations
+from .i18n import tr as _tr
 
 import csv
 import json
@@ -28,11 +24,11 @@ SCHEMA = "arrayreader.recording/1"
 
 
 class RecordingError(ValueError):
-    """Raised when a recording frame fails CRC/length validation."""
+    "ZH: 当记录帧未通过 CRC/长度验证时引发。\n\nEN: Raised when a recording frame fails CRC/length validation."
 
 
 class RecordingOverflow(RuntimeError):
-    """Raised when the writer backlog exceeds its bounded queue."""
+    "ZH: 当写入器积压超过其有界队列时引发。\n\nEN: Raised when the writer backlog exceeds its bounded queue."
 
 
 def iso_utc(unix_s: float) -> str:
@@ -70,17 +66,12 @@ def _read_jsonl(path: Path):
             try:
                 out.append(json.loads(line))
             except Exception:
-                break  # a partially written trailing line after a crash is ignored
+                break  # a partially written trailing line after a crash is ignored | ZH: 崩溃后部分写入的尾行被忽略
     return out
 
 
 class RecordingWriter:
-    """Streaming writer with a dedicated disk thread.
-
-    add_frame() only enqueues: the engine thread never blocks on file I/O.
-    Files are opened exclusively and a non-empty directory is never overwritten.
-    Call close(reason) to flush the queue and write the completion manifest.
-    """
+    "ZH: 具有专用磁盘线程的流写入器。\n\n    add_frame() 仅入队：引擎线程永远不会阻塞文件 I/O。\n    文件以独占方式打开，并且非空目录永远不会被覆盖。\n    调用 close(reason) 来刷新队列并写入完成清单。\n\nEN: Streaming writer with a dedicated disk thread.\n\n    add_frame() only enqueues: the engine thread never blocks on file I/O.\n    Files are opened exclusively and a non-empty directory is never overwritten.\n    Call close(reason) to flush the queue and write the completion manifest."
 
     def __init__(self, directory, context: dict, write_delay_s: float = 0.0):
         self.dir = Path(directory)
@@ -90,11 +81,11 @@ class RecordingWriter:
             except OSError:
                 nonempty = True
             if nonempty:
-                raise FileExistsError("记录目录已存在且非空，拒绝覆盖: " + str(self.dir))
+                raise FileExistsError(_tr("msg.c74491c5ffa5") + str(self.dir))
         else:
             self.dir.mkdir(parents=True, exist_ok=False)
         self.manifest_path = self.dir / "manifest.json"
-        # exclusive creation (xb) -- never truncate an old recording
+        # exclusive creation (xb) -- never truncate an old recording | ZH: 独占创作 (xb)——绝不截断旧录音
         self._frames = open(self.dir / "frames.bin", "xb")
         self._index = open(self.dir / "index.jsonl", "x", encoding="utf-8", newline="\n")
         self._temps = open(self.dir / "temps.jsonl", "x", encoding="utf-8", newline="\n")
@@ -156,7 +147,7 @@ class RecordingWriter:
                     self._temps.write(json.dumps(item[1], ensure_ascii=False,
                                                  separators=(",", ":")) + "\n")
                     self._temp_written += 1
-            except Exception as exc:  # keep error for the engine to notice
+            except Exception as exc:  # keep error for the engine to notice | ZH: 保留错误以便引擎注意到
                 self.error = f"{type(exc).__name__}: {exc}"
                 break
         for f in (self._frames, self._index, self._temps):
@@ -185,7 +176,7 @@ class RecordingWriter:
             self._q.put_nowait(("frame", blob, rec))
         except queue.Full:
             self.overflow = True
-            raise RecordingOverflow("记录写入队列已满：磁盘跟不上，停止该板记录")
+            raise RecordingOverflow(_tr("msg.9931e79f0a92"))
 
     def note_stat(self, *, gaps: int = 0, duplicates: int = 0, stale: int = 0):
         c = self.manifest["counts"]
@@ -247,7 +238,7 @@ class RecordingWriter:
 
 
 class Recording:
-    """Read-only view of a recording directory (also after a process restart)."""
+    "ZH: 记录目录的只读视图（也在进程重新启动后）。\n\nEN: Read-only view of a recording directory (also after a process restart)."
 
     def __init__(self, path):
         self.path = Path(path)
@@ -301,21 +292,21 @@ class Recording:
         return self.index[i]
 
     def raw_frame(self, i: int) -> bytes:
-        """Read and fully validate one stored frame (length + CRC + DATA type)."""
+        "ZH: 读取并完全验证一个存储的帧（长度 + CRC + 数据类型）。\n\nEN: Read and fully validate one stored frame (length + CRC + DATA type)."
         rec = self.index[i]
         fh = self._open()
         fh.seek(rec["offset"])
         blob = fh.read(rec["len"])
         if len(blob) != rec["len"]:
-            raise RecordingError("记录帧被截断：索引长度与实际不符")
+            raise RecordingError(_tr("msg.e7882992f58d"))
         try:
             fr = P.unpack_frame(blob)
         except P.ProtocolError as exc:
-            raise RecordingError("记录帧校验失败: " + str(exc))
+            raise RecordingError(_tr("msg.a63e9572917b") + str(exc))
         if fr.kind != P.DATA:
-            raise RecordingError("记录帧类型不是 DATA")
+            raise RecordingError(_tr("msg.44cf9f7e5459"))
         if self.data_len and len(fr.payload) != self.data_len:
-            raise RecordingError("记录帧 DATA 长度不等于协商矩阵长度")
+            raise RecordingError(_tr("msg.ce68a2987cb8"))
         return blob
 
     def payload(self, i: int) -> bytes:
@@ -329,7 +320,7 @@ class Recording:
         return np.frombuffer(payload, dtype="<u2").copy()
 
     def check_integrity(self) -> dict:
-        """Validate every index row/frame (used by explicit verification, not auto)."""
+        "ZH: 验证每个索引行/帧（由显式验证使用，而不是自动验证）。\n\nEN: Validate every index row/frame (used by explicit verification, not auto)."
         bad = []
         for i in range(self.n):
             rec = self.index[i]
@@ -353,7 +344,7 @@ class Recording:
         return max(0, min(self.n - 1, int(bisect_right(self._times_s, t_s)) - 1))
 
     def temp_at(self, t_s: float):
-        """Latest temperature event not after t_s (relative to first frame time)."""
+        "ZH: 最新温度事件不在 t_s 之后（相对于第一帧时间）。\n\nEN: Latest temperature event not after t_s (relative to first frame time)."
         if not self.temps or not self.index:
             return None
         base = self.index[0]["recv_mono_ns"]
@@ -379,7 +370,7 @@ def _hms(ns: int) -> str:
 
 
 def export_point_csv(rec: Recording, row: int, col: int, out_path):
-    """Export raw code + decoded ohm + quality for one logical cell (0-based)."""
+    "ZH: 导出一个逻辑单元（从 0 开始）的原始代码 + 解码欧姆 + 质量。\n\nEN: Export raw code + decoded ohm + quality for one logical cell (0-based)."
     if not (0 <= row < rec.rows and 0 <= col < rec.cols):
         raise ValueError("cell out of range")
     out_path = Path(out_path)
@@ -404,7 +395,7 @@ def export_point_csv(rec: Recording, row: int, col: int, out_path):
 
 
 def export_matrix_csv(rec: Recording, frame_index: int, out_path):
-    """Export a decoded snapshot plus all raw codes, row by row."""
+    "ZH: 逐行导出解码快照以及所有原始代码。\n\nEN: Export a decoded snapshot plus all raw codes, row by row."
     i = max(0, min(rec.n - 1, int(frame_index)))
     codes = rec.codes(i)
     out_path = Path(out_path)
@@ -423,7 +414,7 @@ def export_matrix_csv(rec: Recording, frame_index: int, out_path):
 
 
 def export_temp_csv(rec: Recording, out_path):
-    """Export the independent temperature event stream in wall-clock and relative time."""
+    "ZH: 导出挂钟和相对时间中的独立温度事件流。\n\nEN: Export the independent temperature event stream in wall-clock and relative time."
     out_path = Path(out_path)
     base = rec.index[0]["recv_mono_ns"] if rec.index else 0
     with open(out_path, "w", encoding="utf-8-sig", newline="") as f:

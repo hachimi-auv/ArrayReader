@@ -2,6 +2,7 @@
   "schema": 1,
   "id": "ocean",
   "name": "深色 · 深海",
+  "name_en": "Dark · Deep Ocean",
   "kind": "dark",
   "colors": {
     "bg": "#0F1B29",

@@ -1,4 +1,5 @@
-/* USB1 full-speed CDC descriptors. iSerial is derived from the H743 96-bit UID. */
+/* ZH: USB1 全速 CDC 描述符。iSerial 由 H743 的 96 位 UID 派生。
+ * EN: USB1 full-speed CDC descriptors. iSerial is derived from the H743 96-bit UID. */
 #include "usb_app.h"
 #include "usbd_def.h"
 #include "clock.h"

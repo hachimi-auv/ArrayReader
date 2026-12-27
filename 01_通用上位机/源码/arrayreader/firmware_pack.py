@@ -1,4 +1,4 @@
-"""Maintainer helpers: test key generation, catalog creation, signed packages."""
+"ZH: 维护者助手：测试密钥生成、目录创建、签名包。\n\nEN: Maintainer helpers: test key generation, catalog creation, signed packages."
 from __future__ import annotations
 
 import base64
@@ -73,7 +73,7 @@ def sign_catalog(payload: dict, private_key, key_id="test-2026-01", environment=
 
 def make_package_bytes(files: dict, payload: dict, private_key, key_id="test-2026-01",
                        environment="test") -> bytes:
-    """files: name -> bytes, manifest excluded.  payload must have files list."""
+    "ZH: 文件：名称 -> 字节，清单除外。  有效负载必须有文件列表。\n\nEN: files: name -> bytes, manifest excluded.  payload must have files list."
     env = F.make_envelope("package", environment, key_id, payload, private_key)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:

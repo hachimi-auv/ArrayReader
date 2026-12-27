@@ -1,6 +1,4 @@
-"""Generate host trace.jsonl, a full simulated conversation trace and the
-interop decode report.  Offline only (no serial ports).
-"""
+"ZH: 生成主机trace.jsonl，一个完整的模拟对话跟踪和\n互操作解码报告。  仅离线（无串行端口）。\n\nEN: Generate host trace.jsonl, a full simulated conversation trace and the\ninterop decode report.  Offline only (no serial ports)."
 from __future__ import annotations
 
 import json
@@ -82,12 +80,12 @@ def parse_conversation(log, data_lens):
 
 def main():
     OUTDIR.mkdir(parents=True, exist_ok=True)
-    # 1) Canonical host->board trace via the formal encoders
+    # 1) Canonical host->board trace via the formal encoders | ZH: 1) 通过正式编码器进行规范主机->板跟踪
     n = TR.write_trace(OUTDIR / "trace.jsonl")
     assert TR.verify_host_trace(OUTDIR / "trace.jsonl") == n
     print("trace.jsonl:", n, "lines")
 
-    # 2) Full L1 dual-port conversation through the actual engine/simulator
+    # 2) Full L1 dual-port conversation through the actual engine/simulator | ZH: 2) 通过实际引擎/模拟器进行完整的 L1 双端口对话
     log = []
     e = Engine()
     td = tempfile.TemporaryDirectory()
@@ -122,11 +120,11 @@ def main():
         R.export_point_csv(rec, 0, 0, csvp)
         report["csv_bytes"] = csvp.stat().st_size
         rec.close()
-        # single session
+        # single session | ZH: 单次会话
         ok, _ = e.start_capture(key, 2, True, 0); assert ok
         loop(e, lambda: b.state == "idle" and b.frames_total > report["frames_after_stop"], 2)
         report["single_frames_after"] = b.frames_total
-        # isolated UART over-limit input on USB2 (direct encoder -> virtual firmware only)
+        # isolated UART over-limit input on USB2 (direct encoder -> virtual firmware only) | ZH: USB2 上的隔离 UART 超限输入（直接编码器 -> 仅虚拟固件）
         p2 = e.ports[b.ports[2]]
         seq = 900
         f = P.encode_start(seq, 123, 2, False, 1, 500000)
@@ -135,11 +133,11 @@ def main():
         loop(e, lambda: any(x["kind"] == "ACK" for x in []), 0.2)
         loop(e, lambda: b.state == "idle", 0.5); time.sleep(0.05); e.tick()
         report["uart_over_limit_sent"] = True
-        # legal UART 10 Hz via direct encoder (port 2 is not chosen by default control port)
+        # legal UART 10 Hz via direct encoder (port 2 is not chosen by default control port) | ZH: 通过直接编码器的合法 UART 10 Hz（默认控制端口未选择端口 2）
         f2 = P.encode_start(901, 123, 2, False, 1, 10000)
         log.append(("host_to_board", p2, f2.pack()))
         p2.transport.write(f2.pack()); e.tick(); time.sleep(0.05); e.tick()
-        # find sid from board state then stop it
+        # find sid from board state then stop it | ZH: 从主板状态找到 sid 然后停止它
         sid = vb.sid
         report["uart_10hz_sid"] = sid
         if sid:
@@ -150,7 +148,7 @@ def main():
     finally:
         e.shutdown(); td.cleanup()
 
-    # 3) SIM 24x40 bidirectional: two single sessions, FWD then REV
+    # 3) SIM 24x40 bidirectional: two single sessions, FWD then REV | ZH: 3) SIM 24x40 双向：两个单会话，FWD 然后 REV
     e2 = Engine()
     log2 = []
     try:

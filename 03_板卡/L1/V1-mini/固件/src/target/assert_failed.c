@@ -1,6 +1,9 @@
-/* F01 debug build hook: with -DUSE_FULL_ASSERT the HAL assert_param() calls this
- * function for an invalid API parameter (e.g. a numeric rank instead of a
- * HAL ADC_REGULAR_RANK_* constant).  Release builds define no assert_param. */
+/* ZH: F01 调试构建钩子：定义 -DUSE_FULL_ASSERT 时，HAL assert_param() 在 API 参数非法
+ *     （例如用普通数字而不是 HAL ADC_REGULAR_RANK_* 常量作 Rank）时调用本函数。
+ *     发布构建中的 assert_param 不生效（编译为空操作）。
+ * EN: F01 debug-build hook: with -DUSE_FULL_ASSERT the HAL assert_param() calls this
+ *     function for an invalid API parameter (e.g. a numeric rank instead of a
+ *     HAL ADC_REGULAR_RANK_* constant). Release builds compile assert_param() out. */
 #include "stm32h7xx_hal.h"
 #include "board_pins.h"
 

@@ -26,6 +26,20 @@ datas += add_dir(ROOT / "05_配置组合", "profiles", ("*.json",))
 datas += add_dir(ROOT / "02_通信与协议" / "examples", "examples",
                  ("*.bin", "*.json", "profiles/*.json"))
 datas += add_dir(ROOT / "10_用户手册", "manual", ("*.md", "帮助索引.json"))
+datas += add_dir(ROOT / "10_用户手册" / "en-US", "manual/en-US", ("*.md",))
+datas += add_dir(SRC / "arrayreader" / "i18n_data", "i18n", ("*.json",))
+# ZH/EN: candidate self-description for version-aware validation (not inferred from file name).
+datas.append((str(SRC / "arrayreader" / "build_info.json"), "resources"))
+# ZH: Qt 标准对话框的可选 zh-CN / en-US 翻译资源（只加这两个，避免全量体积）。
+# EN: Optional zh-CN/en-US Qt translation resources (only these two, to keep size bounded).
+try:
+    import PySide6
+    _qttr = Path(PySide6.__file__).parent / "translations"
+    for _name in ("qtbase_zh_CN.qm", "qtbase_en.qm", "qt_zh_CN.qm"):
+        if (_qttr / _name).is_file():
+            datas.append((str(_qttr / _name), "resources/qt_translations"))
+except Exception:
+    pass
 datas.append((str(ROOT / "11_固件分发" / "trust" / "production_trust.json"),
               "resources/firmware/trust"))
 datas += add_dir(SRC / "assets" / "licenses", "licenses", ("*.txt",))

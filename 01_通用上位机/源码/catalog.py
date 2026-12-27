@@ -1,4 +1,4 @@
-"""Read-only, data-driven catalogue for the offline workbench. No driver imports."""
+"ZH: 离线工作台的只读、数据驱动目录。没有驱动程序导入。\n\nEN: Read-only, data-driven catalogue for the offline workbench. No driver imports."
 from pathlib import Path
 import json
 import re
@@ -43,7 +43,7 @@ def compose(p, boards, schemes):
     key = p['wiring']
     if key == 'fixed':
         check(board['geometry'] == [r,c] and board['directions']==['FWD'], '非固定板')
-        # For L1 the real FPC pins are documented separately. No invented reversible pins.
+        # For L1 the real FPC pins are documented separately. No invented reversible pins. | ZH: 对于 L1，真实的 FPC 引脚单独记录。没有发明可逆的销钉。
         rows, cols = [None]*r, [None]*c
         check(r+c == board['ports'], '固定板引线数异常')
     else:

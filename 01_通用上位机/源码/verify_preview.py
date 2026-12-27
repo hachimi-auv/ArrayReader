@@ -1,4 +1,4 @@
-"""Headless preview checks. Does not open hardware. Optional --shots writes only preview PNGs."""
+"ZH: 无头预览检查。不打开硬件。可选的 --shots 仅写入预览 PNG。\n\nEN: Headless preview checks. Does not open hardware. Optional --shots writes only preview PNGs."
 import os
 from pathlib import Path
 import sys

@@ -1,5 +1,7 @@
-/* Host-side tests: protocol bytes, R16, temperature math, session state machine.
- * Build: w64devkit gcc (or any C11 compiler), no STM32 headers.
+/* ZH: 主机侧测试：协议字节、R16、温度计算、会话状态机。
+ *     构建：w64devkit gcc（或任意 C11 编译器），不需要 STM32 头文件。
+ * EN: Host-side tests: protocol bytes, R16, temperature math, session state machine.
+ *     Build: w64devkit gcc (or any C11 compiler), no STM32 headers.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,7 +57,7 @@ static int hex_to_bytes(const char *hex, uint8_t *out, int cap)
 }
 
 /* ------------------------------------------------------------------------- */
-/* parser tests                                                              */
+/* ZH: 解析器测试。 EN: parser tests. */
 /* ------------------------------------------------------------------------- */
 
 static void test_crc_and_vectors(void)
@@ -75,7 +77,7 @@ static void test_crc_and_vectors(void)
     CHECK(hex_to_bytes(expect_hex, expect, 18) == 18);
     CHECK(memcmp(get_info, expect, 18) == 0);
 
-    /* shared 306-byte matrix sample */
+    /* ZH: 共享的306字节矩阵样例。 EN: shared 306-byte matrix sample. */
     mat = read_file("matrix_306.bin", &n);
     CHECK(mat != NULL && n == 306);
     if (mat) {
@@ -87,7 +89,7 @@ static void test_crc_and_vectors(void)
         CHECK(proto_rd16(mat + 16 + 6) == 61200);
     }
 
-    /* dialogue.bin: feed byte-by-byte; all 11 frames come out, no CRC/header errors. */
+    /* ZH: dialogue.bin：逐字节喂入；输出全部11帧，无 CRC/头错误。 EN: dialogue.bin: feed byte-by-byte; all 11 frames come out, no CRC/header errors. */
     dia = read_file("dialogue.bin", &n);
     CHECK(dia != NULL && n == 602);
     if (dia) {
@@ -104,7 +106,7 @@ static void test_crc_and_vectors(void)
         CHECK(p.crc_errors == 0 && p.header_errors == 0);
         CHECK(p.frames == 11);
 
-        /* all two-way split points of the small prefix and of a full 306-byte frame */
+        /* ZH: 小前缀和完整306字节帧的所有二分切分点。 EN: all two-way split points of the small prefix and of a full 306-byte frame. */
         for (i = 1; i < 40; ++i) {
             proto_parser_t q; int c2 = 0;
             proto_parser_reset(&q); q.data_len = 288;
@@ -116,7 +118,7 @@ static void test_crc_and_vectors(void)
         }
     }
 
-    /* corrupt a byte inside matrix, then valid frame must still parse after resync */
+    /* ZH: 破坏 matrix 内一个字节，之后的有效帧仍须在重同步后解析出来。 EN: corrupt a byte inside matrix, then valid frame must still parse after resync. */
     if (mat) {
         proto_parser_t p; proto_frame_t f; int found = 0;
         uint8_t bad[306];
@@ -135,7 +137,7 @@ static void test_crc_and_vectors(void)
     if (mat && dia) {
         proto_parser_t p; proto_frame_t f; int found = 0;
         proto_parser_reset(&p); p.data_len = 288;
-        /* invalid fixed length for GET_INFO (say 5) - must resync to following valid get */
+        /* ZH: GET_INFO 的固定长度非法（如5）——须重同步到下一个有效 get。 EN: invalid fixed length for GET_INFO (say 5) - must resync to following valid get. */
         uint8_t bad[23]; size_t blen;
         proto_frame_header(bad, PROTO_GET_INFO, 5, 0, 7, 0);
         memset(bad + 16, 0xAA, 5);
@@ -144,7 +146,7 @@ static void test_crc_and_vectors(void)
         while (proto_parser_next(&p, &f)) found++;
         CHECK(found == 0);
         CHECK(p.header_errors >= 1);
-        proto_parser_feed(&p, dia, 18, 1);   /* dialogue starts with GET_INFO seq=1 */
+        proto_parser_feed(&p, dia, 18, 1);   /* ZH: dialogue 以 GET_INFO seq=1 开头。 EN: dialogue starts with GET_INFO seq=1. */
         while (proto_parser_next(&p, &f)) found++;
         CHECK(found == 1 && f.type == PROTO_GET_INFO && f.seq == 1);
     }
@@ -152,7 +154,7 @@ static void test_crc_and_vectors(void)
     if (dia) {
         proto_parser_t p; proto_frame_t f; int got = 0;
         proto_parser_reset(&p); p.data_len = 288;
-        proto_parser_feed(&p, dia, 30, 0);     /* 18-byte frame + 12-byte partial INFO */
+        proto_parser_feed(&p, dia, 30, 0);     /* ZH: 18字节帧+12字节部分 INFO。 EN: 18-byte frame + 12-byte partial INFO. */
         while (proto_parser_next(&p, &f)) got++;
         CHECK(got == 1);
         CHECK(proto_parser_expire(&p, 99, 100) == 0);
@@ -168,14 +170,14 @@ static void test_crc_and_vectors(void)
         proto_parser_t p; proto_frame_t f; int got = 0;
         proto_parser_reset(&p); p.data_len = 288;
         p.data_len = 288;
-        /* unknown type 0x06 with valid CRC is returned (caller ignores) */
+        /* ZH: CRC 有效的未知 type 0x06 会被返回（调用方忽略）。 EN: unknown type 0x06 with valid CRC is returned (caller ignores). */
         uint8_t u[18]; uint16_t ul;
         proto_frame_header(u, 0x06, 0, 0, 55, 0);
         ul = (uint16_t)proto_frame_seal(u, 0);
         proto_parser_feed(&p, u, ul, 0);
         while (proto_parser_next(&p, &f)) got++;
         CHECK(got == 1 && f.type == 0x06 && f.seq == 55);
-        /* wrong major must be rejected and resync */
+        /* ZH: 错误 major 必须被拒并重同步。 EN: wrong major must be rejected and resync. */
         uint8_t w[18];
         proto_frame_header(w, PROTO_GET_INFO, 0, 0, 77, 0); w[2] = 2;
         proto_frame_seal(w, 0);
@@ -191,7 +193,7 @@ static void test_crc_and_vectors(void)
 }
 
 /* ------------------------------------------------------------------------- */
-/* R16 + temperature math                                                    */
+/* ZH: R16 与温度计算。 EN: R16 + temperature math. */
 /* ------------------------------------------------------------------------- */
 
 static void test_r16(void)
@@ -210,7 +212,7 @@ static void test_r16(void)
     CHECK(r16_encode_ohms(INFINITY) == R16_CODE_INVALID);
     CHECK(fabs(r16_decode_ohms(61200u) - 5000000.0) < 1e-6);
     CHECK(fabs(r16_decode_ohms(63200u) - 10000000.0) < 1e-6);
-    CHECK(r16_decode_ohms(65001u) != r16_decode_ohms(65001u)); /* NaN */
+    CHECK(r16_decode_ohms(65001u) != r16_decode_ohms(65001u)); /* ZH: NaN 自比较不等。 EN: NaN. */
 
     {
         r16_analog_t a; r16_point_samples_t s;
@@ -219,7 +221,7 @@ static void test_r16(void)
         r16_analog_default(&a, 1); CHECK(fabs(a.dt_s - 40e-6) < 1e-12);
         r16_analog_default(&a, 3); CHECK(fabs(a.dt_s - 14e-6) < 1e-12);
         r16_analog_default(&a, 2);
-        /* delta = 10 counts -> R about 4.64 MOhm -> 59600 + floor((R-1e6)/2500+.5) */
+        /* ZH: delta=10 计数 -> R约4.64MΩ -> 59600+floor((R-1e6)/2500+.5)。 EN: delta = 10 counts -> R about 4.64 MOhm -> 59600 + floor((R-1e6)/2500+.5). */
         s.plus_early = 30000; s.plus_late = 29995;
         s.minus_early = 30000; s.minus_late = 30005;
         uint16_t c = r16_code_from_point(&s, &a);
@@ -230,9 +232,9 @@ static void test_r16(void)
 
         s.plus_early = 0; CHECK(r16_code_from_point(&s, &a) == R16_CODE_SATURATED);
         s.plus_early = 30000; s.plus_late = 65535; CHECK(r16_code_from_point(&s, &a) == R16_CODE_SATURATED);
-        s.plus_late = 30005; /* delta = 0 -> invalid */
+        s.plus_late = 30005; /* ZH: delta=0 -> 无效。 EN: delta = 0 -> invalid. */
         CHECK(r16_code_from_point(&s, &a) == R16_CODE_INVALID);
-        s.plus_late = 30010; /* negative delta -> invalid */
+        s.plus_late = 30010; /* ZH: 负 delta -> 无效。 EN: negative delta -> invalid. */
         CHECK(r16_code_from_point(&s, &a) == R16_CODE_INVALID);
     }
 }
@@ -245,7 +247,7 @@ static void test_temperature_math(void)
     CHECK(cy.t2_centi == 11000 && cy.revision == 1);
     CHECK(temp_cal_for_revision(0x2003u, &cv) == 1);
     CHECK(cv.t2_centi == 13000 && cv.revision == 2);
-    CHECK(temp_cal_for_revision(0x2001u, &cy) == 0); /* not documented -> cal error */
+    CHECK(temp_cal_for_revision(0x2001u, &cy) == 0); /* ZH: 未文档化修订 -> 校准错误。 EN: not documented -> cal error. */
     CHECK(temp_cal_for_revision(0x1003u, &cy) == 1);
 
     cy.vrefint_cal = 16000; cy.ts_cal1 = 18000; cy.ts_cal2 = 22000;
@@ -256,15 +258,15 @@ static void test_temperature_math(void)
     CHECK(temp_cal_solve(20000, 16000, &cv, &t) == PROTO_TEMP_VALID && t == 8000);
     CHECK(temp_cal_solve(21000, 16800, &cv, &t) == PROTO_TEMP_VALID && t == 8000);
 
-    {   /* exactly 0.00 C must be a valid value, not an error sentinel */
+    {   /* ZH: 正好 0.00°C 必须是有效值，不是错误哨兵。 EN: exactly 0.00 C must be a valid value, not an error sentinel. */
         temp_cal_t z = cy;
         CHECK(temp_cal_solve(16500, 16000, &z, &t) == PROTO_TEMP_VALID && t == 0);
     }
-    {   /* below zero */
+    {   /* ZH: 负温度。 EN: below zero. */
         temp_cal_t z = cy;
         CHECK(temp_cal_solve(16000, 16000, &z, &t) == PROTO_TEMP_VALID && t == -1000);
     }
-    {   /* rounding half away from zero: 30.00 + (ts-18000)*80/4000 -> 30.01 */
+    {   /* ZH: 四舍五入远离零：30.00 + (ts-18000)*80/4000 -> 30.01。 EN: rounding half away from zero: 30.00 + (ts-18000)*80/4000 -> 30.01. */
         temp_cal_t z = cy;
         CHECK(temp_cal_solve(18000, 16000, &z, &t) == PROTO_TEMP_VALID && t == 3000);
         CHECK(temp_cal_solve(18001, 16000, &z, &t) == PROTO_TEMP_VALID && t == 3002);
@@ -279,7 +281,7 @@ static void test_temperature_math(void)
 }
 
 /* ------------------------------------------------------------------------- */
-/* core state machine                                                        */
+/* ZH: 核心状态机。 EN: core state machine. */
 /* ------------------------------------------------------------------------- */
 
 #define MAX_OUT 512
@@ -428,7 +430,7 @@ static void do_start(env_t *e, uint8_t role, uint32_t seq, uint32_t boot, uint8_
     feed(e, role, b, n, now);
 }
 
-/* parse an ACK from a captured frame; returns 1 if well-formed ACK */
+/* ZH: 从捕获帧解析 ACK；格式正确返回1。 EN: parse an ACK from a captured frame; returns 1 if well-formed ACK. */
 static int ack_fields(const cap_frame_t *f, uint8_t *orig, uint8_t *result,
                       uint16_t *hdr_sid, uint32_t *mhz)
 {
@@ -454,9 +456,11 @@ static int tlv_find(const uint8_t *p, int plen, uint8_t tag, const uint8_t **val
 }
 
 
-/* F02: revision-aware ADC clock plan.  Both qualified revisions end at 16 MHz
- * effective; unknown revisions get no plan.  (The register write path itself is
- * exercised by the target build + docs/ build record; no hardware clock is claimed.) */
+/* ZH: F02：按修订取 ADC 时钟方案。两个已鉴定修订的有效频率都是16MHz；未知修订无方案。
+ *     （寄存器写路径由目标构建 + docs/构建记录覆盖；没有任何硬件时钟断言。）
+ * EN: F02: revision-aware ADC clock plan. Both qualified revisions end at 16 MHz
+ *     effective; unknown revisions get no plan. (The register write path itself is
+ *     exercised by the target build + docs/ build record; no hardware clock is claimed.) */
 static void test_adc_clock_plan(void)
 {
     CHECK(adc_pll3r_div_for_rev(0x1003u) == 30u);
@@ -484,10 +488,10 @@ static void test_info_status_temp(void)
     CHECK(proto_crc16(f->bytes, 91) == proto_rd16(f->bytes + 91));
     {
         const uint8_t *p = f->bytes + 16; const uint8_t *v;
-        CHECK(p[0] == 1 && p[1] == 1);                       /* minor, role */
-        CHECK(proto_rd16(p + 2) == 1);                        /* model */
+        CHECK(p[0] == 1 && p[1] == 1);                       /* ZH: minor、role。 EN: minor, role. */
+        CHECK(proto_rd16(p + 2) == 1);                        /* ZH: model=1。 EN: model. */
         CHECK(memcmp(p + 4, env->cfg.uid, 12) == 0);
-        CHECK(proto_rd32(p + 16) == 123);                     /* boot */
+        CHECK(proto_rd32(p + 16) == 123);                     /* ZH: boot=123。 EN: boot. */
         CHECK(proto_rd16(p + 20) == 12 && proto_rd16(p + 22) == 12);
         CHECK(proto_rd16(p + 24) == 1 && proto_rd16(p + 26) == 1);
         CHECK(proto_rd32(p + 28) == 500000);
@@ -507,30 +511,30 @@ static void test_info_status_temp(void)
         }
     }
 
-    /* UART role cap differs; identity equal */
+    /* ZH: UART 角色能力不同，身份相同。 EN: UART role cap differs; identity equal. */
     do_get_info(env, 2, 1, 6000);
     f = last_out(env);
     CHECK(f->len == 16 + 75 + 2 && f->bytes[16 + 1] == 2);
     CHECK(proto_rd32(f->bytes + 16 + 32) == 10000 && proto_rd32(f->bytes + 16 + 36) == 3);
     CHECK(proto_rd32(f->bytes + 16 + 16) == 123);
 
-    /* STATUS idle */
+    /* ZH: 空闲 STATUS。 EN: STATUS idle. */
     do_get_status(env, 1, 2, 7000);
     f = last_out(env);
     CHECK(f->len == 16 + 36 + 2 && f->bytes[3] == PROTO_STATUS);
-    CHECK(proto_rd16(f->bytes + 6) == 0);              /* sid 0 when idle */
+    CHECK(proto_rd16(f->bytes + 6) == 0);              /* ZH: 空闲时 sid=0。 EN: sid 0 when idle. */
     CHECK(proto_rd32(f->bytes + 16) == 123);
     CHECK(f->bytes[16 + 4] == 0 && f->bytes[16 + 5] == 0 && f->bytes[16 + 6] == 0 && f->bytes[16 + 7] == 0);
     int z; for (z = 8; z < 36; ++z) CHECK(f->bytes[16 + z] == 0);
 
-    /* GET_TEMP init */
+    /* ZH: GET_TEMP 初始化态。 EN: GET_TEMP init. */
     do_get_temp(env, 1, 41, 999000);
     f = last_out(env); CHECK(f->len == 31 && f->bytes[3] == PROTO_TEMP);
     CHECK(proto_rd16(f->bytes + 6) == 0 && proto_rd32(f->bytes + 8) == 41);
     CHECK(proto_rd32(f->bytes + 16) == 123 && f->bytes[20] == 1 && f->bytes[21] == 1 && f->bytes[22] == 1);
     CHECK(proto_rd16(f->bytes + 23) == 0 && proto_rd32(f->bytes + 25) == 0);
 
-    /* documented 42.30 C sample at t=1e6, sample=985000 -> byte-exact TEMP vector */
+    /* ZH: 文档样例 42.30°C，t=1e6，sample=985000 -> 逐字节 TEMP 向量。 EN: documented 42.30 C sample at t=1e6, sample=985000 -> byte-exact TEMP vector. */
     fw_core_temp_update(&e.c, PROTO_TEMP_VALID, 4230, 985000);
     do_get_temp(env, 1, 42, 1000000);
     f = last_out(env);
@@ -539,13 +543,13 @@ static void test_info_status_temp(void)
         uint8_t exp[31]; CHECK(hex_to_bytes(hex, exp, 31) == 31);
         CHECK(memcmp(f->bytes, exp, 31) == 0);
     }
-    /* exactly at 3 s allowed; 3 s + 1 us -> stale with value/time zero */
+    /* ZH: 正好3s仍允许；3s+1us -> 过期，值/时间为0。 EN: exactly at 3 s allowed; 3 s + 1 us -> stale with value/time zero. */
     do_get_temp(env, 1, 43, 985000 + 3000000);
     f = last_out(env); CHECK(f->bytes[22] == 0 && proto_rd16(f->bytes + 23) == 4230 && proto_rd32(f->bytes + 25) == 985000);
     do_get_temp(env, 1, 44, 985000 + 3000001);
     f = last_out(env); CHECK(f->bytes[22] == 6 && proto_rd16(f->bytes + 23) == 0 && proto_rd32(f->bytes + 25) == 0);
 
-    /* GET_TEMP during session must not modify owner/timer/state */
+    /* ZH: 会话中 GET_TEMP 不得改 owner/定时器/状态。 EN: GET_TEMP during session must not modify owner/timer/state. */
     env_init(&e, 123, 9);
     do_start(env, 1, 5, 123, 2, 0, 1, 500000, 1000000);
     if (e.c.state != FW_ST_CONTINUOUS) { printf("DBG after start: state=%u owner=%u fault=%u nout=%d lasttype=%u result=%u\n", e.c.state, e.c.owner, e.c.fault, e.nout, e.nout?e.out[e.nout-1].bytes[3]:0, e.nout?e.out[e.nout-1].bytes[17]:0); }
@@ -554,7 +558,7 @@ static void test_info_status_temp(void)
     fw_core_temp_update(&e.c, PROTO_TEMP_VALID, 4000, 900000);
     do_get_temp(env, 1, 6, 1500000);
     CHECK(e.c.last_ping_us == pinger && e.c.state == FW_ST_CONTINUOUS && e.c.owner == 1);
-    do_get_temp(env, 2, 6, 1500000);   /* other port may read */
+    do_get_temp(env, 2, 6, 1500000);   /* ZH: 另一口可读。 EN: other port may read. */
     CHECK(e.c.state == FW_ST_CONTINUOUS);
     fw_core_tick(&e.c, 1000000 + FW_HEARTBEAT_TIMEOUT_US);
     CHECK(e.c.state == FW_ST_FAULT && e.c.fault == FW_FAULT_TIMEOUT);
@@ -587,7 +591,7 @@ static void test_start_validation_and_errors(void)
     do_start(env, 2, 9, 123, 2, 0, 1, 10001, 1000);
     CHECK(ack_fields(last_out(env), &orig, &result, &hs, &m) && result == PROTO_ACK_RATE_LIMIT);
 
-    /* malformed sid on START (must reject BAD_ARGUMENT, no start) */
+    /* ZH: START 的非法 sid（须拒 BAD_ARGUMENT，不启动）。 EN: malformed sid on START (must reject BAD_ARGUMENT, no start). */
     {
         uint8_t b[40], p[12];
         proto_wr32(p, 123); p[4] = 2; p[5] = 0; proto_wr16(p + 6, 1); proto_wr32(p + 8, 500000);
@@ -595,29 +599,29 @@ static void test_start_validation_and_errors(void)
         feed(env, 1, b, n, 1000);
         CHECK(ack_fields(last_out(env), &orig, &result, &hs, &m) && result == PROTO_ACK_BAD_ARGUMENT && hs == 7);
     }
-    /* no side-effect: still idle and no scan */
+    /* ZH: 无副作用：仍空闲、无扫描。 EN: no side-effect: still idle and no scan. */
     CHECK(env->c.state == 0 && env->scan_starts == 0 && env->c.acquired == 0);
 
-    /* not-ready path */
+    /* ZH: 未就绪路径。 EN: not-ready path. */
     fw_core_set_ready(&e.c, 0);
     do_start(env, 1, 11, 123, 2, 0, 1, 500000, 1000);
     CHECK(ack_fields(last_out(env), &orig, &result, &hs, &m) && result == PROTO_ACK_NOT_READY);
     fw_core_set_ready(&e.c, 1);
 
-    /* valid single: new sid = 9, actual 0, tick 24 */
+    /* ZH: 有效单次：新 sid=9，actual=0，tick24。 EN: valid single: new sid = 9, actual 0, tick 24. */
     do_start(env, 1, 12, 123, 2, 1, 1, 0, 2000);
     CHECK(ack_fields(last_out(env), &orig, &result, &hs, &m) && result == 0 && hs == 9 && m == 0);
     CHECK(env->scan_starts == 1 && env->last_mode == 2 && env->last_ticks == 24 && env->last_single == 1);
     CHECK(env->c.state == FW_ST_SINGLE && env->c.sid == 9 && env->c.owner == 1);
 
-    /* another port is BUSY */
+    /* ZH: 另一口返回 BUSY。 EN: another port is BUSY. */
     do_start(env, 2, 13, 123, 2, 1, 1, 0, 2500);
     CHECK(ack_fields(last_out(env), &orig, &result, &hs, &m) && result == PROTO_ACK_BUSY);
-    /* owner cannot START again while active either */
+    /* ZH: 活动期中 owner 也不能再 START。 EN: owner cannot START again while active either. */
     do_start(env, 1, 14, 123, 2, 1, 1, 0, 2600);
     CHECK(ack_fields(last_out(env), &orig, &result, &hs, &m) && result == PROTO_ACK_BUSY);
 
-    /* wrong owner STOP/PING -> BAD_SESSION */
+    /* ZH: 错 owner 的 STOP/PING -> BAD_SESSION。 EN: wrong owner STOP/PING -> BAD_SESSION. */
     do_stop(env, 2, 9, 15, 2700);
     CHECK(ack_fields(last_out(env), &orig, &result, &hs, &m) && result == PROTO_ACK_BAD_SESSION && orig == PROTO_STOP && hs == 9);
     do_ping(env, 2, 9, 16, 2700);
@@ -625,14 +629,14 @@ static void test_start_validation_and_errors(void)
     do_ping(env, 1, 9, 17, 2800);
     CHECK(ack_fields(last_out(env), &orig, &result, &hs, &m) && result == PROTO_ACK_OK && hs == 9);
 
-    /* stop valid; ACK sid old; state idle; sid cleared */
+    /* ZH: 合法 STOP；ACK 用旧 sid；state 空闲；sid 清零。 EN: stop valid; ACK sid old; state idle; sid cleared. */
     env->discard_value = 2;
     do_stop(env, 1, 9, 18, 3000);
     CHECK(ack_fields(last_out(env), &orig, &result, &hs, &m) && result == PROTO_ACK_OK && hs == 9);
     CHECK(env->c.state == FW_ST_IDLE && env->c.owner == 0 && env->c.sid == 0 && env->c.drop_tx == 2);
     CHECK(env->discard_calls == 1 && env->scan_stops == 1);
 
-    /* duplicate STOP with same seq: cached-ACK replay, no second stop side-effect */
+    /* ZH: 同 seq 重复 STOP：重放缓存 ACK，无第二次停止副作用。 EN: duplicate STOP with same seq: cached-ACK replay, no second stop side-effect. */
     do_stop(env, 1, 9, 18, 3100);
     CHECK(env->c.drop_tx == 2 && env->scan_stops == 1 && env->discard_calls == 1);
     CHECK(ack_fields(last_out(env), &orig, &result, &hs, &m) && result == PROTO_ACK_OK && hs == 9);
@@ -652,23 +656,23 @@ static void test_rates_dedupe_timeout(void)
     CHECK(fw_core_compute_actual_mhz(2, 0, &env->cfg, &ticks) == 0);
     CHECK(fw_core_compute_actual_mhz(9, 1000, &env->cfg, &ticks) == 0);
 
-    /* USB start at 333333 -> discrete actual reported 328947 */
+    /* ZH: USB START 333333 -> 离散 actual=328947。 EN: USB start at 333333 -> discrete actual reported 328947. */
     do_start(env, 1, 100, 123, 2, 0, 1, 333333, 1000);
     CHECK(env->c.state == FW_ST_CONTINUOUS && env->c.actual_mhz == 328947 && env->c.frame_ticks == 38);
     CHECK(env->scan_starts == 1 && env->last_actual == 328947);
 
-    /* dedupe replay exactly same seq+content -> same bytes, no extra scan_start */
+    /* ZH: 同 seq+内容去重重放 -> 同字节，无额外 scan_start。 EN: dedupe replay exactly same seq+content -> same bytes, no extra scan_start. */
     {
         uint8_t b[40]; uint16_t n = start_bytes(b, 100, 123, 2, 0, 1, 333333);
         int before = env->nout;
-        env->nout = 0;   /* look at newly emitted only */
+        env->nout = 0;   /* ZH: 只看新发射的。 EN: look at newly emitted only. */
         feed(env, 1, b, n, 1500);
         CHECK(env->nout == 1);
         CHECK(memcmp(env->out[0].bytes, env->out[0].bytes, 26) == 0);
         CHECK(env->scan_starts == 1 && env->c.sid == 9);
-        env->nout = before; /* discard for simpler subsequent counting */
+        env->nout = before; /* ZH: 丢弃以便后续计数。 EN: discard for simpler subsequent counting. */
     }
-    /* same seq but different content -> explicit BAD_ARGUMENT, no side effect */
+    /* ZH: 同 seq 不同内容 -> 明确 BAD_ARGUMENT，无副作用。 EN: same seq but different content -> explicit BAD_ARGUMENT, no side effect. */
     {
         uint8_t b[40]; uint16_t n = start_bytes(b, 100, 123, 2, 0, 1, 440000);
         int before = env->nout;
@@ -679,7 +683,7 @@ static void test_rates_dedupe_timeout(void)
         CHECK(env->scan_starts == 1 && env->c.state == FW_ST_CONTINUOUS);
     }
 
-    /* PING owner renews; tick before 2s does not timeout. Wrong-port PING doesn't renew. */
+    /* ZH: owner PING 续约；2s 前 tick 不超时；错口 PING 不续约。 EN: PING owner renews; tick before 2s does not timeout. Wrong-port PING doesn't renew. */
     do_ping(env, 1, 9, 101, 1700000);
     CHECK(env->c.last_ping_us == 1700000);
     do_ping(env, 2, 9, 102, 1800000);
@@ -690,7 +694,7 @@ static void test_rates_dedupe_timeout(void)
     CHECK(env->c.state == FW_ST_FAULT && env->c.fault == FW_FAULT_TIMEOUT && env->c.owner == 0);
     CHECK(env->scan_stops >= 1 && env->scan_stop_reason == FW_FAULT_TIMEOUT);
 
-    /* status shows fault 2, owner 0, mode 0, actual 0 */
+    /* ZH: STATUS 显示 fault2、owner0、mode0、actual0。 EN: status shows fault 2, owner 0, mode 0, actual 0. */
     do_get_status(env, 1, 103, 3700001);
     {
         cap_frame_t *f = last_out(env);
@@ -699,12 +703,12 @@ static void test_rates_dedupe_timeout(void)
         CHECK(f->bytes[16 + 6] == 0 && proto_rd32(f->bytes + 16 + 32) == 0);
     }
 
-    /* new START accepted clears fault. */
+    /* ZH: 新 START 被接受后清 fault。 EN: new START accepted clears fault. */
     do_start(env, 1, 104, 123, 2, 0, 1, 500000, 4000000);
     CHECK(env->c.state == FW_ST_CONTINUOUS && env->c.fault == 0 && env->c.sid == 10);
     CHECK(env->c.actual_mhz == 500000 && env->c.frame_ticks == 25);
 
-    /* low-rate single UART start works: first sid after 10 is 11 */
+    /* ZH: 低速单次 UART 可启动：10 后首个 sid=11。 EN: low-rate single UART start works: first sid after 10 is 11. */
     env_init(&e, 123, 9);
     do_start(env, 2, 1, 123, 2, 0, 1, 10000, 100);
     CHECK(env->c.state == FW_ST_CONTINUOUS && env->c.owner == 2 && env->c.actual_mhz == 10000 && env->c.frame_ticks == 1250);
@@ -725,21 +729,21 @@ static void test_slots_and_single(void)
     for (i = 0; i < 144; ++i) codes[i] = proto_rd16(mat + 16 + 2 * i);
 
     env_init(&e, 123, 9);
-    do_start(env, 1, 2, 123, 2, 1, 1, 0, 100000);   /* single -> sid 9 */
+    do_start(env, 1, 2, 123, 2, 1, 1, 0, 100000);   /* ZH: 单次 -> sid9。 EN: single -> sid 9. */
     CHECK(env->c.state == FW_ST_SINGLE && env->c.sid == 9);
     CHECK(env->nout == 1);
     fw_core_slot(&e.c, codes, 31000, 1, 100000 + 31000);
     CHECK(env->nout == 2);
-    CHECK(memcmp(last_out(env)->bytes, mat, 306) == 0);   /* byte-exact shared matrix sample */
+    CHECK(memcmp(last_out(env)->bytes, mat, 306) == 0);   /* ZH: 与共享矩阵逐字节相同。 EN: byte-exact shared matrix sample. */
     CHECK(last_out(env)->is_data == 1 && env->c.state == FW_ST_IDLE && env->c.owner == 0);
     CHECK(env->c.acquired == 1 && env->c.data_seq == 1);
     fw_core_tx_done(&e.c, 1);
     CHECK(env->c.sent == 1);
-    /* extra slot after single completion is ignored */
+    /* ZH: 单次完成后的额外槽被忽略。 EN: extra slot after single completion is ignored. */
     fw_core_slot(&e.c, codes, 41000, 1, 140000);
     CHECK(env->c.acquired == 1 && env->nout == 2);
 
-    /* continuous: three slots have seq 0,1,2, sid new; sent only after TX done */
+    /* ZH: 连续：三个槽 seq0,1,2，新 sid；TX 完成后才 sent 增加。 EN: continuous: three slots have seq 0,1,2, sid new; sent only after TX done. */
     env_init(&e, 123, 9);
     do_start(env, 1, 3, 123, 2, 0, 1, 500000, 1000);
     uint16_t sid = env->c.sid;
@@ -761,14 +765,14 @@ static void test_slots_and_single(void)
     fw_core_tx_done(&e.c, 0);
     CHECK(env->c.sent == 2);
 
-    /* invalid whole frame: acquired++ invalid_frame++ and data seq gap */
+    /* ZH: 整帧无效：acquired++、invalid_frame++、data seq 缺口。 EN: invalid whole frame: acquired++ invalid_frame++ and data seq gap. */
     fw_core_slot(&e.c, NULL, 40000, 0, 8000);
     CHECK(env->c.acquired == 4 && env->c.invalid_frame == 1 && env->c.data_seq == 4);
     fw_core_slot(&e.c, codes, 42000, 1, 9000);
     CHECK(env->c.data_seq == 5);
     CHECK(proto_rd32(env->out[env->nout - 1].bytes + 8) == 4);
 
-    /* queue-full -> drop_tx increments; two consecutive drops -> FAULT 4 / BACKLOG */
+    /* ZH: 队满 -> drop_tx 增；连续两次丢 -> FAULT4/BACKLOG。 EN: queue-full -> drop_tx increments; two consecutive drops -> FAULT 4 / BACKLOG. */
     env_init(&e, 123, 9);
     do_start(env, 1, 4, 123, 2, 0, 1, 500000, 1000);
     env->fail_data_emit = 1;
@@ -778,7 +782,7 @@ static void test_slots_and_single(void)
     CHECK(env->c.drop_tx == 2 && env->c.state == FW_ST_FAULT && env->c.fault == FW_FAULT_BACKLOG);
     CHECK(env->c.sid == 0 && env->c.owner == 0);
 
-    /* link loss sets fault 3; restart after link up clears it */
+    /* ZH: 链路丢失置 fault3；链路恢复后重新 START 清除。 EN: link loss sets fault 3; restart after link up clears it. */
     env_init(&e, 123, 9);
     do_start(env, 1, 5, 123, 2, 0, 1, 500000, 1000);
     fw_core_link(&e.c, 1, 0, 1500);
@@ -802,12 +806,12 @@ static void test_retired_start(void)
     CHECK(env->c.state == FW_ST_IDLE);
     int starts = env->scan_starts;
     int outs = env->nout;
-    /* same request after dedupe TTL expires (30 s): retired table still replays old ACK */
+    /* ZH: 去重 TTL（30s）过期后同一请求：已接受 START 退休表仍重放旧 ACK。 EN: same request after dedupe TTL expires (30 s): retired table still replays old ACK. */
     feed(env, 1, b, n, 1000u + FW_DEDUPE_TTL_US + 1u);
     CHECK(env->scan_starts == starts && env->c.state == FW_ST_IDLE);
     CHECK(env->nout == outs + 1);
     CHECK(env->out[env->nout - 1].bytes[3] == PROTO_ACK && env->out[env->nout - 1].bytes[17] == 0);
-    /* long after and after a new successful START, old seq still cannot start */
+    /* ZH: 更久之后及一次新成功 START 后，旧 seq 仍不能启动。 EN: long after and after a new successful START, old seq still cannot start. */
     do_start(env, 1, 22, 123, 2, 1, 1, 0, 1000u + FW_DEDUPE_TTL_US + 2u);
     CHECK(env->c.state == FW_ST_SINGLE && env->c.sid == 10);
     fw_core_slot(&e.c, NULL, 31000, 0, 1000u + FW_DEDUPE_TTL_US + 3u);
@@ -818,52 +822,56 @@ static void test_retired_start(void)
 }
 
 
-/* F04: scan_prepare failure returns a failure ACK without entering a session, does
- * not consume a SID / cache a success; an ACK-queue failure cleans the prepared hw
- * and leaves the same seq retryable.  Successful START invokes prepare then commit. */
+/* ZH: F04：scan_prepare 失败时返回失败 ACK，不进入会话、不消耗 SID、不缓存成功应答；
+ *     ACK 入队失败清理 prepared 硬件，同 seq 可重试；成功 START 先后调用 prepare 与 commit。
+ * EN: F04: scan_prepare failure returns a failure ACK without entering a session, does
+ *     not consume a SID / cache a success; an ACK-queue failure cleans the prepared hw
+ *     and leaves the same seq retryable. Successful START invokes prepare then commit. */
 
-/* F05: 32-bit TIM2 wrap must not revive an old temperature sample.  The core
- * maintains a 64-bit age through unsigned deltas on every timed API call.  These
- * tests call the same fw_core_tick/fw_core_handle_frame path that main uses. */
+/* ZH: F05：32位 TIM2 回绕不得复活旧温度样本。core 在每个带时间的 API 调用上用无符号差维持
+ *     64位年龄时钟。这些测试走 main 使用的同一 fw_core_tick/fw_core_handle_frame 路径。
+ * EN: F05: 32-bit TIM2 wrap must not revive an old temperature sample. The core
+ *     maintains a 64-bit age through unsigned deltas on every timed API call. These
+ *     tests call the same fw_core_tick/fw_core_handle_frame path that main uses. */
 static void test_temp_stale_latch_and_wrap(void)
 {
     env_t e; env_t *env = &e;
     cap_frame_t *f;
 
-    /* valid sample taken just before the 32-bit wrap, queried just after it */
+    /* ZH: 有效样本在32位回绕前取，查询在回绕后。 EN: valid sample taken just before the 32-bit wrap, queried just after it. */
     env_init(&e, 123, 9);
-    fw_core_tick(&e.c, 4294967000u);         /* first timed API: start 64-bit clock */
+    fw_core_tick(&e.c, 4294967000u);         /* ZH: 首个带时间 API：启动64位时钟。 EN: first timed API: start 64-bit clock. */
     fw_core_temp_update(&e.c, PROTO_TEMP_VALID, 4230, 4294967000u);
-    do_get_temp(env, 1, 1, 100000u);          /* delta = 100296 us across wrap */
+    do_get_temp(env, 1, 1, 100000u);          /* ZH: 跨回绕 delta=100296us。 EN: delta = 100296 us across wrap. */
     f = last_out(env);
     CHECK(f->bytes[22] == 0 && proto_rd16(f->bytes + 23) == 4230 &&
           proto_rd32(f->bytes + 25) == 4294967000u);
     CHECK(e.c.temp_status == PROTO_TEMP_VALID);
 
-    /* age is measured in the extended domain: 3,000,000 us exactly is still valid */
+    /* ZH: 年龄在扩展时域中量：正好3,000,000us仍有效。 EN: age is measured in the extended domain: 3,000,000 us exactly is still valid. */
     do_get_temp(env, 1, 2, 2999704u);
     f = last_out(env);
     CHECK(f->bytes[22] == 0 && proto_rd16(f->bytes + 23) == 4230);
-    do_get_temp(env, 1, 3, 2999705u);         /* +1 us -> latched STALE */
+    do_get_temp(env, 1, 3, 2999705u);         /* ZH: +1us -> 锁存 STALE。 EN: +1 us -> latched STALE. */
     f = last_out(env);
     CHECK(f->bytes[22] == 6 && proto_rd16(f->bytes + 23) == 0 &&
           proto_rd32(f->bytes + 25) == 0);
     CHECK(e.c.temp_status == PROTO_TEMP_STALE);
 
-    /* stay stale over a second full 32-bit cycle with no new ADC3 sample */
-    fw_core_tick(&e.c, 2147000000u);           /* delta < 2^31 */
-    fw_core_tick(&e.c, 100000u);               /* wraps past 2^32 again */
+    /* ZH: 无新 ADC3 样本，再过一个完整32位周期仍须 STALE。 EN: stay stale over a second full 32-bit cycle with no new ADC3 sample. */
+    fw_core_tick(&e.c, 2147000000u);           /* ZH: delta<2^31。 EN: delta < 2^31. */
+    fw_core_tick(&e.c, 100000u);               /* ZH: 再次越过2^32回绕。 EN: wraps past 2^32 again. */
     CHECK(e.c.temp_status == PROTO_TEMP_STALE);
     do_get_temp(env, 1, 4, 101000u);
     f = last_out(env); CHECK(f->bytes[22] == 6);
-    do_get_temp(env, 1, 5, 101000u + 0x80000000u);  /* even a long jump cannot revive */
+    do_get_temp(env, 1, 5, 101000u + 0x80000000u);  /* ZH: 大跳跃也不能复活。 EN: even a long jump cannot revive. */
     f = last_out(env); CHECK(f->bytes[22] == 6);
 
-    /* a real new 0 C sample recovers (0 is valid, not "no value") */
+    /* ZH: 真实的新0°C样本可恢复（0是有效值，不是无值）。 EN: a real new 0 C sample recovers (0 is valid, not "no value"). */
     env_init(&e, 123, 9);
     fw_core_tick(&e.c, 4000000u);
     fw_core_temp_update(&e.c, PROTO_TEMP_VALID, 4230, 4000000u);
-    fw_core_tick(&e.c, 7000001u);              /* no GET_TEMP, age exceeds limit */
+    fw_core_tick(&e.c, 7000001u);              /* ZH: 无 GET_TEMP，年龄越限。 EN: no GET_TEMP, age exceeds limit. */
     CHECK(e.c.temp_status == PROTO_TEMP_STALE);
     fw_core_temp_update(&e.c, PROTO_TEMP_VALID, 0, 7000001u);
     do_get_temp(env, 1, 1, 7001001u);
@@ -872,18 +880,18 @@ static void test_temp_stale_latch_and_wrap(void)
           proto_rd32(f->bytes + 25) == 7000001u);
     CHECK(e.c.temp_status == PROTO_TEMP_VALID);
 
-    /* no GET_TEMP at all: tick alone must latch stale across the wrap */
+    /* ZH: 完全无 GET_TEMP：仅 tick 也须跨回绕锁存过期。 EN: no GET_TEMP at all: tick alone must latch stale across the wrap. */
     env_init(&e, 123, 9);
     fw_core_tick(&e.c, 4294000000u);
     fw_core_temp_update(&e.c, PROTO_TEMP_VALID, 1234, 4294000000u);
     fw_core_tick(&e.c, 4294967295u);
     CHECK(e.c.temp_status == PROTO_TEMP_VALID);
     fw_core_tick(&e.c, 1u);
-    fw_core_tick(&e.c, 2032705u);              /* age = 3,000,001 */
+    fw_core_tick(&e.c, 2032705u);              /* ZH: age=3,000,001。 EN: age = 3,000,001. */
     CHECK(e.c.temp_status == PROTO_TEMP_STALE);
     do_get_temp(env, 1, 1, 2032705u);
     f = last_out(env); CHECK(f->bytes[22] == 6);
-    /* still stale after another full wrap with no query/new sample */
+    /* ZH: 无查询/新样本，再过一整圈仍过期。 EN: still stale after another full wrap with no query/new sample. */
     fw_core_tick(&e.c, 2147000000u);
     fw_core_tick(&e.c, 100000u);
     CHECK(e.c.temp_status == PROTO_TEMP_STALE);
@@ -909,17 +917,17 @@ static void test_start_prepare_failure(void)
     CHECK(env->c.sid == 0 && env->c.next_sid == 9);
     CHECK(env->scan_prepares == 1 && env->scan_starts == 0);
 
-    /* exact retry is answered from dedupe, no new prepare attempt */
+    /* ZH: 原样重试由去重应答，不再 prepare。 EN: exact retry is answered from dedupe, no new prepare attempt. */
     do_start(env, 1, 1, 123, 2, 0, 1, 500000, 1100);
     CHECK(env->scan_prepares == 1 && env->scan_starts == 0 && env->c.state == FW_ST_IDLE);
 
-    /* after the condition clears, a fresh seq can start using the restored SID 9 */
+    /* ZH: 条件解除后，新 seq 可用还原的 SID9 启动。 EN: after the condition clears, a fresh seq can start using the restored SID 9. */
     env->fail_scan_prepare = 0;
     do_start(env, 1, 2, 123, 2, 0, 1, 500000, 1200);
     CHECK(env->c.state == FW_ST_CONTINUOUS && env->c.sid == 9);
     CHECK(env->scan_prepares == 2 && env->scan_starts == 1 && env->last_sid == 9);
 
-    /* ACK queue full: prepared hw is cleaned, state rolls back, same seq retryable */
+    /* ZH: ACK 队满：清理已准备硬件、状态回滚，同 seq 可重试。 EN: ACK queue full: prepared hw is cleaned, state rolls back, same seq retryable. */
     env_init(&e, 123, 9);
     env->fail_all_emit = 1;
     do_start(env, 1, 3, 123, 2, 0, 1, 500000, 1000);
@@ -930,14 +938,14 @@ static void test_start_prepare_failure(void)
     do_start(env, 1, 3, 123, 2, 0, 1, 500000, 1200);
     CHECK(env->c.state == FW_ST_CONTINUOUS && env->c.sid == 9 && env->scan_starts == 1);
     CHECK(env->scan_prepares == 2);
-    /* duplicate retry (same seq) is cache replay: no extra prepare/commit */
+    /* ZH: 同 seq 重复重试是缓存重放：无额外 prepare/commit。 EN: duplicate retry (same seq) is cache replay: no extra prepare/commit. */
     do_start(env, 1, 3, 123, 2, 0, 1, 500000, 1300);
     CHECK(env->scan_prepares == 2 && env->scan_starts == 1);
 
-    /* invalid STARTs must not reach scan_prepare at all */
+    /* ZH: 非法 START 绝不得到达 scan_prepare。 EN: invalid STARTs must not reach scan_prepare at all. */
     env_init(&e, 123, 9);
-    do_start(env, 2, 4, 123, 2, 0, 1, 20000, 1000);   /* UART over limit -> RATE_LIMIT */
-    do_start(env, 1, 5, 123, 3, 0, 1, 500000, 1100);   /* F closed -> UNSUPPORTED */
+    do_start(env, 2, 4, 123, 2, 0, 1, 20000, 1000);   /* ZH: UART 超限 -> RATE_LIMIT。 EN: UART over limit -> RATE_LIMIT. */
+    do_start(env, 1, 5, 123, 3, 0, 1, 500000, 1100);   /* ZH: F 未开放 -> UNSUPPORTED。 EN: F closed -> UNSUPPORTED. */
     CHECK(env->scan_prepares == 0 && env->scan_starts == 0 && env->c.state == FW_ST_IDLE);
 }
 
@@ -945,7 +953,7 @@ static void test_unknown_and_malformed(void)
 {
     env_t e; env_t *env = &e;
     env_init(&e, 123, 9);
-    /* START_DIR (0x06, 24 byte) valid CRC: must be ignored (no hardware action, no ACK) */
+    /* ZH: START_DIR(0x06,24B) CRC 有效：必须忽略（无硬件动作、无 ACK）。 EN: START_DIR (0x06, 24 byte) valid CRC: must be ignored (no hardware action, no ACK). */
     uint8_t b[64], p[24];
     memset(p, 0, sizeof(p));
     proto_wr32(p, 123); p[4] = 2; p[5] = 0; proto_wr16(p + 6, 1); proto_wr32(p + 8, 5000);
@@ -954,19 +962,19 @@ static void test_unknown_and_malformed(void)
     feed(env, 1, b, n, 1000);
     CHECK(env->nout == 0 && env->scan_starts == 0 && env->c.state == 0);
 
-    /* wrong major: ignored */
+    /* ZH: 错误 major：忽略。 EN: wrong major: ignored. */
     n = mk_frame(b, PROTO_GET_INFO, 0, 10, 0, NULL, 0);
     b[2] = 2;
     feed(env, 1, b, n, 1000);
     CHECK(env->nout == 0);
 
-    /* bad CRC increments rx_crc_error and is ignored by core */
+    /* ZH: 坏 CRC 增 rx_crc_error，core 忽略。 EN: bad CRC increments rx_crc_error and is ignored by core. */
     n = mk_frame(b, PROTO_GET_INFO, 0, 11, 0, NULL, 0);
     b[n - 1] ^= 0x55;
     feed(env, 1, b, n, 1000);
     CHECK(env->nout == 0 && env->c.rx_crc_error >= 1);
 
-    /* unknown type 0x55 valid CRC returned by parser, core ignores */
+    /* ZH: parser 返回 CRC 有效的未知 type0x55，core 忽略。 EN: unknown type 0x55 valid CRC returned by parser, core ignores. */
     n = mk_frame(b, 0x55, 0, 12, 0, p, 3);
     feed(env, 1, b, n, 1000);
     CHECK(env->nout == 0);

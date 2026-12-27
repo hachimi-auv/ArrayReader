@@ -1,0 +1,48 @@
+# ArrayReader update log
+
+## 1.0.0 · Double-ended 01 · 2026-12-26
+
+The first universal host computer candidate (offline verification version).
+
+### New
+
+- Formal protocol stack: V1.0 byte stream parsing/encoding; INFO TLV (version tag1/2, temperature 0x20), GET_TEMP/TEMP; bidirectional draft START_DIR/0x10–0x13 (emulation only).
+- Binary virtual board: L1/V1-mini (USB1/USB2 dual role, 12×12, 500 Hz P2, MCU junction temperature) and SIM bidirectional (2×3, 24×40, 32×32, 100×100).
+- Multi-board/dual-port merging, connection generation, heartbeat PING, stop confirmation, data flow watchdog, status word.
+- Recorder: original frame + index + temperature event stream + manifest, random positioning playback, point selection/matrix/temperature CSV export.
+- Heat map, point selection trend, temperature trend, pressure calibration (CSV/XLSX, PCHIP/linear, uncalibrated), equipment health.
+- Switchable themes (follow the system + graphite/paper white/light purple/deep sea/high contrast black/high contrast white), command panel, shortcut keys, responsive layout.
+- Firmware Center: Signature directory/package (Ed25519), cache generation protection, version determination, compatibility check, download verification, simulated updater.- Offline help: F1, current page context, device right-click card, search, error code, support matrix, feedback template.
+- Maintainer tools with isolated HTTPS test sources; self-check --self-check; packaged ArrayReader.exe (onedir).
+
+### Clear boundaries
+
+- There is no real board: the real serial port/USB driver, physical plugging, accuracy, and stability have not been tested and cannot be accepted as a real board.
+- Currently all L1 real firmware writing is closed; only simulated updater walkthrough.
+- Bidirectional is a draft: only used for simulation and playback, not sent to the real serial port.
+- Automatic pressure compensation is disabled; temperature thresholds are only local prompts.
+
+### reserve
+
+- Unmodified 02_Communication and Protocol, 03_Board, historical releases and preview versions.
+
+## Repair 02 · First round of independent acceptance repair (source code, not packaged)
+
+- A01 port re-identification/restart: the old binding is released, the connection generation + guard is verified, and the failed port is restored after being consistent again.
+- A02 demo/playback read-only context; background acquisition still retains stop entry with target.
+- A03 has a unique name for the recording directory atom and refuses to be overwritten; A04 is bound to the calibration board and writes the recording snapshot.
+- A05 START waits for ACK cancellation intention, STOP/PING ACK sid/seq/owner verification, disconnection cleanup, half-packet timeout recovery.
+- A06 record count is changed to this recording window; CRC/length check is performed for reading/exporting; writing is threaded (slow disk is not blocked).
+- A07 playback slider maps full duration at 0..100%; historical temperature comes from recording temp event stream and synchronizes playback time.
+- A08 allows automatic asynchronous checking of the directory after connecting the board when connected to the Internet; click the small words to enter the firmware center.
+- A09 Displays the signature version directory even if there is no device; asynchronous download signature verification background; source cleanup checking; SemVer sorting; ROM spelling.- The A10 boot logo is separate from the bootloader version; the processor/scheme is taken from the board file, and the unknown is not based on compatibility; filtering recommendations and downloads are withdrawn.
+- A11 light bottom bar button contrast, temperature legend overlap, narrow screen top bar current version entry.
+
+## Repair 03 · Double-ended retest 02 two items on the host computer (source code, not packaged)
+
+- H01 Temperature expiration retains the last valid value and age: increase the last valid cache according to the TempState of board/boot/source;
+  The health page and the bottom bar are grayed out with "Expired · Last xx °C · n seconds ago", no history, no numbers; disconnection is displayed as offline; changing the board/restarting will clear it.
+  Repeated expired samples will not be young; expired resurrections with sample_us will be rejected; delta32 true wraparound new samples will be accepted normally;
+  Record retention status=6, value=null, historical playback is still based on recording time.
+- H02 Capability Tip: The upper limit of INFO is renamed as "the upper limit of the port's current declaration"; the status bar distinguishes requests/ACK confirmations/effective frame reception/interface drawing;
+  The mode drop-down menu enables or disables according to the capability table of the current device/port/direction. The mode to be collected in the bottom column follows the current selection.

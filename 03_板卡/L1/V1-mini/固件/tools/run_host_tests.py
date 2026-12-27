@@ -1,9 +1,15 @@
-"""One-shot host self-test: build -> unit tests -> trace generation -> official validation.
+"""ZH: 一次性主机自测：构建 -> 单元测试 -> trace 生成 -> 官方解析器验证。
 
 用法:
   python -B tools/run_host_tests.py --cc <gcc.exe> [--evidence-dir <dir>]
 不带 --evidence-dir 时只把输出打印到控制台。
+EN: One-shot host self-test: build -> unit tests -> trace generation -> official validation.
+
+Usage:
+  python -B tools/run_host_tests.py --cc <gcc.exe> [--evidence-dir <dir>]
+Without --evidence-dir the output is only printed to the console.
 """
+
 from __future__ import annotations
 import argparse, os, subprocess, sys
 

@@ -48,7 +48,8 @@ uint8_t temp_cal_solve(uint16_t ts_raw, uint16_t vref_raw,
     if (ts_raw == 0u || vref_raw == 0u || ts_raw == 0xFFFFu || vref_raw == 0xFFFFu) {
         return PROTO_TEMP_FAULT;
     }
-    /* 先不除的精确式：T = T1 + (TSraw*VCAL - C1*Vraw) * (T2-T1) / ((C2-C1)*Vraw) */
+    /* ZH: 先不除的精确式：T = T1 + (TSraw*VCAL - C1*Vraw) * (T2-T1) / ((C2-C1)*Vraw)
+     * EN: Exact integer expression, divided only at the end: T = T1 + (TSraw*VCAL - C1*Vraw) * (T2-T1) / ((C2-C1)*Vraw) */
     num = ((int64_t)ts_raw * (int64_t)cal->vrefint_cal -
            (int64_t)cal->ts_cal1 * (int64_t)vref_raw) *
           (int64_t)(cal->t2_centi - cal->t1_centi);

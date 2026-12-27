@@ -2,6 +2,7 @@
   "schema": 1,
   "id": "graphite",
   "name": "深色 · 石墨",
+  "name_en": "Dark · Graphite",
   "kind": "dark",
   "colors": {
     "bg": "#181818",

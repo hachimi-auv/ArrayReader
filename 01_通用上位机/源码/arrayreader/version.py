@@ -1,8 +1,9 @@
-"""Single source of truth for application version metadata."""
+"ZH: 应用程序版本元数据的单一事实来源。\n\nEN: Single source of truth for application version metadata."
+from .i18n import tr as _tr
 APP_NAME = "ArrayReader"
-APP_VERSION = "1.0.0"
-APP_BUILD = "2026-12-26"
+APP_VERSION = "1.1.0"
+APP_BUILD = "2026-12-27"
 PROTOCOL_VERSION = "1.0"
 ORGANIZATION = "ArrayLab"
 APP_ID = "ArrayReader"
-RELEASE_BATCH = "双端01"
+RELEASE_BATCH = _tr("msg.5bdefa0af646")

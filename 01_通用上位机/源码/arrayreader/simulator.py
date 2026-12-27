@@ -1,9 +1,4 @@
-"""Binary virtual boards that speak the real V1/V1.1 wire protocol.
-
-These are pure protocol endpoints, not a UI animation: every reply is generated
-from decoded host bytes and passes through the same Frame/Stream codec as a
-physical port.  They never open a serial port and never touch hardware.
-"""
+"ZH: 使用真正的 V1/V1.1 有线协议的二进制虚拟板。\n\n这些是纯协议端点，而不是 UI 动画：每个回复都会生成\n来自解码的主机字节并通过相同的帧/流编解码器作为\n物理端口。  他们从不打开串行端口，也从不接触硬件。\n\nEN: Binary virtual boards that speak the real V1/V1.1 wire protocol.\n\nThese are pure protocol endpoints, not a UI animation: every reply is generated\nfrom decoded host bytes and passes through the same Frame/Stream codec as a\nphysical port.  They never open a serial port and never touch hardware."
 from __future__ import annotations
 
 import hashlib
@@ -34,7 +29,7 @@ def _uid_from_text(text: str) -> bytes:
 
 
 def synth_ohms(rows: int, cols: int, index: int) -> np.ndarray:
-    """Synthetic moving resistance field for live simulation (not a measurement)."""
+    "ZH: 用于实时模拟的合成移动阻力场（不是测量）。\n\nEN: Synthetic moving resistance field for live simulation (not a measurement)."
     yy = np.linspace(0.0, 1.0, rows, dtype=np.float64)[:, None]
     xx = np.linspace(0.0, 1.0, cols, dtype=np.float64)[None, :]
     phase = index * 0.035
@@ -46,7 +41,7 @@ def synth_ohms(rows: int, cols: int, index: int) -> np.ndarray:
 
 
 def encode_ohms_array(ohms: np.ndarray) -> np.ndarray:
-    """Nearest-code vector encoder using the shared R16 segment table."""
+    "ZH: 使用共享 R16 段表的最近代码矢量编码器。\n\nEN: Nearest-code vector encoder using the shared R16 segment table."
     ohms = np.clip(np.asarray(ohms, dtype=np.float64), 0.0, r16.MAX_OHMS)
     lut = r16.R16_LUT[:r16.MAX_CODE + 1]
     pos = np.searchsorted(lut, ohms)
@@ -74,7 +69,7 @@ class VirtualPort:
 
 
 class VirtualBoard:
-    """One simulated physical board sharing state between its USB1/USB2 ports."""
+    "ZH: 一个模拟物理板在其 USB1/USB2 端口之间共享状态。\n\nEN: One simulated physical board sharing state between its USB1/USB2 ports."
 
     def __init__(self, *, model: int, uid: bytes, rows: int, cols: int,
                  boot: int = 123, minor: int = 1, fmt: int = 1, map_id: int = 1,
@@ -109,7 +104,7 @@ class VirtualBoard:
         self.by_role = {p.role: p for p in self.ports}
         self._clock0 = time.monotonic()
         self.now_us = 0
-        # session state
+        # session state | ZH: 会话状态
         self.state = "idle"
         self.owner_index = None
         self.sid = 0
@@ -145,7 +140,7 @@ class VirtualBoard:
                 tv = (0, 4230 if d.kind == 1 else 2000)
             self.temp_status[d.source_id], self.temp_value[d.source_id] = tv
         self.frozen_temp = False
-        # 24x40-style fixture values when requested
+        # 24x40-style fixture values when requested | ZH: 根据要求提供 24x40 式夹具值
         self._fixture_codes = None
         if pattern == "24x40":
             codes = np.arange(rows * cols, dtype=np.int64)
@@ -156,7 +151,7 @@ class VirtualBoard:
         elif pattern == "2x3":
             self._fixture_codes = np.array([101, 102, 103, 201, 202, 203], dtype=np.uint16)
 
-    # ------------------------------------------------------------------ helpers
+    # ------------------------------------------------------------------ helpers | ZH: ------------------------------------------------------------------ 帮手
     def now(self) -> int:
         return int((time.monotonic() - self._clock0) * 1_000_000)
 
@@ -188,7 +183,7 @@ class VirtualBoard:
                                   self.rows, self.cols, self.fmt, self.map_id,
                                   self.max_acq, self.max_port[role], self.caps[role]) + bytes(tlv)
 
-    # ------------------------------------------------------------------ byte I/O
+    # ------------------------------------------------------------------ byte I/O | ZH: ------------------------------------------------------------------ 字节 I/O
     def feed(self, port_index: int, data: bytes, now_us: int | None = None):
         now = self.now() if now_us is None else now_us
         self.now_us = now
@@ -220,12 +215,12 @@ class VirtualBoard:
                      payload=ACK_STRUCT.pack(orig, result, 0, mhz))
 
 
-    # ------------------------------------------------------------------ protocol handling
+    # ------------------------------------------------------------------ protocol handling | ZH: ------------------------------------------------------------------ 协议处理
     def _handle(self, pi: int, fr: Frame, now: int):
         vp = self.ports[pi]
         cache = self._caches[pi]
         retired = self.retired_start[pi]
-        # Duplicate request cache (same seq + same content -> replay; different -> reject)
+        # Duplicate request cache (same seq + same content -> replay; different -> reject) | ZH: 重复请求缓存（相同seq+相同内容->重放；不同->拒绝）
         if fr.kind in (GET_INFO, GET_STATUS, GET_TEMP, START, START_DIR, STOP, PING):
             rec = cache.get(fr.seq)
             if rec is not None:
@@ -233,7 +228,7 @@ class VirtualBoard:
                 if digest == (fr.kind, fr.sid, fr.payload):
                     vp.out += blob
                     return
-                # same seq, different content: reject without acting
+                # same seq, different content: reject without acting | ZH: 相同的序列，不同的内容：拒绝而不采取行动
                 self._pending_ack_sid = fr.sid
                 self._send(pi, self._ack(pi, fr.seq, fr.kind, ACK_BAD_ARGUMENT), now)
                 return
@@ -248,9 +243,9 @@ class VirtualBoard:
             while len(cache) > 2048:
                 cache.popitem(last=False)
         if fr.kind in (START, START_DIR):
-            # remember accepted start replies so an old retry can never revive capture
+            # remember accepted start replies so an old retry can never revive capture | ZH: 记住接受的开始回复，这样旧的重试就永远不会恢复捕获
             if blob and len(blob) >= 18 and blob[3] == ACK:
-                # check ACK result byte (payload starts at 16; orig at 16, result 17)
+                # check ACK result byte (payload starts at 16; orig at 16, result 17) | ZH: 检查 ACK 结果字节（有效负载从 16 开始；orig 从 16 开始，结果 17）
                 if blob[17] == 0:
                     retired[fr.seq] = blob
 
@@ -271,7 +266,7 @@ class VirtualBoard:
             self._send(pi, Frame(P.STATUS, fr.sid, fr.seq, now, payload), now)
         elif k == GET_TEMP:
             if not self.temp_sources or self.minor < 1:
-                return  # old firmware ignores unknown command
+                return  # old firmware ignores unknown command | ZH: 旧固件忽略未知命令
             payload = TEMP_HEAD.pack(self.boot, len(self.temp_sources))
             for d in self.temp_sources:
                 st = self.temp_status.get(d.source_id, 0)
@@ -291,7 +286,7 @@ class VirtualBoard:
             self._handle_ping(pi, fr, now)
         elif k == STOP:
             self._handle_stop(pi, fr, now)
-        # unknown types and DATA are ignored by the board
+        # unknown types and DATA are ignored by the board | ZH: 未知类型和数据被主板忽略
 
     def _handle_start(self, pi: int, fr: Frame, now: int, direction):
         vp = self.ports[pi]
@@ -350,7 +345,7 @@ class VirtualBoard:
             if mhz > cap:
                 self._send(pi, self._ack(pi, fr.seq, fr.kind, ACK_RATE_LIMIT), now)
                 return
-        # accept
+        # accept | ZH: 接受
         self.next_sid_value = (self.next_sid_value % 65535) + 1
         if self.next_sid_value == 0:
             self.next_sid_value = 1
@@ -373,7 +368,7 @@ class VirtualBoard:
             self.next_data_us = now + max(1, int(round(1_000_000_000 / self.mhz)))
 
     def _cap_for(self, role: int, mode: int, direction):
-        """Interface/mode rate ceiling; None means mode is not open."""
+        "ZH: 接口/模式速率上限； None 表示模式未开启。\n\nEN: Interface/mode rate ceiling; None means mode is not open."
         if mode != 2 and mode != 1 and mode != 3:
             return None
         if self.model == MODEL_L1 and mode != 2:
@@ -419,11 +414,11 @@ class VirtualBoard:
         else:
             self._send(pi, self._ack(pi, fr.seq, STOP, ACK_BAD_SESSION), now)
 
-    # ------------------------------------------------------------------ timing
+    # ------------------------------------------------------------------ timing | ZH: ------------------------------------------------------------------ 时间安排
     def poll(self, now_us: int | None = None):
         now = self.now() if now_us is None else now_us
         self.now_us = now
-        # temperature cache sampling (1 Hz-style decimated by declared period)
+        # temperature cache sampling (1 Hz-style decimated by declared period) | ZH: 温度缓存采样（按声明周期减少 1 Hz 式）
         for d in self.temp_sources:
             if self.temp_status.get(d.source_id, 0) != 0:
                 continue
@@ -432,13 +427,13 @@ class VirtualBoard:
                 self.temp_sample_us[d.source_id] = now
                 if not getattr(self, "temp_hold", False):
                     v = self.temp_value.get(d.source_id, 0)
-                    # gentle simulated drift; tests can pin the value via set_temperature
+                    # gentle simulated drift; tests can pin the value via set_temperature | ZH: 温和的模拟漂移；测试可以通过 set_Temperature 固定该值
                     if self.pattern == "wave":
                         self.temp_value[d.source_id] = int(v)
         if self.owner_index is None or self.state == "idle":
             return
         if now - self.last_ping_us > 2_000_000:
-            # heartbeat timeout: board stops on its own per protocol
+            # heartbeat timeout: board stops on its own per protocol | ZH: 心跳超时：板根据协议自行停止
             self.last_stop_reason = "heartbeat_timeout"
             self.fault = 2 if self.fault == 0 else self.fault
             self.state = "idle"
@@ -456,7 +451,7 @@ class VirtualBoard:
                 self.mode = 0
                 self.last_stop_reason = "single_done"
             return
-        # continuous: catch up time slots, cap work per poll
+        # continuous: catch up time slots, cap work per poll | ZH: 连续：赶上时间段，限制每次投票的工作量
         interval = max(1, int(round(1_000_000_000 / self.mhz)))
         n = 0
         while now >= self.next_data_us and self.state == "continuous" and n < 200:
@@ -464,7 +459,7 @@ class VirtualBoard:
             self.next_data_us += interval
             n += 1
         if n == 200 and now > self.next_data_us:
-            # after a huge stall, skip ahead instead of flooding
+            # after a huge stall, skip ahead instead of flooding | ZH: 经过一个巨大的失速后，向前跳过而不是淹没
             self.next_data_us = now + interval
 
     def _matrix(self, index: int) -> np.ndarray:
@@ -489,7 +484,7 @@ class VirtualBoard:
         if self.state == "single":
             self.single_frames_left = 1
 
-    # ------------------------------------------------------------------ test helpers
+    # ------------------------------------------------------------------ test helpers | ZH: ------------------------------------------------------------------ 测试助手
     def set_temperature(self, source_id: int, status: int | None = None,
                         value: int | None = None, sample_us: int | None = None):
         if status is not None:
@@ -504,7 +499,7 @@ class VirtualBoard:
         self.temp_hold = frozen
 
     def reset(self, boot: int | None = None, now_us: int = 0):
-        """Simulate a reboot: new boot id, all sessions and counters cleared."""
+        "ZH: 模拟重新启动：新的启动 ID、所有会话和计数器均已清除。\n\nEN: Simulate a reboot: new boot id, all sessions and counters cleared."
         if boot is not None:
             self.boot = boot
         self.owner_index = None
@@ -527,7 +522,7 @@ class VirtualBoard:
 
 
 # ---------------------------------------------------------------------------
-# Profile constructors
+# Profile constructors | ZH: 配置文件构造函数
 # ---------------------------------------------------------------------------
 def _profile_dict(name: str):
     from . import resources
@@ -539,7 +534,7 @@ def _profile_dict(name: str):
 def make_bidir(name: str = "24x40", *, uid=None, boot: int = 123,
                app_version: str | None = None, hw_revision: str | None = None,
                next_sid: int = 30, minor: int = 1, pattern: str | None = None):
-    """Create a draft bidirectional SIM board (model 0xFF01 only)."""
+    "ZH: 创建双向 SIM 板草稿（仅限型号 0xFF01）。\n\nEN: Create a draft bidirectional SIM board (model 0xFF01 only)."
     if name == "2x3":
         rows_n, cols_n, count = 2, 3, 5
         rows_pins, cols_pins = [4, 1], [3, 0, 2]
@@ -574,10 +569,7 @@ def make_l1(*, uid: bytes | None = None, boot: int = 123, roles=(1, 2),
             app_version: str | None = "1.2.0", hw_revision: str | None = "V1-mini",
             minor: int = 1, with_temp: bool = True, next_sid: int = 8,
             pattern: str = "wave", temp_value: int = 4230):
-    """Create a simulated L1 V1-mini. Default is the documented info/temperature.
-
-    USB1 (role 1): 520833 mHz, caps=7. USB2 (role 2): 10000 mHz, caps=3.
-    """
+    "ZH: 创建模拟 L1 V1-mini。默认值是记录的信息/温度。\n\n    USB1（角色 1）：520833 mHz，上限=7。 USB2（角色 2）：10000 mHz，上限=3。\n\nEN: Create a simulated L1 V1-mini. Default is the documented info/temperature.\n\n    USB1 (role 1): 520833 mHz, caps=7. USB2 (role 2): 10000 mHz, caps=3."
     if uid is None:
         uid = _uid_from_text("L1-A")
     src = [TempDesc(1, 1, 1000)] if with_temp else []

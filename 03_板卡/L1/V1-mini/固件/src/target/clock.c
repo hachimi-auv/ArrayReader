@@ -2,17 +2,24 @@
 #include "stm32h7xx_hal.h"
 #include <string.h>
 
-/* Clock tree (HSE 25 MHz crystal, X322525MOB4SI):
- *   PLL1: M=5 -> 5 MHz; N=160 -> 800 MHz VCO; P=2 -> SYSCLK 400 MHz; Q=4 -> 200 MHz (unused)
- *   SYSCLK/1 = 400 MHz (CPU), HPRE=/2 -> HCLK 200 MHz,
- *   APB1/2/3/4 = /2 -> 100 MHz; APB timer clocks = 200 MHz.
- *   PLL3: M=5 -> 5 MHz; N=96 -> 480 MHz VCO; Q=10 -> 48 MHz USB (always).
- *   PLL3_R is silicon-revision dependent (F02):
- *     Rev Y (0x1003): R=30 -> ADC kernel 16 MHz, analog /1 -> effective 16 MHz.
- *     Rev V (0x2003): R=15 -> ADC kernel 32 MHz, analog /2 -> effective 16 MHz.
- *   ADC prescaler = /1 (ADC_CLOCK_ASYNC_DIV1), 16-bit right aligned.
- *   USART1 kernel = PCLK2 = 100 MHz. RNG = HSI48.
- * Flash latency: 4 wait states (VOS1, 400 MHz).
+/* ZH: 时钟树（HSE 25 MHz 晶体，X322525MOB4SI）：
+ *     PLL1：M=5 -> 5 MHz；N=160 -> 800 MHz VCO；P=2 -> SYSCLK 400 MHz；Q=4 -> 200 MHz（未用）。
+ *     SYSCLK/1=400 MHz（CPU），HPRE=/2 -> HCLK 200 MHz，APB1/2/3/4=/2 -> 100 MHz；APB 定时器=200 MHz。
+ *     PLL3：M=5 -> 5 MHz；N=96 -> 480 MHz VCO；Q=10 -> 48 MHz USB（固定）。PLL3_R 依硅版本（F02）：
+ *       Rev Y（0x1003）：R=30 -> ADC 内核 16 MHz，模拟 /1 -> 有效 16 MHz。
+ *       Rev V（0x2003）：R=15 -> ADC 内核 32 MHz，模拟 /2 -> 有效 16 MHz。
+ *     ADC 预分频=/1（ADC_CLOCK_ASYNC_DIV1），16 位右对齐。
+ *     USART1 内核=PCLK2=100 MHz。RNG=HSI48。
+ *     Flash 等待：4 WS（VOS1，400 MHz）。
+ * EN: Clock tree (HSE 25 MHz crystal, X322525MOB4SI):
+ *     PLL1: M=5 -> 5 MHz; N=160 -> 800 MHz VCO; P=2 -> SYSCLK 400 MHz; Q=4 -> 200 MHz (unused).
+ *     SYSCLK/1 = 400 MHz (CPU), HPRE=/2 -> HCLK 200 MHz, APB1/2/3/4=/2 -> 100 MHz; APB timers = 200 MHz.
+ *     PLL3: M=5 -> 5 MHz; N=96 -> 480 MHz VCO; Q=10 -> 48 MHz USB (always). PLL3_R depends on silicon (F02):
+ *       Rev Y (0x1003): R=30 -> ADC kernel 16 MHz, analog /1 -> effective 16 MHz.
+ *       Rev V (0x2003): R=15 -> ADC kernel 32 MHz, analog /2 -> effective 16 MHz.
+ *     ADC prescaler = /1 (ADC_CLOCK_ASYNC_DIV1), 16-bit right aligned.
+ *     USART1 kernel = PCLK2 = 100 MHz. RNG = HSI48.
+ *     Flash latency: 4 wait states (VOS1, 400 MHz).
  */
 static uint32_t s_rev_id;
 static uint32_t s_pll3r_div = 30u;
@@ -53,8 +60,8 @@ int clock_init(void)
     osc.PLL.PLLP = 2;
     osc.PLL.PLLQ = 4;
     osc.PLL.PLLR = 2;
-    osc.PLL.PLLRGE = RCC_PLL1VCIRANGE_2;   /* 4-8 MHz */
-    osc.PLL.PLLVCOSEL = RCC_PLL1VCOWIDE;   /* 192-836 MHz */
+    osc.PLL.PLLRGE = RCC_PLL1VCIRANGE_2;   /* ZH: 4-8 MHz 输入范围。 EN: 4-8 MHz input range. */
+    osc.PLL.PLLVCOSEL = RCC_PLL1VCOWIDE;   /* ZH: VCO 192-836 MHz 宽范围。 EN: VCO wide range 192-836 MHz. */
     osc.PLL.PLLFRACN = 0;
     if (HAL_RCC_OscConfig(&osc) != HAL_OK) return -1;
 
@@ -73,21 +80,21 @@ int clock_init(void)
     memset(&per, 0, sizeof(per));
     per.PeriphClockSelection = RCC_PERIPHCLK_ADC | RCC_PERIPHCLK_USB |
                                RCC_PERIPHCLK_USART1 | RCC_PERIPHCLK_RNG;
-    per.AdcClockSelection = RCC_ADCCLKSOURCE_PLL3;      /* PLL3_R, revision dependent */
-    per.UsbClockSelection = RCC_USBCLKSOURCE_PLL3;      /* PLL3_Q = 48 MHz */
-    per.Usart16ClockSelection = RCC_USART16CLKSOURCE_D2PCLK2; /* 100 MHz */
+    per.AdcClockSelection = RCC_ADCCLKSOURCE_PLL3;      /* ZH: 来自 PLL3_R，依修订。 EN: PLL3_R, revision dependent. */
+    per.UsbClockSelection = RCC_USBCLKSOURCE_PLL3;      /* ZH: PLL3_Q=48 MHz。 EN: PLL3_Q = 48 MHz. */
+    per.Usart16ClockSelection = RCC_USART16CLKSOURCE_D2PCLK2; /* ZH: 100 MHz。 EN: 100 MHz. */
     per.RngClockSelection = RCC_RNGCLKSOURCE_HSI48;
     per.PLL3.PLL3M = 5;
     per.PLL3.PLL3N = 96;
     per.PLL3.PLL3P = 2;
     per.PLL3.PLL3Q = 10;
-    per.PLL3.PLL3R = pll3r;                            /* Y:30 ->16MHz; V:15 ->32MHz/2 */
+    per.PLL3.PLL3R = pll3r;                            /* ZH: Y:30->16MHz；V:15->32MHz/2。 EN: Y:30 ->16MHz; V:15 ->32MHz/2. */
     per.PLL3.PLL3RGE = RCC_PLL3VCIRANGE_2;
     per.PLL3.PLL3VCOSEL = RCC_PLL3VCOWIDE;
     per.PLL3.PLL3FRACN = 0;
     if (HAL_RCCEx_PeriphCLKConfig(&per) != HAL_OK) return -3;
 
-    s_adc_kernel_hz = 480000000u / pll3r;              /* PLL3 VCO 480 MHz / R */
+    s_adc_kernel_hz = 480000000u / pll3r;              /* ZH: PLL3 VCO 480 MHz / R。 EN: PLL3 VCO 480 MHz / R. */
     s_adc_effective_hz = adc_effective_hz_for_rev(rev, s_adc_kernel_hz);
 
     SystemCoreClockUpdate();
@@ -96,7 +103,8 @@ int clock_init(void)
 
 void board_read_uid(uint8_t uid[12])
 {
-    /* STM32H743 96-bit UID at 0x1FF1E800, low address to high address, raw little-endian. */
+    /* ZH: STM32H743 96 位 UID，地址 0x1FF1E800，低地址到高地址，原始小端字节序。
+     * EN: STM32H743 96-bit UID at 0x1FF1E800, low address to high address, raw little-endian. */
     const volatile uint8_t *p = (const volatile uint8_t *)0x1FF1E800UL;
     unsigned i;
     for (i = 0; i < 12u; ++i) uid[i] = p[i];

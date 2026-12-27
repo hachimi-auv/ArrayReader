@@ -1,4 +1,5 @@
-/* PCD HAL <-> ST USB Device Library low level adapter and callbacks. */
+/* ZH: PCD HAL <-> ST USB Device Library 的低层适配与回调。
+ * EN: PCD HAL <-> ST USB Device Library low level adapter and callbacks. */
 #include "usb_app.h"
 #include "usbd_core.h"
 #include "usbd_def.h"
@@ -68,12 +69,12 @@ USBD_StatusTypeDef USBD_LL_Init(USBD_HandleTypeDef *pdev)
     hpcd_USB_OTG_FS.Instance = USB_OTG_FS;
     hpcd_USB_OTG_FS.Init.dev_endpoints = 8;
     hpcd_USB_OTG_FS.Init.speed = PCD_SPEED_FULL;
-    hpcd_USB_OTG_FS.Init.dma_enable = 0;         /* FIFO mode; no USB DMA memory constraint */
+    hpcd_USB_OTG_FS.Init.dma_enable = 0;         /* ZH: FIFO 模式，无 USB DMA 内存约束。 EN: FIFO mode; no USB DMA memory constraint. */
     hpcd_USB_OTG_FS.Init.phy_itface = PCD_PHY_EMBEDDED;
     hpcd_USB_OTG_FS.Init.Sof_enable = 0;
     hpcd_USB_OTG_FS.Init.low_power_enable = 0;
     hpcd_USB_OTG_FS.Init.lpm_enable = 0;
-    hpcd_USB_OTG_FS.Init.vbus_sensing_enable = 0; /* 板上没有独立 VBUS2 检测信号 */
+    hpcd_USB_OTG_FS.Init.vbus_sensing_enable = 0; /* ZH: 板上没有独立 VBUS2 检测信号。 EN: no independent VBUS2 sensing signal on this board. */
     hpcd_USB_OTG_FS.Init.use_dedicated_ep1 = 0;
     hpcd_USB_OTG_FS.pData = pdev;
     pdev->pData = &hpcd_USB_OTG_FS;
@@ -158,8 +159,9 @@ USBD_StatusTypeDef USBD_LL_SetTestMode(USBD_HandleTypeDef *pdev, uint8_t testmod
     (void)pdev; (void)testmode; return USBD_OK;
 }
 void OTG_FS_IRQHandler(void) { HAL_PCD_IRQHandler(&hpcd_USB_OTG_FS); }
-/* Small bump allocator for the single USBD_CDC class object (freed never reused). */
-static uint64_t s_usbd_heap[64];      /* 512 bytes, 8-byte aligned */
+/* ZH: 单个 USBD_CDC 类对象的简单 bump 分配器（释放后不复用）。
+ * EN: Small bump allocator for the single USBD_CDC class object (freed never reused). */
+static uint64_t s_usbd_heap[64];      /* ZH: 512 字节，8 字节对齐。 EN: 512 bytes, 8-byte aligned. */
 static uint32_t s_usbd_used;
 void *USBD_static_malloc(uint32_t size)
 {

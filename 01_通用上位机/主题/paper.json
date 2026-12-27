@@ -2,6 +2,7 @@
   "schema": 1,
   "id": "paper",
   "name": "浅色 · 纸白",
+  "name_en": "Light · Paper",
   "kind": "light",
   "colors": {
     "bg": "#F3F3F3",

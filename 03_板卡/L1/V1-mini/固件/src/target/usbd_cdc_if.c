@@ -1,9 +1,10 @@
-/* USB CDC ACM class callbacks for USB1 (PA11/PA12 native FS). */
+/* ZH: USB1（PA11/PA12 原生 FS）的 USB CDC ACM 类回调。
+ * EN: USB CDC ACM class callbacks for USB1 (PA11/PA12 native FS). */
 #include "usb_app.h"
 #include <string.h>
 
 static uint8_t s_cdc_rx_buf[64];
-static uint8_t s_line_coding[7] = {0x00, 0xC2, 0x01, 0x00, 0x00, 0x00, 0x08}; /* 115200 8N1 */
+static uint8_t s_line_coding[7] = {0x00, 0xC2, 0x01, 0x00, 0x00, 0x00, 0x08}; /* ZH: 115200 8N1。 EN: 115200 8N1. */
 
 USBD_CDC_ItfTypeDef USBD_Interface_fops_FS = {
     CDC_Init_FS,

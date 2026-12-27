@@ -1,4 +1,4 @@
-"""Array Reader • off-line theme and layout preview. Only local simulated data."""
+"ZH: Array Reader • 离线主题和布局预览。仅本地模拟数据。\n\nEN: Array Reader • off-line theme and layout preview. Only local simulated data."
 import math
 import os
 import sys
@@ -95,7 +95,7 @@ def style(c):
     QDialog{border:1px solid %(border)s;}
     """ % c
 
-# This fixed palette encodes kΩ, independent of the application theme.
+# This fixed palette encodes kΩ, independent of the application theme. | ZH: 该固定调色板对 kΩ 进行编码，与应用程序主题无关。.
 STOPS=['#35286D','#305398','#177DA3','#22A79A','#69C781','#CDE567','#FFF3A1']
 def shade(x):
     f=min(1,max(0,x))*(len(STOPS)-1)

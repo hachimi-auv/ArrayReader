@@ -1,8 +1,4 @@
-"""Headless screenshot/evidence generator for the packaged app.
-
-Run:  ArrayReader.exe --screenshots <dir>
-It uses only simulated devices; no serial port is enumerated or opened.
-"""
+"ZH: 打包应用程序的无头屏幕截图/证据生成器。\n\n运行：ArrayReader.exe --screenshots <目录>\n它仅使用模拟设备；未枚举或打开任何串行端口。\n\nEN: Headless screenshot/evidence generator for the packaged app.\n\nRun:  ArrayReader.exe --screenshots <dir>\nIt uses only simulated devices; no serial port is enumerated or opened."
 from __future__ import annotations
 
 import os
@@ -36,7 +32,7 @@ def run_shots(outdir) -> int:
     _pump(app, 0.2)
     w.grab().save(str(out / "01_welcome_1366x768.png"))
 
-    # two simulated boards: dual-port L1 + second L1
+    # two simulated boards: dual-port L1 + second L1 | ZH: 两个模拟板：双端口 L1 + 第二个 L1
     w._add_sim_preset("l1_dual")
     w._add_sim_preset("l1_b")
     end = time.monotonic() + 4
@@ -68,7 +64,7 @@ def run_shots(outdir) -> int:
         _pump(app, 0.25)
         w.grab().save(str(out / (name + ".png")))
 
-    # narrow screen: side auto-collapsed and log hidden
+    # narrow screen: side auto-collapsed and log hidden | ZH: 窄屏：侧边自动折叠并隐藏日志
     w.resize(800, 480); w._apply_theme("graphite", persist=False)
     w._side_override = None; w._log_override = None
     w._arrange(); _pump(app, 0.2)
@@ -86,7 +82,7 @@ def run_shots(outdir) -> int:
         w._set_page(pageno); _pump(app, 0.2)
         w.grab().save(str(out / (fname + ".png")))
 
-    # stop live capture before demos
+    # stop live capture before demos | ZH: 在演示之前停止实时捕捉
     w.engine.stop_capture(keys[0]); w.engine.stop_capture(keys[1]); _pump(app, 0.4)
 
     w.resize(1366, 768); w._apply_theme("paper", persist=False)

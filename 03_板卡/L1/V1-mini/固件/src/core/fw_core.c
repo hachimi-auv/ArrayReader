@@ -2,7 +2,7 @@
 #include <string.h>
 
 /* ------------------------------------------------------------------------- */
-/* small helpers                                                              */
+/* ZH: 小型辅助函数。 EN: small helpers. */
 /* ------------------------------------------------------------------------- */
 
 static uint32_t cfg_mode_limit(const fw_core_config_t *cfg, uint8_t role, uint8_t mode)
@@ -23,9 +23,9 @@ void fw_core_config_default(fw_core_config_t *cfg)
     cfg->max_port_uart_mhz = FW_UART_MAX_MHZ;
     cfg->caps_usb = FW_CAP_SINGLE | FW_CAP_CONTINUOUS | FW_CAP_HIGH_SPEED;
     cfg->caps_uart = FW_CAP_SINGLE | FW_CAP_CONTINUOUS;
-    cfg->usb_mode_mhz[1] = FW_USB_MAX_MHZ;  /* B 调试档 */
-    cfg->usb_mode_mhz[2] = FW_USB_MAX_MHZ;  /* P2 精测档 */
-    cfg->usb_mode_mhz[3] = 0;               /* F 快档未实测，不公告 */
+    cfg->usb_mode_mhz[1] = FW_USB_MAX_MHZ;  /* ZH: B 调试档。 EN: B debug mode. */
+    cfg->usb_mode_mhz[2] = FW_USB_MAX_MHZ;  /* ZH: P2 精测档。 EN: P2 precision mode. */
+    cfg->usb_mode_mhz[3] = 0;               /* ZH: F 快档未实测，不公告。 EN: F fast mode is unmeasured and not announced. */
     cfg->uart_mode_mhz[1] = FW_UART_MAX_MHZ;
     cfg->uart_mode_mhz[2] = FW_UART_MAX_MHZ;
     cfg->uart_mode_mhz[3] = 0;
@@ -46,11 +46,11 @@ uint32_t fw_core_compute_actual_mhz(uint8_t mode, uint32_t requested_mhz,
     if (tick == 0u) return 0;
     denom = (uint64_t)requested_mhz * tick;
     if (denom == 0u) return 0;
-    n = 1000000000ull / denom;                    /* candidate tick count */
+    n = 1000000000ull / denom;                    /* ZH: 候选 tick 数。 EN: candidate tick count. */
     if (n < FW_L1_TICKS_PER_FRAME) n = FW_L1_TICKS_PER_FRAME;
     if (n > 0xFFFFFFFFull) return 0;
-    actual = 1000000000ull / (n * tick);          /* floor to mHz */
-    if (actual > requested_mhz) {                 /* never faster than requested */
+    actual = 1000000000ull / (n * tick);          /* ZH: 向下取整到 mHz。 EN: floor to mHz. */
+    if (actual > requested_mhz) {                 /* ZH: 绝不快于请求。 EN: never faster than requested. */
         n++;
         actual = 1000000000ull / (n * tick);
     }
@@ -77,7 +77,7 @@ void fw_core_add_drop_tx(fw_core_t *c, uint32_t n) { c->drop_tx += n; }
 void fw_core_tx_done(fw_core_t *c, int is_data) { if (is_data) c->sent++; }
 
 /* ------------------------------------------------------------------------- */
-/* dedupe cache + retired accepted START replies                             */
+/* ZH: 去重缓存 + 已接受 START 的重试退休表。 EN: dedupe cache + retired accepted START replies. */
 /* ------------------------------------------------------------------------- */
 
 static int dedupe_same(const fw_dedupe_entry_t *e, const proto_frame_t *f)
@@ -87,7 +87,7 @@ static int dedupe_same(const fw_dedupe_entry_t *e, const proto_frame_t *f)
            e->req_sid == f->sid && memcmp(e->req_payload, f->payload, n) == 0;
 }
 
-/* returns 0 none, 1 replay (out), 2 same seq different content */
+/* ZH: 返回0=无，1=重放(out)，2=同 seq 但内容不同。 EN: returns 0 none, 1 replay (out), 2 same seq different content. */
 static int dedupe_lookup(fw_core_t *c, uint8_t role, const proto_frame_t *f,
                          fw_dedupe_entry_t **out)
 {
@@ -188,7 +188,7 @@ static void clear_role_caches(fw_core_t *c, uint8_t role)
 }
 
 /* ------------------------------------------------------------------------- */
-/* frame construction and emission                                           */
+/* ZH: 帧构造与发射。 EN: frame construction and emission. */
 /* ------------------------------------------------------------------------- */
 
 static int fw_emit(fw_core_t *c, uint8_t role, const uint8_t *frame, uint16_t len, uint8_t is_data)
@@ -220,17 +220,17 @@ static uint16_t build_info_payload(const fw_core_t *c, uint8_t role, uint8_t *p)
     proto_wr32(p + 32, maxport);
     proto_wr32(p + 36, caps);
 
-    /* TLV 1: application SemVer UTF-8 */
+    /* ZH: TLV 1：应用 SemVer UTF-8。 EN: TLV 1: application SemVer UTF-8. */
     vl = strlen(c->cfg.app_version);
     if (vl > 64u) vl = 64u;
     p[n++] = PROTO_TLV_VERSION; p[n++] = (uint8_t)vl;
     memcpy(p + n, c->cfg.app_version, vl); n = (uint16_t)(n + vl);
-    /* TLV 2: hardware revision UTF-8 */
+    /* ZH: TLV 2：硬件修订 UTF-8。 EN: TLV 2: hardware revision UTF-8. */
     vl = strlen(c->cfg.hw_revision);
     if (vl > 64u) vl = 64u;
     p[n++] = PROTO_TLV_HARDWARE; p[n++] = (uint8_t)vl;
     memcpy(p + n, c->cfg.hw_revision, vl); n = (uint16_t)(n + vl);
-    /* TLV 3: mode table <BI> per mode (only announced modes) */
+    /* ZH: TLV 3：模式表，每模式 <BI>（仅公告的模式）。 EN: TLV 3: mode table <BI> per mode (only announced modes). */
     for (m = 1; m <= 3; ++m) {
         uint32_t lim = (role == FW_CORE_ROLE_USB) ? c->cfg.usb_mode_mhz[m] : c->cfg.uart_mode_mhz[m];
         if (lim != 0u) mlen = (uint16_t)(mlen + 5u);
@@ -244,7 +244,7 @@ static uint16_t build_info_payload(const fw_core_t *c, uint8_t role, uint8_t *p)
         proto_wr32(p + i, lim); i = (uint16_t)(i + 4u);
     }
     n = i;
-    /* TLV 0x20: temperature descriptor, value: ver=1, then <BBH> id/kind/period */
+    /* ZH: TLV 0x20 温度描述：值域 ver=1 后接 <BBH> id/kind/period。 EN: TLV 0x20 temperature descriptor: ver=1 then <BBH> id/kind/period. */
     p[n++] = PROTO_TLV_TEMP; p[n++] = 5u; p[n++] = 1u;
     p[n++] = c->cfg.temp_source_id; p[n++] = c->cfg.temp_kind;
     proto_wr16(p + n, c->cfg.temp_period_ms); n = (uint16_t)(n + 2u);
@@ -271,7 +271,7 @@ static uint16_t build_status_payload(const fw_core_t *c, uint8_t *p)
 
 static uint16_t build_temp_payload(fw_core_t *c, uint8_t *p)
 {
-    uint8_t st = c->temp_status;   /* already aged/latched by fw_core_advance_clock */
+    uint8_t st = c->temp_status;   /* ZH: 已由 fw_core_advance_clock 老化/锁存。 EN: already aged/latched by fw_core_advance_clock. */
     int16_t val = 0;
     uint32_t smp = 0u;
     if (st == PROTO_TEMP_VALID) {
@@ -279,16 +279,16 @@ static uint16_t build_temp_payload(fw_core_t *c, uint8_t *p)
         smp = c->temp_sample_us;
     }
     proto_wr32(p + 0, c->cfg.boot);
-    p[4] = 1u;                          /* count */
+    p[4] = 1u;                          /* ZH: 温度源计数。 EN: count. */
     p[5] = c->cfg.temp_source_id;
     p[6] = st;
-    proto_wr16(p + 7, (uint16_t)val);   /* signed two's complement */
+    proto_wr16(p + 7, (uint16_t)val);   /* ZH: 有符号二进制补码。 EN: signed two's complement. */
     proto_wr32(p + 9, smp);
     return 13u;
 }
 
 /* ------------------------------------------------------------------------- */
-/* F05: extended monotonic temperature clock / stale latch                   */
+/* ZH: F05：扩展单调温度时钟 / 过期锁存。 EN: F05: extended monotonic temperature clock / stale latch. */
 /* ------------------------------------------------------------------------- */
 static void fw_core_temp_age_check(fw_core_t *c)
 {
@@ -300,7 +300,8 @@ static void fw_core_temp_age_check(fw_core_t *c)
     }
     age = c->clock_us64 - c->temp_sample_us64;
     if (age > (uint64_t)FW_TEMP_STALE_US) {
-        /* Latch STALE until a real new valid sample arrives (fw_core_temp_update). */
+        /* ZH: 锁存 STALE，直到收到真正新的有效样本（fw_core_temp_update）。
+         * EN: Latch STALE until a real new valid sample arrives (fw_core_temp_update). */
         c->temp_status = PROTO_TEMP_STALE;
         c->temp_centi = 0;
         c->temp_sample_us = 0u;
@@ -308,9 +309,11 @@ static void fw_core_temp_age_check(fw_core_t *c)
     }
 }
 
-/* Every public API carrying now_us advances a 64-bit domain through unsigned
- * 32-bit differences. A normal TIM2 wrap is a small positive delta, so the
- * extended clock keeps growing and the old sample age cannot shrink back. */
+/* ZH: 每个带 now_us 的公开 API 都用 uint32 无符号差推进 64 位域。正常 TIM2 回绕只是一个正的小
+ *     delta，因此扩展时钟继续前进，旧样本的年龄不会回缩（针对 F05 的计时回绕）。
+ * EN: Every public API carrying now_us advances a 64-bit domain through unsigned 32-bit
+ *     differences. A normal TIM2 wrap is a small positive delta, so the extended clock
+ *     keeps growing and the old sample age cannot shrink back. */
 static void fw_core_advance_clock(fw_core_t *c, uint32_t now_us)
 {
     if (!c->clock_started) {
@@ -325,12 +328,14 @@ static void fw_core_advance_clock(fw_core_t *c, uint32_t now_us)
             c->clock_us64 += (uint64_t)d;
             c->clock_last_us = now_us;
         }
-        /* else: backwards/out-of-order timestamp (tests only): ignore, do not rewind. */
+        /* ZH: 否则是倒退或乱序时间戳（仅测试）：忽略，不回拨。
+         * EN: else: backwards/out-of-order timestamp (tests only): ignore, do not rewind. */
     }
     fw_core_temp_age_check(c);
 }
 
-/* Build and emit a reply frame from payload bytes. Caches when accepted. */
+/* ZH: 用载荷字节构造并发射应答帧；被接受则写入去重缓存。
+ * EN: Build and emit a reply frame from payload bytes. Caches when accepted. */
 static int send_reply(fw_core_t *c, uint8_t role, const proto_frame_t *req,
                       uint8_t type, uint16_t sid, uint16_t t_us_mode,
                       const uint8_t *payload, uint16_t plen, int cache)
@@ -359,7 +364,7 @@ static int send_ack(fw_core_t *c, uint8_t role, const proto_frame_t *req,
 }
 
 /* ------------------------------------------------------------------------- */
-/* handlers                                                                  */
+/* ZH: 协议处理函数。 EN: handlers. */
 /* ------------------------------------------------------------------------- */
 
 static void handle_get_info(fw_core_t *c, uint8_t role, const proto_frame_t *f)
@@ -416,7 +421,8 @@ static void handle_stop(fw_core_t *c, uint8_t role, const proto_frame_t *f)
         send_ack(c, role, f, PROTO_ACK_BAD_SESSION, 0u, f->sid, 1);
         return;
     }
-    /* 完成安全停机后再 ACK: 停触发 -> 交还 PB15 高 -> 清行/极性 -> 丢弃旧 sid 未发数据。 */
+    /* ZH: 完成安全停机后再 ACK：停触发 -> 交还 PB15 高 -> 清行/极性 -> 丢弃旧 sid 未发数据。
+     * EN: ACK only after safe stop: stop triggers -> PB15 back high -> clear rows/polarity -> drop old-sid queued DATA. */
     c->state = FW_ST_STOPPING;
     if (c->hooks.scan_stop) c->hooks.scan_stop(c->hooks.ctx, 0u);
     if (c->hooks.discard_data) c->drop_tx += c->hooks.discard_data(c->hooks.ctx, role);
@@ -427,7 +433,8 @@ static void handle_stop(fw_core_t *c, uint8_t role, const proto_frame_t *f)
     c->frame_ticks = 0u;
     c->state = FW_ST_IDLE;
     c->consecutive_drops = 0u;
-    /* fault 保留最近一次停机原因，直到下一次成功 START。 */
+    /* ZH: fault 保留最近一次停机原因，直到下一次成功 START。
+     * EN: fault retains the last stop reason until the next successful START. */
     send_ack(c, role, f, PROTO_ACK_OK, 0u, f->sid, 1);
     c->sid = 0u;
 }
@@ -481,16 +488,19 @@ static void handle_start(fw_core_t *c, uint8_t role, const proto_frame_t *f)
         if (actual == 0u) { send_ack(c, role, f, PROTO_ACK_RATE_LIMIT, 0u, f->sid, 1); return; }
     }
 
-    /* Save enough state to roll back if the ACK cannot be queued (never start without ACK). */
+    /* ZH: 保存足够状态，以便 ACK 无法入队时回滚（没有 ACK 绝不启动）。
+     * EN: Save enough state to roll back if the ACK cannot be queued (never start without ACK). */
     old_state = c->state; old_fault = c->fault; old_sid = c->sid; old_next = c->next_sid;
     old_owner = c->owner; old_mode = c->mode; old_req = c->requested_mhz; old_actual = c->actual_mhz;
     old_ticks = c->frame_ticks; old_ping = c->last_ping_us; old_dseq = c->data_seq; old_drops = c->consecutive_drops;
 
     new_sid = alloc_sid(c);
 
-    /* F04: prepare hardware BEFORE the success ACK is queued.  scan_prepare only
-     * configures/arms (no timer triggers); it can return 0 and we answer FAULT
-     * without ever entering an active session.  The hook is optional for host tests. */
+    /* ZH: F04：在成功 ACK 入队前准备硬件。scan_prepare 只配置/武装（不开定时器触发）；
+     *     它可返回0，此时只答 FAULT，从不进入活动会话。主机测试可不提供该 hook。
+     * EN: F04: prepare hardware BEFORE the success ACK is queued. scan_prepare only
+     *     configures/arms (no timer triggers); it can return 0 and we answer FAULT
+     *     without ever entering an active session. The hook is optional for host tests. */
     if (c->hooks.scan_prepare &&
         !c->hooks.scan_prepare(c->hooks.ctx, role, mode, ticks, actual, single, new_sid)) {
         c->next_sid = old_next;
@@ -521,9 +531,11 @@ static void handle_start(fw_core_t *c, uint8_t role, const proto_frame_t *f)
         memcpy(frame + PROTO_HEADER_LEN, p, 8u);
         total = (uint16_t)proto_frame_seal(frame, 8u);
         if (!fw_emit(c, role, frame, total, 0u)) {
-            /* ACK not queued: release the prepared hardware (still no triggers). */
+            /* ZH: ACK 未入队：释放已准备的硬件（仍无触发）。
+             * EN: ACK not queued: release the prepared hardware (still no triggers). */
             if (c->hooks.scan_stop) c->hooks.scan_stop(c->hooks.ctx, 0u);
-            /* Roll back; host can retry the same seq and it is not cached as accepted. */
+            /* ZH: 回滚；主机可用同 seq 重试，该成功应答未被缓存。
+             * EN: Roll back; the host can retry the same seq and it is not cached as accepted. */
             c->state = old_state; c->fault = old_fault; c->sid = old_sid; c->next_sid = old_next;
             c->owner = old_owner; c->mode = old_mode; c->requested_mhz = old_req;
             c->actual_mhz = old_actual; c->frame_ticks = old_ticks; c->last_ping_us = old_ping;
@@ -534,9 +546,11 @@ static void handle_start(fw_core_t *c, uint8_t role, const proto_frame_t *f)
         retired_put(c, role, f, frame, total);
     }
 
-    /* F04: the ACK is queued and the session is accepted.  Commit starts the
-     * preselected first tick and timer triggers.  Any later failure must go through
-     * fw_core_fault (owner released, state=FAULT, scan_stop -> PB15 high/no rows). */
+    /* ZH: F04：ACK 已入队、会话已接受。提交动作打开预选的首 tick 和定时器触发。之后的任何
+     *     失败必须走 fw_core_fault（释放 owner、state=FAULT、scan_stop -> PB15 高/无行驱动）。
+     * EN: F04: the ACK is queued and the session is accepted. Commit starts the preselected
+     *     first tick and timer triggers. Any later failure must go through fw_core_fault
+     *     (owner released, state=FAULT, scan_stop -> PB15 high/no rows). */
     if (c->hooks.scan_start) {
         c->hooks.scan_start(c->hooks.ctx, role, mode, ticks, actual, single, new_sid);
     }
@@ -556,7 +570,7 @@ void fw_core_handle_frame(fw_core_t *c, uint8_t role, const proto_frame_t *f, ui
     case PROTO_GET_STATUS: case PROTO_GET_TEMP:
         break;
     default:
-        return;   /* unknown type or a board->host type: ignore after valid CRC */
+        return;   /* ZH: 未知 type 或板->主机 type：CRC 有效也忽略。 EN: unknown type or a board->host type: ignore after valid CRC. */
     }
 
     dl = dedupe_lookup(c, role, f, &hit);
@@ -584,7 +598,7 @@ void fw_core_handle_frame(fw_core_t *c, uint8_t role, const proto_frame_t *f, ui
 }
 
 /* ------------------------------------------------------------------------- */
-/* timers / link / faults                                                    */
+/* ZH: 定时器、链路与故障。 EN: timers / link / faults. */
 /* ------------------------------------------------------------------------- */
 
 void fw_core_fault(fw_core_t *c, uint8_t fault, uint32_t now_us)
@@ -699,7 +713,8 @@ void fw_core_temp_update(fw_core_t *c, uint8_t status, int16_t centi, uint32_t s
         }
         diff = (int32_t)(sample_us - c->clock_last_us);
         if (diff > 0 && diff < 1000000) {
-            /* sample timestamp is slightly ahead of the last loop tick: advance the clock */
+            /* ZH: 采样时间戳略早于上一轮主循环 tick 的时钟位置：推进时钟。
+             * EN: sample timestamp is slightly ahead of the last loop tick: advance the clock. */
             c->clock_us64 += (uint32_t)diff;
             c->clock_last_us = sample_us;
             c->temp_sample_us64 = c->clock_us64;

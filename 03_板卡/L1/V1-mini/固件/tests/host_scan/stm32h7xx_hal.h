@@ -1,8 +1,12 @@
-/* Host-only stub of the small HAL surface used by src/target/scan.c.
- * NOT firmware.  Register-model tests compile scan.c against this file to inject
- * DMA completions, NDTR progress, ADC overruns and START/STOP races on a PC.
- * Rank/channel numeric values mirror STM32H7 HAL 1.11.7 (see adc_probe.json);
- * the expected order is asserted by tests/test_scan_flow.c. */
+/* ZH: src/target/scan.c 所用 HAL 小接口的仅主机 stub。不是固件。寄存器模型测试用它在 PC 上
+ *     编译 scan.c，并注入 DMA 完成、NDTR 进度、ADC 过载和 START/STOP 竞争。
+ *     Rank/channel 数值镜像 STM32H7 HAL 1.11.7（见 adc_probe.json）；期望顺序由
+ *     tests/test_scan_flow.c 断言。
+ * EN: Host-only stub of the small HAL surface used by src/target/scan.c. NOT firmware.
+ *     Register-model tests compile scan.c against this file to inject DMA completions,
+ *     NDTR progress, ADC overruns and START/STOP races on a PC. Rank/channel numeric
+ *     values mirror STM32H7 HAL 1.11.7 (see adc_probe.json); the expected order is
+ *     asserted by tests/test_scan_flow.c. */
 #ifndef HOST_STUB_STM32H7XX_HAL_H
 #define HOST_STUB_STM32H7XX_HAL_H
 #include <stdint.h>
@@ -39,10 +43,10 @@ extern ADC_TypeDef host_adc3;
 extern uint16_t host_vrefint_cal, host_ts_cal1, host_ts_cal2;
 extern DMA_Stream_TypeDef host_dma1_stream0;
 extern GPIO_TypeDef host_gpiod;
-extern uint32_t host_now;                 /* test-controlled microsecond tick */
-#define host_dma_ndtr host_dma1_stream0.NDTR  /* simulated circular DMA remaining count */
+extern uint32_t host_now;                 /* ZH: 测试控制的微秒 tick。 EN: test-controlled microsecond tick. */
+#define host_dma_ndtr host_dma1_stream0.NDTR  /* ZH: 模拟循环 DMA 剩余计数。 EN: simulated circular DMA remaining count. */
 
-/* instrumentation observed by tests/test_scan_flow.c */
+/* ZH: tests/test_scan_flow.c 观察的测量/注入接口。 EN: instrumentation observed by tests/test_scan_flow.c. */
 extern int host_hal_adc_init_calls, host_hal_adc_config_calls, host_hal_dma_init_calls;
 extern int host_hal_start_dma_calls, host_hal_stop_dma_calls;
 extern int host_hal_dma_start_result, host_hal_adc_init_result, host_hal_dma_init_result;
@@ -90,7 +94,8 @@ extern uint32_t host_hal_dma_len;
 #define DISABLE 0u
 #define ENABLE 1u
 
-/* actual STM32H7 HAL 1.11.7 regular-rank encodings (high bits = SQR selector) */
+/* ZH: STM32H7 HAL 1.11.7 的实际 regular-rank 编码（高位为 SQR 选择器）。
+ * EN: actual STM32H7 HAL 1.11.7 regular-rank encodings (high bits = SQR selector). */
 #define ADC_REGULAR_RANK_1 6u
 #define ADC_REGULAR_RANK_2 12u
 #define ADC_REGULAR_RANK_3 18u
@@ -104,7 +109,8 @@ extern uint32_t host_hal_dma_len;
 #define ADC_REGULAR_RANK_11 518u
 #define ADC_REGULAR_RANK_12 524u
 
-/* actual ADC_CHANNEL_* encodings (channel + sampling config bits) from HAL header */
+/* ZH: HAL 头文件的实际 ADC_CHANNEL_* 编码（通道+采样配置位）。
+ * EN: actual ADC_CHANNEL_* encodings (channel + sampling config bits) from HAL header. */
 #define ADC_CHANNEL_18 1266941952u
 #define ADC_CHANNEL_3 210763784u
 #define ADC_CHANNEL_7 491782272u

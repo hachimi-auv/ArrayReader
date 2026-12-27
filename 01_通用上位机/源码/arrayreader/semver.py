@@ -1,4 +1,4 @@
-"""SemVer 2.0.0 comparison for firmware version strings (no external deps)."""
+"ZH: SemVer 2.0.0 固件版本字符串比较（无外部依赖）。\n\nEN: SemVer 2.0.0 comparison for firmware version strings (no external deps)."
 from __future__ import annotations
 
 import re
@@ -51,7 +51,7 @@ class SemVer:
                 continue
             kx, ky = self._key(x), self._key(y)
             if kx[0] != ky[0]:
-                return kx[0] < ky[0]   # numeric identifiers always precede alphanumeric
+                return kx[0] < ky[0]   # numeric identifiers always precede alphanumeric | ZH: 数字标识符始终位于字母数字之前
             return kx[1] < ky[1]
         return len(self.prerelease) < len(other.prerelease)
 
@@ -65,7 +65,7 @@ class SemVer:
 
 
 def parse_semver(text) -> SemVer | None:
-    """Return a SemVer or None. Build metadata is ignored for ordering."""
+    "ZH: 返回 SemVer 或 None。排序时会忽略构建元数据。\n\nEN: Return a SemVer or None. Build metadata is ignored for ordering."
     if not isinstance(text, str) or not 1 <= len(text) <= 64:
         return None
     m = _RE.match(text)
@@ -76,12 +76,12 @@ def parse_semver(text) -> SemVer | None:
 
 
 def same_priority(a: SemVer, b: SemVer) -> bool:
-    """SemVer precedence equality (build metadata does not participate)."""
+    "ZH: SemVer 优先级相等（构建元数据不参与）。\n\nEN: SemVer precedence equality (build metadata does not participate)."
     return not (a < b) and not (b < a)
 
 
 def compare(a, b) -> int | None:
-    """-1/0/1, or None when either side is not parseable."""
+    "ZH: -1/0/1，或 None（当任一侧都不可解析时）。\n\nEN: -1/0/1, or None when either side is not parseable."
     pa = parse_semver(a) if isinstance(a, str) else a
     pb = parse_semver(b) if isinstance(b, str) else b
     if pa is None or pb is None:

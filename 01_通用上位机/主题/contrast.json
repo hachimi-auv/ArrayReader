@@ -2,6 +2,7 @@
   "schema": 1,
   "id": "contrast",
   "name": "高对比度 · 黑",
+  "name_en": "High Contrast · Black",
   "kind": "hc-dark",
   "colors": {
     "bg": "#000000",

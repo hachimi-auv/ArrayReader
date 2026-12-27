@@ -1,11 +1,6 @@
-"""Host engine: per-port byte streams, protocol state machines and sessions.
-
-One Engine owns all ports and boards.  A background thread calls tick() a few
-hundred times per second; UI reads state under the same lock and never blocks
-the protocol loop with painting or disk prompts.  Recording is buffered and
-flushed per frame so a stop or disconnect leaves a readable, complete prefix.
-"""
+"ZH: 主机引擎：每端口字节流、协议状态机和会话。\n\n一个引擎拥有所有端口和板卡。  后台线程调用tick()几次\n每秒一百次； UI 在同一锁下读取状态且永不阻塞\n带有绘画或磁盘提示的协议循环。  录音被缓冲并且\n每帧刷新，因此停止或断开会留下可读的完整前缀。\n\nEN: Host engine: per-port byte streams, protocol state machines and sessions.\n\nOne Engine owns all ports and boards.  A background thread calls tick() a few\nhundred times per second; UI reads state under the same lock and never blocks\nthe protocol loop with painting or disk prompts.  Recording is buffered and\nflushed per frame so a stop or disconnect leaves a readable, complete prefix."
 from __future__ import annotations
+from .i18n import tr as _tr
 
 import os
 import secrets
@@ -48,7 +43,7 @@ class Request:
     single: bool = False
     mhz: int = 0
     direction: int = 0
-    guard: tuple = ()          # (board_key, connection_generation, boot, role)
+    guard: tuple = ()          # (board_key, connection_generation, boot, role) | ZH: （板密钥、连接生成、启动、角色）
 
 
 @dataclass
@@ -101,8 +96,8 @@ class TempState:
     age_at_arrival_us: int = 0
     ever_valid: bool = False
     last_update_wall: float = 0.0
-    # ---- last valid sample cache: survives a current status of 6/invalid.
-    # Kept separately from the "current" value so invalid data is never faked.
+    # ---- last valid sample cache: survives a current status of 6/invalid. | ZH: ---- 最后一个有效的样本缓存：在当前状态 6/无效的情况下仍然存在。
+    # Kept separately from the "current" value so invalid data is never faked. | ZH: 与“当前”值分开保存，因此无效数据永远不会被伪造。
     last_valid_value_centi: Optional[int] = None
     last_valid_sample_us: Optional[int] = None
     last_valid_age_at_arrival_us: int = 0
@@ -126,19 +121,13 @@ class TempState:
         return 0
 
     def age_us(self, now: float) -> Optional[int]:
-        """Age of the CURRENT valid sample (None when the current status is not 0)."""
+        "ZH: 当前有效样本的年龄（当前状态不为0时无）。\n\nEN: Age of the CURRENT valid sample (None when the current status is not 0)."
         if self.status != 0 or self.received_mono <= 0:
             return None
         return int(self.age_at_arrival_us + max(0.0, (now - self.received_mono) * 1_000_000.0))
 
     def last_valid_age_us(self, now: float) -> Optional[int]:
-        """Age of the LAST VALID sample, kept after the current status becomes 6.
-
-        Age = board-side age when the valid sample arrived + host monotonic time
-        since that arrival.  Repeated reads of the same cached sample cannot
-        make it younger because last_valid_received_mono is not refreshed for
-        invalid/expired replies.
-        """
+        "ZH: 最后有效样本的年龄，在当前状态变为 6 后保留。\n\n        年龄=有效样本到达时板端年龄+主机单调时间\n        自从那次到来之后。  重复读取相同的缓存样本不能\n        使它更年轻，因为last_valid_received_mono 没有刷新\n        无效/过期的回复。\n\nEN: Age of the LAST VALID sample, kept after the current status becomes 6.\n\n        Age = board-side age when the valid sample arrived + host monotonic time\n        since that arrival.  Repeated reads of the same cached sample cannot\n        make it younger because last_valid_received_mono is not refreshed for\n        invalid/expired replies."
         if not self.ever_valid or self.last_valid_value_centi is None:
             return None
         if self.last_valid_received_mono <= 0:
@@ -249,9 +238,9 @@ class BoardRecord:
         return self.rows * self.cols
 
     def reset_runtime(self):
-        """Clear session data after a boot change or reconnect (keeps identity)."""
+        "ZH: 引导更改或重新连接后清除会话数据（保留身份）。\n\nEN: Clear session data after a boot change or reconnect (keeps identity)."
         if self.recorder is not None:
-            self.recorder.close("设备重启或重新连接")
+            self.recorder.close(_tr("msg.5f785d23e17e"))
             self.recorder = None
         self.session = None
         self.latest_codes = None
@@ -278,7 +267,7 @@ class BoardRecord:
 
 
 class Engine:
-    """All board I/O, sessions, heartbeats, temperature polling and recording."""
+    "ZH: 所有板 I/O、会话、心跳、温度轮询和记录。\n\nEN: All board I/O, sessions, heartbeats, temperature polling and recording."
 
     def __init__(self, app_version: str = APP_VERSION, tick_interval: float = 0.003):
         self.lock = threading.RLock()
@@ -297,7 +286,7 @@ class Engine:
         self.ui_draw_hz = 0.0
         self.calibrations: dict[str, dict] = {}
 
-    # ------------------------------------------------------------------ logging
+    # ------------------------------------------------------------------ logging | ZH: ------------------------------------------------------------------ 日志记录
     def _log(self, level: str, source: str, text: str):
         self.event_seq += 1
         ev = LogEvent(self.event_seq, time.time(), level, source, text)
@@ -342,7 +331,7 @@ class Engine:
             return ()
         return (b.key, port.generation, info.boot, info.role)
 
-    # ------------------------------------------------------------------ thread
+    # ------------------------------------------------------------------ thread | ZH:  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  线
     def start(self):
         if self._thread and self._thread.is_alive():
             return
@@ -357,7 +346,7 @@ class Engine:
                 self.tick()
             except Exception as exc:
                 with self.lock:
-                    self._log("ERROR", "engine", f"内部异常: {type(exc).__name__}: {exc}")
+                    self._log("ERROR", "engine", _tr("msg.d05283c538e7", _0=type(exc).__name__, _1=exc))
             dt = self._tick_interval - (time.monotonic() - t0)
             if dt > 0:
                 time.sleep(min(dt, self._tick_interval))
@@ -374,7 +363,7 @@ class Engine:
             for b in self.boards.values():
                 if b.recorder is not None:
                     try:
-                        b.recorder.close("程序退出")
+                        b.recorder.close(_tr("msg.bd13f3225ec3"))
                     except Exception:
                         pass
                     b.recorder = None
@@ -386,18 +375,18 @@ class Engine:
             self.ports.clear()
             self._sims.clear()
 
-    # ------------------------------------------------------------------ port installation
+    # ------------------------------------------------------------------ port installation | ZH: ------------------------------------------------------------------ 端口安装
     def _new_port(self, pid: str, kind: str, label: str, transport) -> PortRuntime:
         port = PortRuntime(pid, kind, label, transport)
         self._port_serial += 1
         port.generation = self._port_serial
         self.ports[pid] = port
-        self._log("INFO", "端口", f"已安装{label} ({pid})，发送只读 GET_INFO")
+        self._log("INFO", _tr("msg.6cbb7335b5b5"), _tr("msg.ae213007eb08", _0=label, _1=pid))
         self._enqueue(port, Request(kind=P.GET_INFO, timeout=0.3, retries=3, priority=5, tag="info"))
         return port
 
     def add_simulator(self, board: VirtualBoard, port_names=None):
-        """Attach a VirtualBoard (all its roles) and probe it via real bytes."""
+        "ZH: 连接一个 VirtualBoard（它的所有角色）并通过真实字节探测它。\n\nEN: Attach a VirtualBoard (all its roles) and probe it via real bytes."
         with self.lock:
             self._sims.append(board)
             pids = {}
@@ -407,29 +396,29 @@ class Engine:
                 else:
                     pid = f"sim:{board.uid.hex()[:8]}:{vp.role}"
                 if pid in self.ports:
-                    self._log("WARN", "端口", f"端口标识 {pid} 已存在，改用新标识")
+                    self._log("WARN", _tr("msg.6cbb7335b5b5"), _tr("msg.23f1199e8f33", _0=pid))
                     pid = pid + f"#{self._port_serial + 1}"
                 tr = SimTransport(board, vp.index)
-                label = "虚拟 USB1" if vp.role == P.ROLE_USB else "虚拟 USB2"
+                label = _tr("msg.7fae2c0e787d") if vp.role == P.ROLE_USB else _tr("msg.92211cd06f45")
                 self._new_port(pid, "sim", label, tr)
                 pids[vp.role] = pid
             return pids
 
     def connect_serial(self, device: str, baudrate: int = 115200):
-        """Open exactly the device the user selected.  Never auto-probes all COM."""
+        "ZH: 准确打开用户选择的设备。  切勿自动探测所有 COM。\n\nEN: Open exactly the device the user selected.  Never auto-probes all COM."
         with self.lock:
             pid = f"serial:{device}"
             if pid in self.ports:
-                return False, "该串口已在会话中"
+                return False, _tr("msg.049866d2fd66")
             try:
                 tr = SerialTransport(device, baudrate).open()
             except Exception as exc:
-                self._log("ERROR", "串口", f"无法打开 {device}: {exc}")
+                self._log("ERROR", _tr("msg.edd09e15daa5"), _tr("msg.3fd2354d849b", _0=device, _1=exc))
                 return False, str(exc)
             self._new_port(pid, "serial", f"{device} · {baudrate}", tr)
             return True, pid
 
-    def disconnect_port(self, pid: str, reason: str = "用户断开") -> bool:
+    def disconnect_port(self, pid: str, reason: str = _tr("msg.8fe3f45fc001")) -> bool:
         with self.lock:
             port = self.ports.get(pid)
             if port is None:
@@ -461,7 +450,7 @@ class Engine:
                     board.next_temp = None
                     board.temps.clear()
                     board.temp_hist.clear()
-                self._log("WARN", "设备", f"{self.board_display(board)}：{reason}")
+                self._log("WARN", _tr("msg.01f2c16cda65"), f"{self.board_display(board)}：{reason}")
             return True
 
     def disconnect_board(self, board_key: str):
@@ -470,9 +459,9 @@ class Engine:
             if not b:
                 return
             for pid in list(b.ports.values()):
-                self.disconnect_port(pid, "用户断开设备")
+                self.disconnect_port(pid, _tr("msg.5d0e73e23ad4"))
 
-    # ------------------------------------------------------------------ queue helpers
+    # ------------------------------------------------------------------ queue helpers | ZH: ------------------------------------------------------------------ 队列助手
     def _enqueue(self, port: PortRuntime, req: Request, dedupe: bool = True) -> bool:
         if port.closed:
             return False
@@ -491,10 +480,10 @@ class Engine:
         while port.queue:
             req = min(port.queue, key=lambda r: (r.priority, r.order))
             port.queue.remove(req)
-            # A queued request is re-validated immediately before the wire write:
-            # target board, connection generation, boot and role must still match.
+            # A queued request is re-validated immediately before the wire write: | ZH: 排队的请求在写入之前立即重新验证：
+            # target board, connection generation, boot and role must still match. | ZH: 目标板、连接生成、引导和角色仍然必须匹配。
             if req.guard and not self._guard_ok(port, req.guard):
-                self._log("WARN", "端口", f"{port.label} 丢弃已过期的 {P.TYPE_NAMES.get(req.kind, req.kind)} 请求（目标代次已变化）")
+                self._log("WARN", _tr("msg.6cbb7335b5b5"), _tr("msg.f3edaabb647b", _0=port.label, _1=P.TYPE_NAMES.get(req.kind, req.kind)))
                 continue
             seq = port.next_seq
             port.next_seq = (seq + 1) & 0xFFFFFFFF
@@ -510,8 +499,8 @@ class Engine:
                 port.tx_frames += 1
             except Exception as exc:
                 port.pending = None
-                self._log("ERROR", "端口", f"{port.label} 写失败: {exc}")
-                self.disconnect_port(port.id, f"写入异常：{exc}")
+                self._log("ERROR", _tr("msg.6cbb7335b5b5"), _tr("msg.37ad8fc1bf97", _0=port.label, _1=exc))
+                self.disconnect_port(port.id, _tr("msg.37dfdd46f051", _0=exc))
             return
 
     def _check_timeout(self, port: PortRuntime, now: float):
@@ -524,12 +513,12 @@ class Engine:
         if pend.retries_left > 0:
             pend.retries_left -= 1
             try:
-                port.transport.write(pend.frame)  # identical seq and content
+                port.transport.write(pend.frame)  # identical seq and content | ZH: 相同的序列和内容
                 port.tx_bytes += len(pend.frame)
                 port.tx_frames += 1
             except Exception as exc:
                 port.pending = None
-                self.disconnect_port(port.id, f"写入异常：{exc}")
+                self.disconnect_port(port.id, _tr("msg.37dfdd46f051", _0=exc))
                 return
             pend.deadline = now + pend.req.timeout
             return
@@ -542,23 +531,23 @@ class Engine:
             if board is not None and board.state == "starting":
                 board.state = "idle"
                 board.start_cancel = False
-                board.last_error = "启动应答超时"
-            self._log("WARN", "采集", f"{port.label} START 无应答（重试已用尽）")
+                board.last_error = _tr("msg.9ad2345df8a5")
+            self._log("WARN", _tr("msg.c3f8933d77a3"), _tr("msg.a6022535bd2a", _0=port.label))
         elif req.kind == P.STOP:
             if board is not None:
                 board.state = "stop_unconfirmed"
-                board.last_error = "停止无确认：等待设备超时或重新核实状态"
-            self._log("WARN", "采集", "STOP 无确认，保留停止未确认状态")
+                board.last_error = _tr("msg.accc53074b45")
+            self._log("WARN", _tr("msg.c3f8933d77a3"), _tr("msg.2da7096a30b3"))
         elif req.kind == P.PING:
-            self._log("WARN", "心跳", f"{port.label} PING 无应答")
+            self._log("WARN", _tr("msg.94a9a3279543"), _tr("msg.2a20bcc9e8fc", _0=port.label))
         elif req.kind == P.GET_TEMP:
             if board is not None:
-                board.temp_error = "温度查询超时"
-            self._log("WARN", "温度", f"{port.label} 温度查询超时（当次不重试）")
+                board.temp_error = _tr("msg.19029cfe7216")
+            self._log("WARN", _tr("msg.d3bea9efb1b9"), _tr("msg.393ed870c21a", _0=port.label))
         elif req.kind == P.GET_INFO:
-            self._log("WARN", "端口", f"{port.label} GET_INFO 无应答")
+            self._log("WARN", _tr("msg.6cbb7335b5b5"), _tr("msg.6cd41ce3cc05", _0=port.label))
 
-    # ------------------------------------------------------------------ tick
+    # ------------------------------------------------------------------ tick | ZH:  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  打钩
     def tick(self, now: Optional[float] = None):
         with self.lock:
             now = time.monotonic() if now is None else now
@@ -574,8 +563,8 @@ class Engine:
                 try:
                     data = port.transport.read()
                 except Exception as exc:
-                    self._log("ERROR", "端口", f"{port.label} 读取异常: {exc}")
-                    self.disconnect_port(port.id, f"读取异常：{exc}")
+                    self._log("ERROR", _tr("msg.6cbb7335b5b5"), _tr("msg.ae3b8b1b824a", _0=port.label, _1=exc))
+                    self.disconnect_port(port.id, _tr("msg.819eeb574611", _0=exc))
                     continue
                 if data:
                     self._feed_bytes(port, data, now)
@@ -597,14 +586,14 @@ class Engine:
         try:
             frames = port.parser.feed(data)
         except Exception as exc:
-            self._log("ERROR", "解析", f"{port.label} 解析异常: {exc}")
+            self._log("ERROR", _tr("msg.af57b02c34e8"), _tr("msg.d107f21f33d9", _0=port.label, _1=exc))
             return
         port.rx_frames += len(frames)
         for fr in frames:
             try:
                 self._on_frame(port, fr, now)
             except Exception as exc:
-                self._log("ERROR", "协议", f"{port.label} {fr.name()} 处理异常: {type(exc).__name__}: {exc}")
+                self._log("ERROR", _tr("msg.b0c431675bce"), _tr("msg.ebc5727b2beb", _0=port.label, _1=fr.name(), _2=type(exc).__name__, _3=exc))
         if port.parser.pending_bytes():
             if not port.partial_since:
                 port.partial_since = now
@@ -629,9 +618,9 @@ class Engine:
                 try:
                     self._on_frame(port, fr, now)
                 except Exception as exc:
-                    self._log("ERROR", "协议", f"{port.label} 半包恢复后处理异常: {exc}")
+                    self._log("ERROR", _tr("msg.b0c431675bce"), _tr("msg.ae6f735d1c99", _0=port.label, _1=exc))
         port.partial_since = now if port.parser.pending_bytes() else 0.0
-        self._log("WARN", "解析", f"{port.label} 半包超时：丢弃 {port.parser.expired - before} 字节并重新同步")
+        self._log("WARN", _tr("msg.af57b02c34e8"), _tr("msg.9ef91ad007b0", _0=port.label, _1=port.parser.expired - before))
 
     def _on_frame(self, port: PortRuntime, fr: P.Frame, now: float):
         if fr.kind == P.DATA:
@@ -639,7 +628,7 @@ class Engine:
             return
         pend = port.pending
         if pend is None or fr.seq != pend.seq:
-            return  # late response from a timed-out request, or unsolicited
+            return  # late response from a timed-out request, or unsolicited | ZH: 超时请求或未经请求的延迟响应
         if fr.kind == P.ACK:
             try:
                 ack = P.parse_ack(fr.payload)
@@ -648,19 +637,19 @@ class Engine:
             if ack["original"] != pend.req.kind:
                 return
             if ack["result"] == 0 and pend.req.kind in (P.STOP, P.PING):
-                # STOP/PING ACK must carry the request's session id and come
-                # from the port that owns the active session.
+                # STOP/PING ACK must carry the request's session id and come | ZH: STOP/PING ACK 必须携带请求的会话 ID 而来
+                # from the port that owns the active session. | ZH: 来自拥有活动会话的端口。
                 if fr.sid != pend.req.sid:
-                    self._log("WARN", "协议", f"{port.label} {P.TYPE_NAMES.get(pend.req.kind, pend.req.kind)} ACK sid={fr.sid} 与请求 sid={pend.req.sid} 不符，忽略")
+                    self._log("WARN", _tr("msg.b0c431675bce"), _tr("msg.8fc497c9f327", _0=port.label, _1=P.TYPE_NAMES.get(pend.req.kind, pend.req.kind), _2=fr.sid, _3=pend.req.sid))
                     return
                 b = self.boards.get(port.board_key) if port.board_key else None
                 ss = b.session if b is not None else None
                 if (ss is None or not ss.active or ss.owner_port != port.id
                         or ss.sid != fr.sid or ss.owner_generation != port.generation):
-                    self._log("WARN", "协议", f"{port.label} 忽略不属于当前会话的 {P.TYPE_NAMES.get(pend.req.kind, pend.req.kind)} ACK")
+                    self._log("WARN", _tr("msg.b0c431675bce"), _tr("msg.07bb3a687992", _0=port.label, _1=P.TYPE_NAMES.get(pend.req.kind, pend.req.kind)))
                     return
             if ack["result"] == 0 and pend.req.kind in (P.START, P.START_DIR) and fr.sid == 0:
-                self._log("WARN", "协议", f"{port.label} 成功 START ACK 的 sid=0，忽略")
+                self._log("WARN", _tr("msg.b0c431675bce"), _tr("msg.b2d68e51f20c", _0=port.label))
                 return
             port.pending = None
             self._on_ack(port, pend.req, fr, ack, now)
@@ -677,7 +666,7 @@ class Engine:
             port.pending = None
             self._on_temp(port, pend.seq, fr, now)
 
-    # ------------------------------------------------------------------ INFO merge
+    # ------------------------------------------------------------------ INFO merge | ZH: ------------------------------------------------------------------ 信息合并
     def board_display(self, b: BoardRecord) -> str:
         if b.alias:
             return b.alias
@@ -685,23 +674,23 @@ class Engine:
             return f"L1 V1-mini #{b.uid_hex[-4:]}"
         if b.model == 0xFF01:
             return f"SIM {b.rows}×{b.cols} #{b.uid_hex[-4:]}"
-        return f"未知 {b.model} #{b.uid_hex[-4:]}"
+        return _tr("msg.edb69df0dd88", _0=b.model, _1=b.uid_hex[-4:])
 
     def _on_info(self, port: PortRuntime, frame: P.Frame, now: float):
         try:
             info = P.parse_info(frame)
         except P.ProtocolError as exc:
-            self._log("WARN", "协议", f"{port.label} INFO 校验失败: {exc}")
+            self._log("WARN", _tr("msg.b0c431675bce"), _tr("msg.122dea710ea4", _0=port.label, _1=exc))
             return
         old_key = port.board_key
         old_role = port.role
         old_board = self.boards.get(old_key) if old_key else None
         skey = f"{port.kind}:{info.key}"
 
-        # (1) same physical port now answers as a different board: unbind the old node.
+        # (1) same physical port now answers as a different board: unbind the old node. | ZH: (1) 相同的物理端口现在作为不同的板应答：解绑旧节点。
         if old_board is not None and old_key != skey:
             if old_board.session is not None and old_board.session.active and old_board.session.owner_port == port.id:
-                self._finish_session(old_board, "端口重新识别为新设备", now, "lost")
+                self._finish_session(old_board, _tr("msg.c00f3d2f2a90"), now, "lost")
             for r, pidv in list(old_board.ports.items()):
                 if pidv == port.id:
                     old_board.ports.pop(r, None)
@@ -715,26 +704,26 @@ class Engine:
                 old_board.temp_hist.clear()
                 old_board.start_cancel = False
             old_board = None
-            # invalidate every old guard/pending/queued request on this connection
+            # invalidate every old guard/pending/queued request on this connection | ZH: 使该连接上的每个旧防护/待处理/排队请求无效
             port.generation += 1
             port.pending = None
             port.queue.clear()
             port.info = None
             port.role = None
             port.board_key = None
-            self._log("WARN", "端口", f"{port.label} 重新识别为新设备：旧绑定 {old_key} 已解除")
+            self._log("WARN", _tr("msg.6cbb7335b5b5"), _tr("msg.cfe67b663f7e", _0=port.label, _1=old_key))
 
         board = self.boards.get(skey)
         if board is None:
             board = BoardRecord(skey, info.model, info.uid, port.kind)
             board.boot = info.boot
             self.boards[skey] = board
-            self._log("INFO", "设备", f"识别到 {self.board_display(board)} ({info.rows}×{info.cols})")
+            self._log("INFO", _tr("msg.01f2c16cda65"), _tr("msg.b12bde53db08", _0=self.board_display(board), _1=info.rows, _2=info.cols))
         elif board.boot is not None and board.boot != info.boot:
-            # same UID rebooted: invalidate session, stale role info and other port bindings.
-            self._log("INFO", "设备", f"{self.board_display(board)} 启动标识改变 ({board.boot}→{info.boot})，清除旧会话和温度")
+            # same UID rebooted: invalidate session, stale role info and other port bindings. | ZH: 相同的 UID 重新启动：会话无效、角色信息过时和其他端口绑定。
+            self._log("INFO", _tr("msg.01f2c16cda65"), _tr("msg.d6d47e85c9e7", _0=self.board_display(board), _1=board.boot, _2=info.boot))
             if board.session is not None and board.session.active:
-                self._finish_session(board, "设备重启", now, "idle")
+                self._finish_session(board, _tr("msg.cdd26e93836d"), now, "idle")
             board.reset_runtime()
             for r, pidv in list(board.ports.items()):
                 p2 = self.ports.get(pidv)
@@ -757,7 +746,7 @@ class Engine:
         else:
             board.boot = info.boot
 
-        # Same board, role changed (e.g. a port re-enumerated with the other role): drop old role.
+        # Same board, role changed (e.g. a port re-enumerated with the other role): drop old role. | ZH: 同一板，角色发生变化（例如，用另一个角色重新枚举端口）：删除旧角色。
         if old_board is board and old_role is not None and old_role != info.role:
             if board.ports.get(old_role) == port.id:
                 board.ports.pop(old_role, None)
@@ -767,7 +756,7 @@ class Engine:
         port.role = info.role
         port.parser.data_len = info.data_len
 
-        # Recompute the conflict state from the currently active role info only.
+        # Recompute the conflict state from the currently active role info only. | ZH: 仅根据当前活动的角色信息重新计算冲突状态。
         board.conflict = ""
         other = None
         for r, i in board.infos.items():
@@ -775,16 +764,16 @@ class Engine:
                 other = i
         if other is not None and other.signature() != info.signature():
             if other.app_version != info.app_version:
-                board.conflict = "固件版本冲突 · 请核对"
+                board.conflict = _tr("msg.1fc670205dc5")
             elif other.hw_revision != info.hw_revision:
-                board.conflict = "硬件修订冲突 · 请核对"
+                board.conflict = _tr("msg.0c989f29fca9")
             elif other.boot != info.boot:
-                board.conflict = "启动标识冲突 · 请核对"
+                board.conflict = _tr("msg.b0ec090f70d1")
             else:
-                board.conflict = "双口信息不一致 · 请核对"
+                board.conflict = _tr("msg.c947c24fc6c6")
         prev_owner = board.ports.get(info.role)
         if prev_owner and prev_owner != port.id and prev_owner in self.ports:
-            board.conflict = board.conflict or "同一接口角色出现两个活动端口 · 只读"
+            board.conflict = board.conflict or _tr("msg.f969f53c5140")
         board.infos[info.role] = info
         if not (prev_owner and prev_owner != port.id and prev_owner in self.ports):
             board.ports[info.role] = port.id
@@ -793,11 +782,11 @@ class Engine:
         board.readonly_reason = ""
         if info.model == 1:
             if info.rows != 12 or info.cols != 12 or info.map_id != 1 or info.fmt != 1:
-                board.readonly_reason = "未知的 L1 映射或尺寸 · 只读"
+                board.readonly_reason = _tr("msg.e5331cf9d8a8")
         elif info.model == 0xFF01 and port.kind == "sim":
             pass
         else:
-            board.readonly_reason = "未登记的板型 · 只读"
+            board.readonly_reason = _tr("msg.af95f17fe634")
         board.controllable = not board.conflict and not board.readonly_reason
         for d in info.temp_sources:
             if d.source_id not in board.temps:
@@ -807,15 +796,14 @@ class Engine:
             board.next_temp = now + 0.05
         if board.state in ("disconnected", "lost"):
             board.state = "idle"
-        self._log("INFO", "设备", f"{self.board_display(board)} 当前固件 {info.app_version or '未知'}"
-                  f" / {info.hw_revision or '未知硬件版'} / role {info.role}")
+        self._log("INFO", _tr("msg.01f2c16cda65"), _tr("msg.ef3025be7b1a", _0=self.board_display(board), _1=info.app_version or _tr("msg.d9c32a4c3dda"), _2=info.hw_revision or _tr("msg.89ba8f1a7c13"), _3=info.role))
 
     def _on_status(self, port: PortRuntime, st: dict, now: float):
         b = self.boards.get(port.board_key) if port.board_key else None
         if b is not None:
             b.status = dict(st, at=now)
 
-    # ------------------------------------------------------------------ ACK handlers
+    # ------------------------------------------------------------------ ACK handlers | ZH: ------------------------------------------------------------------ ACK 处理程序
     def _on_ack(self, port: PortRuntime, req: Request, fr: P.Frame, ack: dict, now: float):
         b = self.boards.get(port.board_key) if port.board_key else None
         result = ack["result"]
@@ -826,12 +814,12 @@ class Engine:
             b.start_cancel = False
             if result != 0:
                 b.state = "idle"
-                b.last_error = f"启动被拒绝：{P.ACK_TEXT.get(result, result)}"
-                self._log("WARN", "采集", f"{self.board_display(b)} {b.last_error}")
+                b.last_error = _tr("msg.93d177feebe3", _0=P.ACK_TEXT.get(result, result))
+                self._log("WARN", _tr("msg.c3f8933d77a3"), f"{self.board_display(b)} {b.last_error}")
                 return
             if fr.sid == 0:
                 b.state = "idle"
-                b.last_error = "ACK 成功但 sid=0（协议异常）"
+                b.last_error = _tr("msg.3b2ec05acd54")
                 return
             s = Session(sid=fr.sid, boot=b.boot or 0, mode=req.mode, single=req.single,
                         mhz_req=req.mhz, mhz_ack=ack["mhz"], direction=req.direction,
@@ -839,7 +827,7 @@ class Engine:
                         owner_generation=port.generation)
             b.session = s
             if cancel:
-                # STOP was pressed while START was awaiting its ACK: stop immediately.
+                # STOP was pressed while START was awaiting its ACK: stop immediately. | ZH: 当 START 等待其 ACK 时按下 STOP：立即停止。
                 b.state = "stopping"
                 b.next_ping = None
                 b.next_temp = now + 0.1
@@ -847,7 +835,7 @@ class Engine:
                 self._enqueue(port, Request(kind=P.STOP, sid=s.sid, timeout=0.3, retries=2,
                                             priority=0, tag="stop",
                                             guard=(b.key, port.generation, b.boot, port.role)))
-                self._log("INFO", "采集", f"{self.board_display(b)} 启动 ACK 到达，已执行取消意图 → 立即 STOP (sid {s.sid})")
+                self._log("INFO", _tr("msg.c3f8933d77a3"), _tr("msg.6d714d01222c", _0=self.board_display(b), _1=s.sid))
                 return
             b.state = "waiting_first"
             b.last_data_at = now
@@ -855,8 +843,7 @@ class Engine:
             b.next_temp = now + 0.1
             b.last_error = ""
             b.last_stop_reason = ""
-            self._log("INFO", "采集", f"{self.board_display(b)} 已启动 sid={s.sid} "
-                      f"{'单次' if s.single else str(round(s.mhz_ack / 1000, 1)) + ' Hz'}，等待首帧")
+            self._log("INFO", _tr("msg.c3f8933d77a3"), _tr("msg.cf8fc6d5752b", _0=self.board_display(b), _1=s.sid, _2=_tr("msg.6fe4ab9915ff") if s.single else str(round(s.mhz_ack / 1000, 1)) + ' Hz'))
         elif req.kind == P.STOP:
             if b is None:
                 return
@@ -864,13 +851,13 @@ class Engine:
                 ss = b.session
                 if (ss is None or not ss.active or ss.owner_port != port.id
                         or ss.sid != fr.sid or ss.owner_generation != port.generation):
-                    self._log("WARN", "采集", f"{port.label} STOP ACK 不属于当前会话（sid {fr.sid}），忽略")
+                    self._log("WARN", _tr("msg.c3f8933d77a3"), _tr("msg.70d9e3ccca23", _0=port.label, _1=fr.sid))
                     return
-                self._finish_session(b, "用户停止", now)
+                self._finish_session(b, _tr("msg.54c8e5239b18"), now)
             else:
                 b.state = "stop_unconfirmed"
-                b.last_error = f"停止未确认：{P.ACK_TEXT.get(result, result)}"
-                self._log("WARN", "采集", b.last_error)
+                b.last_error = _tr("msg.bf743ad60ac3", _0=P.ACK_TEXT.get(result, result))
+                self._log("WARN", _tr("msg.c3f8933d77a3"), b.last_error)
         elif req.kind == P.PING:
             if result == 0:
                 ss = b.session if b is not None else None
@@ -878,11 +865,11 @@ class Engine:
                         and ss.sid == fr.sid and ss.owner_generation == port.generation):
                     b.last_ping_ack = now
                 else:
-                    self._log("WARN", "心跳", f"{port.label} PING ACK 不属于当前会话，忽略")
+                    self._log("WARN", _tr("msg.94a9a3279543"), _tr("msg.5d6ac6d4895c", _0=port.label))
             else:
-                self._log("WARN", "心跳", f"{port.label} PING 返回 {P.ACK_TEXT.get(result, result)}")
+                self._log("WARN", _tr("msg.94a9a3279543"), _tr("msg.3c222381996d", _0=port.label, _1=P.ACK_TEXT.get(result, result)))
 
-    # ------------------------------------------------------------------ DATA path
+    # ------------------------------------------------------------------ DATA path | ZH: ------------------------------------------------------------------ 数据路径
     def _on_data(self, port: PortRuntime, fr: P.Frame, now: float):
         b = self.boards.get(port.board_key) if port.board_key else None
         if b is None or b.session is None:
@@ -893,7 +880,7 @@ class Engine:
             b.old_total += 1
             return
         if len(fr.payload) != b.info.data_len:
-            self._log("WARN", "数据", f"DATA 长度 {len(fr.payload)} != {b.info.data_len}，丢弃")
+            self._log("WARN", _tr("msg.54b8a90b3ce6"), _tr("msg.3b4d2cb9eb16", _0=len(fr.payload), _1=b.info.data_len))
             return
         dgap = 0
         if s.seq_last is None:
@@ -940,30 +927,30 @@ class Engine:
         b.recent.append((fr.us, fr.seq, codes))
         if b.state == "waiting_first":
             b.state = "capturing"
-            self._log("INFO", "采集", f"{self.board_display(b)} 首帧已到达，采集中")
+            self._log("INFO", _tr("msg.c3f8933d77a3"), _tr("msg.ea81f24c3ad2", _0=self.board_display(b)))
         if b.recorder is not None:
             try:
-                # non-blocking: the writer thread owns all file I/O
+                # non-blocking: the writer thread owns all file I/O | ZH: 非阻塞：写入线程拥有所有文件 I/O
                 b.recorder.add_frame(fr, time.monotonic_ns(), time.time_ns(), gaps=dgap)
             except RecordingOverflow as exc:
                 rec = b.recorder
                 b.recorder = None
-                self._log("ERROR", "记录", f"{self.board_display(b)} 记录队列满：主动停止该板（无损模式）: {exc}")
+                self._log("ERROR", _tr("msg.9058a1c2c59e"), _tr("msg.1566e0e5a4bc", _0=self.board_display(b), _1=exc))
                 try:
-                    rec.close("写盘积压")
+                    rec.close(_tr("msg.69eab9c323ab"))
                 except Exception:
                     pass
                 self.stop_capture(b.key)
             except Exception as exc:
                 rec = b.recorder
                 b.recorder = None
-                self._log("ERROR", "记录", f"写入失败，停止记录: {exc}")
+                self._log("ERROR", _tr("msg.9058a1c2c59e"), _tr("msg.4a82ea71f153", _0=exc))
                 try:
-                    rec.close("写盘失败")
+                    rec.close(_tr("msg.cf93dfc31e2b"))
                 except Exception:
                     pass
         if s.single:
-            self._finish_session(b, "单次完成", now)
+            self._finish_session(b, _tr("msg.3cef89bbbf29"), now)
 
     def _finish_session(self, b: BoardRecord, reason: str, now: float, new_state: str = "idle"):
         s = b.session
@@ -983,17 +970,17 @@ class Engine:
         b.next_ping = None
         b.next_temp = time.monotonic() + 0.05
         if reason:
-            self._log("INFO", "采集", f"{self.board_display(b)} 会话结束：{reason}")
+            self._log("INFO", _tr("msg.c3f8933d77a3"), _tr("msg.bfc0872fa77f", _0=self.board_display(b), _1=reason))
 
-    # ------------------------------------------------------------------ watchdog & schedule
+    # ------------------------------------------------------------------ watchdog & schedule | ZH: ------------------------------------------------------------------ 看门狗和时间表
     def _watchdogs(self, now: float):
         for b in self.boards.values():
             r = b.recorder
             if r is not None and getattr(r, "error", None):
                 b.recorder = None
-                self._log("ERROR", "记录", f"{self.board_display(b)} 写盘线程错误：{r.error}；停止记录，保留已写前缀")
+                self._log("ERROR", _tr("msg.9058a1c2c59e"), _tr("msg.fe4660229b18", _0=self.board_display(b), _1=r.error))
                 try:
-                    r.close("写盘失败")
+                    r.close(_tr("msg.cf93dfc31e2b"))
                 except Exception:
                     pass
             while b.rate_times and now - b.rate_times[0] > 1.0:
@@ -1002,9 +989,9 @@ class Engine:
             if s is None or not s.active:
                 continue
             if b.state == "waiting_first" and now - s.started_at > 1.5:
-                self._finish_session(b, "等待首帧超时", now, "lost")
+                self._finish_session(b, _tr("msg.44bb153111db"), now, "lost")
             elif b.state == "capturing" and now - b.last_data_at > 2.0:
-                self._finish_session(b, "数据流中断", now, "lost")
+                self._finish_session(b, _tr("msg.dba858337545"), now, "lost")
 
     def _schedule(self, now: float):
         for b in self.boards.values():
@@ -1014,7 +1001,7 @@ class Engine:
             if active:
                 port = self.ports.get(b.session.owner_port)
                 if port is None or port.closed:
-                    self._finish_session(b, "连接已断开", now, "lost")
+                    self._finish_session(b, _tr("msg.570f6d331cce"), now, "lost")
                     continue
                 if b.next_ping is None:
                     b.next_ping = now + 0.5
@@ -1045,7 +1032,7 @@ class Engine:
                         elif now >= b.next_temp + 0.5:
                             b.next_temp = now + 0.05
 
-    # ------------------------------------------------------------------ temperature
+    # ------------------------------------------------------------------ temperature | ZH:  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  温度
     def _on_temp(self, port: PortRuntime, seq: int, fr: P.Frame, now: float):
         info = port.info
         if info is None:
@@ -1053,7 +1040,7 @@ class Engine:
         try:
             values = P.parse_temp(fr, info, seq, port.role, 0)
         except P.ProtocolError as exc:
-            self._log("WARN", "温度", f"{port.label} TEMP 校验失败: {exc}")
+            self._log("WARN", _tr("msg.d3bea9efb1b9"), _tr("msg.cdf53300af05", _0=port.label, _1=exc))
             return
         b = self.boards.get(port.board_key) if port.board_key else None
         if b is None:
@@ -1079,10 +1066,10 @@ class Engine:
                 last_age = st.last_valid_age_at_arrival_us + max(
                     0.0, (now - st.last_valid_received_mono) * 1_000_000.0)
                 if st.status == 6 or last_age > st.limit_us:
-                    # The same sample that already expired came back after a
-                    # 32-bit clock wrap with status 0: do not revive it.  A truly
-                    # new sample has a different sample_us and is accepted below;
-                    # parse_temp uses delta32 for genuine wrap acceptance.
+                    # The same sample that already expired came back after a | ZH: 已经过期的同一个样品在经过一段时间后又回来了
+                    # 32-bit clock wrap with status 0: do not revive it.  A truly | ZH: 状态为 0 的 32 位时钟回绕：不恢复它。  一个真正的
+                    # new sample has a different sample_us and is accepted below; | ZH: 新样本具有不同的sample_us，并在下面被接受；
+                    # parse_temp uses delta32 for genuine wrap acceptance. | ZH: parse_temp 使用 delta32 进行真正的包装接受。
                     eff_status, eff_value, eff_sample, eff_age = 6, None, None, 0
                 else:
                     repeated_valid = True
@@ -1098,8 +1085,8 @@ class Engine:
             if eff_status == 0:
                 st.ever_valid = True
                 if repeated_valid:
-                    # Same sample read again: keep the FIRST-arrival anchor.
-                    # Re-reading a cached sample cannot make its age younger.
+                    # Same sample read again: keep the FIRST-arrival anchor. | ZH: 再次读取相同的示例：保留先到锚点。
+                    # Re-reading a cached sample cannot make its age younger. | ZH: 重新读取缓存的样本不能使其年龄更年轻。
                     st.received_mono = st.last_valid_received_mono
                     st.age_at_arrival_us = st.last_valid_age_at_arrival_us
                     st.last_valid_value_centi = eff_value
@@ -1131,7 +1118,7 @@ class Engine:
             except Exception:
                 pass
 
-    # ------------------------------------------------------------------ user actions
+    # ------------------------------------------------------------------ user actions | ZH: ------------------------------------------------------------------ 用户操作
     def _board_control_port(self, b: BoardRecord) -> Optional[PortRuntime]:
         for role in (1, 2):
             pid = b.ports.get(role)
@@ -1141,67 +1128,67 @@ class Engine:
 
     def _control_cap(self, b: BoardRecord, info: P.Info, mode: int, direction: int):
         if b.controllable is False:
-            return None, b.conflict or b.readonly_reason or "设备只读"
+            return None, b.conflict or b.readonly_reason or _tr("msg.04aaedc59c59")
         if info.bidir is not None:
             lim = info.bidir.limit(mode, direction)
             if lim is None:
-                return None, "该方向或模式未开放"
+                return None, _tr("msg.b218bae1e76b")
             cap = min(info.max_acq, info.max_port, lim)
         else:
             if direction not in (0, 1):
-                return None, "该板为固定行发列收，不支持反向"
+                return None, _tr("msg.fef77f845ee9")
             if info.mode_table:
                 mm = dict(info.mode_table).get(mode)
                 if not mm:
-                    return None, "该模式未开放"
+                    return None, _tr("msg.a6a9cc5de55f")
                 cap = min(info.max_acq, info.max_port, mm)
             elif info.model == 1 and mode == P.MODE_P2:
                 cap = min(info.max_acq, info.max_port)
             elif info.model == 1:
-                return None, "L1 仅开放 P2"
+                return None, _tr("msg.d8bd86becd50")
             else:
-                return None, "未开放该模式"
+                return None, _tr("msg.e32f2cf62550")
         return cap, ""
 
     def start_capture(self, board_key: str, mode: int = 2, single: bool = False,
                       mhz: int = 500000, direction: int = 0):
-        """Pre-validate and send START (or START_DIR only for simulated bidirectional boards)."""
+        "ZH: 预验证并发送 START（或 START_DIR 仅适用于模拟双向板）。\n\nEN: Pre-validate and send START (or START_DIR only for simulated bidirectional boards)."
         with self.lock:
             b = self.boards.get(board_key)
             if b is None:
-                return False, "未知设备"
+                return False, _tr("msg.f0497da8adbe")
             if b.state in ("starting", "waiting_first", "capturing", "stopping", "stop_unconfirmed"):
-                return False, "设备已有活动会话或正在确认停止"
+                return False, _tr("msg.2d24265c8b0a")
             port = self._board_control_port(b)
             if port is None or port.info is None:
-                return False, "没有已握手的端口"
+                return False, _tr("msg.10cbbed0e7e0")
             info = port.info
             if b.conflict:
-                return False, f"只读：{b.conflict}"
+                return False, _tr("msg.b738de16d1cc", _0=b.conflict)
             if b.readonly_reason:
-                return False, f"只读：{b.readonly_reason}"
+                return False, _tr("msg.b738de16d1cc", _0=b.readonly_reason)
             if info.bidir is not None and b.source != "sim":
-                return False, "真实串口不得使用双向草案命令"
+                return False, _tr("msg.0c08ed3390ce")
             if direction == 0:
                 direction = 1
             if single:
                 mhz = 0
                 if not info.cap_single:
-                    return False, "该接口未开放单次采样"
+                    return False, _tr("msg.096ab8f0ad8c")
             else:
                 if not info.cap_continuous:
-                    return False, "该接口未开放连续采集"
+                    return False, _tr("msg.18bafbc22233")
                 if mhz <= 0:
-                    return False, "连续采集必须指定正速率"
+                    return False, _tr("msg.3387ac47a4bb")
             cap, msg = self._control_cap(b, info, mode, direction)
             if cap is None:
                 return False, msg
             if (not single) and mhz > cap:
-                return False, f"请求 {mhz / 1000:g} Hz 超过该端口当前声明上限 {cap / 1000:g} Hz"
+                return False, _tr("msg.89cc07a43ced", _0=mhz / 1000, _1=cap / 1000)
             if info.bidir is None and direction == 2:
-                return False, "固定板只允许 FWD"
+                return False, _tr("msg.e1cb3f32b89a")
             if info.bidir is not None and direction not in (1, 2):
-                return False, "方向非法"
+                return False, _tr("msg.67be4eafbb79")
             if info.bidir is None:
                 payload = P.START_STRUCT.pack(info.boot, mode, 1 if single else 0, info.fmt, mhz)
                 req = Request(kind=P.START, payload=payload, timeout=0.3, retries=2, priority=1,
@@ -1214,20 +1201,19 @@ class Engine:
                               tag="start", mode=mode, single=single, mhz=mhz, direction=direction)
             req.guard = (b.key, port.generation, info.boot, port.role)
             if not self._enqueue(port, req):
-                return False, "启动请求已过期或已有同类请求排队（连接代次或目标已变化）"
+                return False, _tr("msg.ae41392f2525")
             b.state = "starting"
             b.state_changed_at = time.monotonic()
             b.last_error = ""
-            self._log("INFO", "采集", f"请求启动 {self.board_display(b)} mode={mode} "
-                      f"{'单次' if single else str(round(mhz / 1000, 1)) + ' Hz'} dir={direction}")
+            self._log("INFO", _tr("msg.c3f8933d77a3"), _tr("msg.6af850b0fce2", _0=self.board_display(b), _1=mode, _2=_tr("msg.6fe4ab9915ff") if single else str(round(mhz / 1000, 1)) + ' Hz', _3=direction))
             return True, ""
 
     def stop_capture(self, board_key: str):
         with self.lock:
             b = self.boards.get(board_key)
             if b is None:
-                return False, "未知设备"
-            # START was sent but its ACK has not arrived yet: remember a cancel intent.
+                return False, _tr("msg.f0497da8adbe")
+            # START was sent but its ACK has not arrived yet: remember a cancel intent. | ZH: START 已发送，但 ACK 尚未到达：记住取消意图。
             if b.state == "starting" and (b.session is None or not b.session.active):
                 for pid in list(b.ports.values()):
                     port = self.ports.get(pid)
@@ -1236,29 +1222,29 @@ class Engine:
                     if port.pending is not None and port.pending.req.tag == "start":
                         b.start_cancel = True
                         b.state_changed_at = time.monotonic()
-                        self._log("INFO", "采集", f"{self.board_display(b)} 已记录取消意图：启动 ACK 到达后立即 STOP")
-                        return True, "已记录取消意图：收到成功 ACK 后立即停止"
+                        self._log("INFO", _tr("msg.c3f8933d77a3"), _tr("msg.9ba811c07f85", _0=self.board_display(b)))
+                        return True, _tr("msg.765eb47c221b")
                     for req in list(port.queue):
                         if req.tag == "start":
                             port.queue.remove(req)
                             b.state = "idle"
                             b.start_cancel = False
-                            self._log("INFO", "采集", f"{self.board_display(b)} 已取消尚未发出的启动请求")
-                            return True, "已取消未发出的启动请求"
+                            self._log("INFO", _tr("msg.c3f8933d77a3"), _tr("msg.1620d1e91c43", _0=self.board_display(b)))
+                            return True, _tr("msg.8e73f7c89c6d")
                 b.state = "idle"
                 b.start_cancel = False
-                return True, "已取消启动"
+                return True, _tr("msg.4480824bd76e")
             if b.session is None or not b.session.active:
-                return False, "没有可停止的会话"
+                return False, _tr("msg.3de6b9d4a627")
             if b.state == "stopping":
-                return True, "停止确认中"
+                return True, _tr("msg.ec4d3600ef16")
             port = self.ports.get(b.session.owner_port)
             if port is None or port.closed:
-                self._finish_session(b, "连接已断开", time.monotonic(), "lost")
-                return False, "所属端口已断开"
+                self._finish_session(b, _tr("msg.570f6d331cce"), time.monotonic(), "lost")
+                return False, _tr("msg.9329096caafa")
             if b.session.owner_generation != port.generation:
-                self._finish_session(b, "连接代次已变化", time.monotonic(), "lost")
-                return False, "连接代次已变化，旧会话作废"
+                self._finish_session(b, _tr("msg.ec53300f99d5"), time.monotonic(), "lost")
+                return False, _tr("msg.4496a9184f61")
             b.state = "stopping"
             b.state_changed_at = time.monotonic()
             if port.pending is not None and port.pending.req.tag == "temp":
@@ -1266,7 +1252,7 @@ class Engine:
             self._enqueue(port, Request(kind=P.STOP, sid=b.session.sid, timeout=0.3, retries=2,
                                         priority=0, tag="stop",
                                         guard=(b.key, port.generation, b.boot, port.role)))
-            self._log("INFO", "采集", f"请求停止 {self.board_display(b)} (sid {b.session.sid})")
+            self._log("INFO", _tr("msg.c3f8933d77a3"), _tr("msg.c86d71827c0c", _0=self.board_display(b), _1=b.session.sid))
             return True, ""
 
     def request_status(self, board_key: str):
@@ -1291,7 +1277,7 @@ class Engine:
             return self._enqueue(port, Request(kind=P.GET_INFO, timeout=0.3, retries=1, priority=4, tag="info2",
                                                guard=self._guard_for(b, port)))
 
-    # ------------------------------------------------------------------ recording
+    # ------------------------------------------------------------------ recording | ZH:  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  记录
     def _recording_context(self, b: BoardRecord, s: Session) -> dict:
         info_main = b.info
         return {
@@ -1311,16 +1297,12 @@ class Engine:
                         "profile_rev": info_main.bidir.profile_rev if info_main and info_main.bidir else None,
                         "protocol_minor": info_main.minor if info_main else None},
             "info_by_role": {str(r): info_to_dict(i) for r, i in b.infos.items()},
-            # A snapshot (points, units, method, version, direction) frozen at record start.
+            # A snapshot (points, units, method, version, direction) frozen at record start. | ZH: 在记录开始时冻结的快照（点、单位、方法、版本、方向）。
             "calibration": self.calibrations.get(b.key),
         }
 
     def set_calibration(self, board_key: str, snapshot: dict | None):
-        """Bind/unbind a calibration snapshot to one board (by board_key).
-
-        The snapshot must contain sensor_id, version, units, method, direction
-        and the curve points; UI display and recording both read this binding.
-        """
+        "ZH: 将校准快照绑定/取消绑定到一块板（通过 board_key）。\n\n        快照必须包含sensor_id、版本、单位、方法、方向\n        和曲线点； UI显示和录制都读取此绑定。\n\nEN: Bind/unbind a calibration snapshot to one board (by board_key).\n\n        The snapshot must contain sensor_id, version, units, method, direction\n        and the curve points; UI display and recording both read this binding."
         with self.lock:
             if snapshot is None:
                 self.calibrations.pop(board_key, None)
@@ -1337,40 +1319,40 @@ class Engine:
             tag = f"{time.time_ns() % 1_000_000_000:09d}_{secrets.token_hex(4)}"
             cand = base / f"rec_{stamp}_{uidtail}_s{sid}_{tag}"
             try:
-                os.mkdir(cand)   # atomic claim; fails if another writer got the name
+                os.mkdir(cand)   # atomic claim; fails if another writer got the name | ZH: 原子声明；如果其他作家知道名字则失败
                 return cand
             except FileExistsError:
                 continue
-        raise FileExistsError("无法分配唯一的记录目录")
+        raise FileExistsError(_tr("msg.8f1d0be803d8"))
 
     def start_recording(self, board_key: str, directory=None):
         with self.lock:
             b = self.boards.get(board_key)
             if b is None:
-                return False, "未知设备"
+                return False, _tr("msg.f0497da8adbe")
             if b.session is None or not b.session.active:
-                return False, "请先开始采集，再开始记录"
+                return False, _tr("msg.9a50cde521bd")
             if b.recorder is not None:
-                return False, "已在记录中"
+                return False, _tr("msg.5a1069e64cd6")
             try:
                 if directory is None:
                     directory = self._claim_record_dir(b)
                 rw = RecordingWriter(directory, self._recording_context(b, b.session))
             except Exception as exc:
-                self._log("ERROR", "记录", f"无法创建记录目录: {exc}")
+                self._log("ERROR", _tr("msg.9058a1c2c59e"), _tr("msg.67afe0be1a67", _0=exc))
                 return False, str(exc)
             b.recorder = rw
             b.recording_dir = str(directory)
-            self._log("INFO", "记录", f"开始记录 → {directory}")
+            self._log("INFO", _tr("msg.9058a1c2c59e"), _tr("msg.b43b2337f0de", _0=directory))
             return True, str(directory)
 
     def stop_recording(self, board_key: str):
         with self.lock:
             b = self.boards.get(board_key)
             if b is None or b.recorder is None:
-                return False, "当前没有记录"
+                return False, _tr("msg.bcee6ee62d9c")
             path = b.recording_dir
-            b.recorder.close("用户结束记录")
+            b.recorder.close(_tr("msg.c8bbdf43ddec"))
             b.recorder = None
-            self._log("INFO", "记录", f"记录已保存：{path}")
+            self._log("INFO", _tr("msg.9058a1c2c59e"), _tr("msg.a722ab0d6a09", _0=path))
             return True, path

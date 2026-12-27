@@ -1,7 +1,12 @@
-/* ADC3 internal MCU junction temperature + VREFINT, 1 Hz, low priority, idle-only.
- * ADC3_IN18 (TEMPSENSOR) uses a 387.5-cycle sampling window (~24.22 us at 16 MHz);
- * VREFINT is read before the temperature sensor. Value arithmetic is in temp_cal.c.
- * Temperature cache updates never start or alter the scan state machine.
+/* ZH: ADC3 内部 MCU 结温 + VREFINT，1 Hz、低优先级。ADC3_IN18(TEMPSENSOR) 用 387.5 周期
+ *     采样窗（16 MHz 时约 24.22 µs）；先读 VREFINT 再读温度传感器。数值计算在 temp_cal.c。
+ *     温度缓存更新绝不启动或改变扫描状态机。1.0.1 起亦可在低速连续会话的 post-frame
+ *     空闲窗（scan_temp_window_available，>=20 ms）内采样。
+ * EN: ADC3 internal MCU junction temperature + VREFINT, 1 Hz, low priority. ADC3_IN18
+ *     (TEMPSENSOR) uses a 387.5-cycle sampling window (~24.22 us at 16 MHz); VREFINT is read
+ *     before the temperature sensor. Arithmetic is in temp_cal.c. Temperature cache updates
+ *     never start or alter the scan state machine. From 1.0.1 they may also run in a low-rate
+ *     post-frame idle window (scan_temp_window_available, >=20 ms).
  */
 #include "temp_service.h"
 #include "timebase.h"
@@ -77,7 +82,7 @@ int temp_service_init(void)
     memset(&s_cal, 0, sizeof(s_cal));
     rev = board_rev_id();
     if (!temp_cal_for_revision(rev, &s_cal)) {
-        s_cal_ok = 0u;      /* unknown silicon revision -> calibration error status */
+        s_cal_ok = 0u;      /* ZH: 未知硅版本 -> 校准错误状态。 EN: unknown silicon revision -> calibration error status. */
     } else {
         s_cal.vrefint_cal = *VREFINT_CAL_ADDR;
         s_cal.ts_cal1 = *TEMPSENSOR_CAL1_ADDR;

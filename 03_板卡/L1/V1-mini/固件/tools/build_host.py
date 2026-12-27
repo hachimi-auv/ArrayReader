@@ -1,9 +1,15 @@
-"""Build the host-side firmware tests and sim_board with a C11 host compiler.
+"""ZH: 用 C11 主机编译器构建主机侧固件测试和 sim_board。
 
 用法:
-  python -B tools/build_host.py --cc <gcc.exe>     # e.g. w64devkit gcc 16.2.0
+  python -B tools/build_host.py --cc <gcc.exe>     # 例如 w64devkit gcc 16.2.0
 不带参数时从 PATH/HOST_CC 找 gcc/clang。
+EN: Build the host-side firmware tests and sim_board with a C11 host compiler.
+
+Usage:
+  python -B tools/build_host.py --cc <gcc.exe>     # e.g. w64devkit gcc 16.2.0
+Without arguments, find gcc/clang on PATH or HOST_CC.
 """
+
 from __future__ import annotations
 import argparse, os, shutil, subprocess, sys
 from pathlib import Path
@@ -37,7 +43,8 @@ def main():
         if r.returncode != 0:
             raise SystemExit("build failed: " + name)
         outputs.append(out)
-    # F01-F04: real scan.c/temp_service.c against the host HAL register stub.
+    # ZH: F01-F04：用主机 HAL 寄存器 stub 编译真实 scan.c/temp_service.c。
+    # EN: F01-F04: real scan.c/temp_service.c against the host HAL register stub.
     scan_out = build / "test_scan_flow.exe"
     cmd = ([cc] + common + ["-I", str(ROOT / "tests" / "host_scan"),
            "-I", str(ROOT / "src" / "target"), "-I", str(ROOT / "tests"),

@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Source entry for ArrayReader (PyInstaller uses this file)."""
+"ZH: ArrayReader 的源条目（PyInstaller 使用此文件）。\n\nEN: Source entry for ArrayReader (PyInstaller uses this file)."
 import os
 import sys
 

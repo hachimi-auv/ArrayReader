@@ -1,5 +1,7 @@
 # 固件端固定向量（1.0.1 · 双端01 · 修复02）
 
+语言 / Language: [简体中文](vectors.md) · [English](vectors.en.md)
+
 完整对拍在 `tests/trace.jsonl`（与 `08_验证/待复验/双端01/firmware/修复02/trace.jsonl` 相同，67 行）。以下为关键完整帧（含 16B 头 + payload + 2B CRC）。
 
 **测试身份（仅测试）：boot=123，UID=0123456789ABCDEF12345678，first_sid=9。** 生产路径：boot/first_sid=HWRNG，UID=0x1FF1E800。

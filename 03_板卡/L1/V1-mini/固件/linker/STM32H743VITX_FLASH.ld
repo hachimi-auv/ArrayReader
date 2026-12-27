@@ -1,6 +1,9 @@
-/* STM32H743VIT6: 2 MiB FLASH, 1 MiB RAM (512K AXI SRAM + 128K DTCM + ...).
- * All .data/.bss live in AXI SRAM (RAM_D1); DMA buffers go to D2 SRAM via .dma_buffer.
- * D-Cache is not enabled (ICache only): no cache maintenance is required for DMA. */
+/* ZH: STM32H743VIT6：2 MiB FLASH、1 MiB RAM（512K AXI SRAM + 128K DTCM + ...）。
+ *     所有 .data/.bss 放在 AXI SRAM（RAM_D1）；DMA 缓冲区经 .dma_buffer 放在 D2 SRAM。
+ *     D-Cache 未启用（仅 I-Cache）：DMA 无须缓存维护。
+ * EN: STM32H743VIT6: 2 MiB FLASH, 1 MiB RAM (512K AXI SRAM + 128K DTCM + ...).
+ *     All .data/.bss live in AXI SRAM (RAM_D1); DMA buffers go to D2 SRAM via .dma_buffer.
+ *     D-Cache is not enabled (ICache only): no cache maintenance is required for DMA. */
 ENTRY(Reset_Handler)
 
 _estack = ORIGIN(RAM_D1) + LENGTH(RAM_D1);
@@ -82,7 +85,8 @@ SECTIONS
     __bss_end__ = _ebss;
   } >RAM_D1
 
-  /* DMA-visible ADC buffers: D2 SRAM, 32-byte aligned, not shared with any other object. */
+  /* ZH: DMA 可见的 ADC 缓冲区：D2 SRAM，32字节对齐，不与其它对象共享。
+     EN: DMA-visible ADC buffers: D2 SRAM, 32-byte aligned, not shared with any other object. */
   .dma_buffer (NOLOAD) :
   {
     . = ALIGN(32);
@@ -93,7 +97,7 @@ SECTIONS
     __dma_buffer_end = .;
   } >RAM_D2
 
-  /* Stack/heap guard at the top of AXI SRAM. */
+  /* ZH: AXI SRAM 顶部的栈/堆保护区。 EN: Stack/heap guard at the top of AXI SRAM. */
   ._user_heap_stack (NOLOAD) :
   {
     . = ALIGN(8);

@@ -1,9 +1,9 @@
-"""r04 acceptance self-evidence generator (offline, no hardware).
+"""ZH: r04 验收自证生成器（离线、无硬件）。用真实主机代码运行 08_验证/cases_r04.json 的机器可读用例，
+并写出 results_r04.jsonl 供主 Agent 独立复测。用法：python -B 01_通用上位机/源码/tests/r04_evidence.py。
 
+EN: r04 acceptance self-evidence generator (offline, no hardware).
 Runs the machine-readable cases in 08_验证/cases_r04.json through the real
-host code and writes results_r04.jsonl for the main agent's independent
-re-check.  Usage:
-    python -B 01_通用上位机/源码/tests/r04_evidence.py
+host code and writes results_r04.jsonl for the main agent's independent re-check.
 """
 from __future__ import annotations
 
@@ -98,7 +98,7 @@ def put(cid, conclusion, actual_state, ui_text="", evidence="", sim_installs=0,
     return rec
 
 
-# --------------------------------------------------------------------------- V cases
+# --------------------------------------------------------------------------- V cases | ZH: ----------------------------------------------------------------------------------- 五案例
 def v01():
     d = dev(update_ready=True, update_channels=["usb1"])
     c = cat([tgt("1.3.0", recommended=True, installable=True)])
@@ -170,7 +170,7 @@ def v06():
 
 
 def v07():
-    # legacy INFO from dialogue.bin has no tag1/tag2
+    # legacy INFO from dialogue.bin has no tag1/tag2 | ZH: Dialogue.bin 中的遗留信息没有 tag1/tag2
     from arrayreader import resources
     fs = P.Stream().feed((resources.examples_dir() / "dialogue.bin").read_bytes())
     info = next(P.parse_info(f) for f in fs if f.kind == P.INFO)
@@ -207,7 +207,7 @@ def v10():
 
 
 def v11():
-    d = dev()  # L1: update_ready False, no verified channel
+    d = dev()  # L1: update_ready False, no verified channel | ZH: L1：update_ready False，无验证通道
     c = cat([tgt("1.3.0", recommended=True)])
     dec = F.evaluate_version(d, ctx(c))
     assert dec.state == "download_only" and "仅下载" in dec.text, dec
@@ -272,7 +272,7 @@ def v15():
         e.shutdown()
 
 
-# --------------------------------------------------------------------------- T cases
+# --------------------------------------------------------------------------- T cases | ZH: --------------------------------------------------------------------------------------- T 例
 def t01():
     e = Engine()
     try:
@@ -386,7 +386,7 @@ def t07():
         e.add_simulator(v2)
         loop(e, lambda: b.info is not None and b.info.boot == 124, 3)
         loop(e, lambda: b.temps.get(1) is not None and b.temps[1].status == 0, 2.5)
-        # an old-boot TEMP must be rejected by the formal decoder
+        # an old-boot TEMP must be rejected by the formal decoder | ZH: 旧启动 TEMP 必须被正式解码器拒绝
         import check_temperature as ct
         old_frame = ct.response((1, 0, 4230, 985000))
         old_frame = replace(old_frame, us=1_000_000)
@@ -402,7 +402,7 @@ def t07():
         e.shutdown()
 
 
-# --------------------------------------------------------------------------- U cases
+# --------------------------------------------------------------------------- U cases | ZH: --------------------------------------------------------------------------------------- U 案例
 def u01():
     a = F.install_gate(dev(), tgt("1.3.0", revision="V2-mini", installable=True))
     b = F.install_gate(dev(), tgt("1.3.0", model=2, board_id="L2", installable=True))

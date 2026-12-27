@@ -1,10 +1,17 @@
-"""Reproducible STM32H743VIT6 target build (arm-none-eabi-gcc + ST HAL/CMSIS).
+"""ZH: 可复现的 STM32H743VIT6 目标构建（arm-none-eabi-gcc + ST HAL/CMSIS）。
 
 用法:
   python -B tools/build_target.py --gcc <ARM GNU bin 目录或 arm-none-eabi-gcc.exe>
 默认寻找 PATH 上的 arm-none-eabi-gcc，或环境变量 ARM_GCC_BIN。
 输出: build/target/firmware.elf/.map/.hex/.bin 与 build_target.log
+EN: Reproducible STM32H743VIT6 target build (arm-none-eabi-gcc + ST HAL/CMSIS).
+
+Usage:
+  python -B tools/build_target.py --gcc <ARM GNU bin dir or arm-none-eabi-gcc.exe>
+By default it looks for arm-none-eabi-gcc on PATH or the ARM_GCC_BIN environment variable.
+Outputs: build/target/firmware.elf/.map/.hex/.bin and build_target.log
 """
+
 from __future__ import annotations
 
 import argparse
@@ -14,7 +21,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(os.path.abspath(__file__)).parent.parent  # keep ASCII junction path if used
+ROOT = Path(os.path.abspath(__file__)).parent.parent  # ZH: 若经 ASCII junction 运行则保留该路径。 EN: keep ASCII junction path if used
 
 
 def pick_gcc(arg: str | None) -> Path:

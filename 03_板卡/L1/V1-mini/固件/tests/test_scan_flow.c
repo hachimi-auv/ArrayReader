@@ -1,10 +1,13 @@
-/* Host tests for the real target scan state machine (F01-F04) using a stub HAL.
- * Built by tools/build_host.py as build/test_scan_flow.exe.  The same scan.c,
- * fw_core.c, r16.c and proto.c that go into the MCU image are linked here.
- * No hardware access: HAL_ADC_ConfigChannel records the (rank, channel) arguments
- * produced by the real scan_init/scan_prepare path; a small SQR model decodes them
- * the way H7 LL_ADC_REG_SetSequencerRanks does.
- */
+/* ZH: 用 stub HAL 对真实目标扫描状态机（F01-F04）做的主机测试。由 tools/build_host.py 构建
+ *     为 build/test_scan_flow.exe。这里链接与 MCU 镜像同一份 scan.c、fw_core.c、r16.c、proto.c。
+ *     不访问硬件：HAL_ADC_ConfigChannel 记录真实 scan_init/scan_prepare 路径传入的
+ *     (rank, channel) 参数；一个小型 SQR 模型按 H7 LL_ADC_REG_SetSequencerRanks 的方式解码。
+ * EN: Host tests for the real target scan state machine (F01-F04) using a stub HAL.
+ *     Built by tools/build_host.py as build/test_scan_flow.exe. The same scan.c,
+ *     fw_core.c, r16.c and proto.c that go into the MCU image are linked here.
+ *     No hardware access: HAL_ADC_ConfigChannel records the (rank, channel) arguments
+ *     produced by the real scan_init/scan_prepare path; a small SQR model decodes them
+ *     the way H7 LL_ADC_REG_SetSequencerRanks does. */
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
@@ -27,7 +30,7 @@ void HAL_ADC_ConvHalfCpltCallback(ADC_HandleTypeDef *h);
 void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *h);
 void HAL_ADC_ErrorCallback(ADC_HandleTypeDef *h);
 
-/* ------------- fake board/timebase/clock functions linked by scan.c ---------- */
+/* ZH: 与 scan.c 链接的假板级/时基/时钟函数。 EN: fake board/timebase/clock functions linked by scan.c. */
 void board_early_safe_state(void) {}
 void board_gpio_init(void) {}
 int  board_pin_map_selfcheck(void) { return 1; }
@@ -45,7 +48,7 @@ uint32_t board_pll3r_div(void) { return 15u; }
 uint32_t board_adc_kernel_hz(void) { return 32000000u; }
 uint32_t board_adc_effective_hz(void) { return 16000000u; }
 
-/* ------------------------- captured fw_core emission ------------------------ */
+/* ZH: 捕获 fw_core 发射的帧。 EN: captured fw_core emission. */
 typedef struct { uint8_t role, is_data; uint16_t len; uint8_t bytes[400]; } cap_t;
 #define CAP_MAX 1024
 static cap_t g_cap[CAP_MAX];
@@ -146,7 +149,7 @@ static void frame_boundaries(uint32_t t0, uint32_t n_bounds)
     for (k = 0; k < n_bounds; ++k) bound(t0 + (k + 1u) * 80u);
 }
 
-/* ----------------------- F01: sequence configuration ----------------------- */
+/* ZH: F01：序列配置。 EN: F01: sequence configuration. */
 static const uint32_t exp_rank[12] = { ADC_REGULAR_RANK_1, ADC_REGULAR_RANK_2, ADC_REGULAR_RANK_3, ADC_REGULAR_RANK_4,
     ADC_REGULAR_RANK_5, ADC_REGULAR_RANK_6, ADC_REGULAR_RANK_7, ADC_REGULAR_RANK_8,
     ADC_REGULAR_RANK_9, ADC_REGULAR_RANK_10, ADC_REGULAR_RANK_11, ADC_REGULAR_RANK_12 };
@@ -156,8 +159,10 @@ static const uint32_t exp_ch[12] = { ADC_CHANNEL_18, ADC_CHANNEL_3, ADC_CHANNEL_
 static const uint32_t exp_chnum[12] = {18,3,7,19,4,8,9,5,17,15,14,16};
 static const uint32_t exp_sqr[4] = {0x131C348Bu,0x11149204u,0x0001038Fu,0x00000000u};
 
-/* Decode ranks through the same SQR field arithmetic LL_ADC_REG_SetSequencerRanks
- * performs (SQR selection = rank>>8, shift = rank&31, low 5 bits = channel). */
+/* ZH: 用 LL_ADC_REG_SetSequencerRanks 的同一 SQR 字段算法解码 rank
+ *     （SQR 选择=rank>>8，shift=rank&31，低5位=通道）。
+ * EN: Decode ranks through the same SQR field arithmetic LL_ADC_REG_SetSequencerRanks
+ *     performs (SQR selection = rank>>8, shift = rank&31, low 5 bits = channel). */
 static int verify_adc1_plan(int first, uint32_t sampletime)
 {
     int i, ok = 1;
@@ -180,12 +185,12 @@ static void test_adc1_rank_plans(void)
 {
     int before;
 
-    /* scan_init() loads the P2 sequence (sampling 8.5 cycles) via the real path */
+    /* ZH: scan_init() 经真实路径装载 P2 序列（采样8.5周期）。 EN: scan_init() loads the P2 sequence (sampling 8.5 cycles) via the real path. */
     CHECK(host_hal_adc_config_calls == 12);
     verify_adc1_plan(0, ADC_SAMPLETIME_8CYCLES_5);
     CHECK(host_hal_dma_init_calls == 1 && host_hal_adc_init_calls == 1);
 
-    /* After a validated START B: the same real path writes B (16.5 cycles) */
+    /* ZH: 合法 START B 后，同一真实路径写 B（16.5周期）。 EN: After a validated START B: the same real path writes B (16.5 cycles). */
     setup(1000000u);
     before = host_hal_adc_config_calls;
     send_start(1u, 1u, 0u, 500000u);
@@ -195,7 +200,7 @@ static void test_adc1_rank_plans(void)
     CHECK(host_tim1.CCR1 == 720u && host_tim1.CCR3 == 640u && host_tim1.CCR4 == 30u && host_tim1.CCR6 == 430u);
     CHECK(host_tim1.ARR == 799u);
 
-    /* STOP -> second START P2: decode the newly written SQR1..4 as well */
+    /* ZH: STOP 后再 START P2：同样解码新写的 SQR1..4。 EN: STOP -> second START P2: decode the newly written SQR1..4 as well. */
     send_stop(2u);
     CHECK(g_core.state == FW_ST_IDLE);
     before = host_hal_adc_config_calls;
@@ -206,7 +211,7 @@ static void test_adc1_rank_plans(void)
     CHECK(host_tim1.CCR1 == 720u && host_tim1.CCR3 == 690u && host_tim1.CCR4 == 30u && host_tim1.CCR6 == 540u);
 }
 
-/* F01: also check the ADC3 sequence config path from temp_service.c. */
+/* ZH: F01：也检查 temp_service.c 的 ADC3 序列配置路径。 EN: F01: also check the ADC3 sequence config path from temp_service.c. */
 static void test_adc3_rank_plan(void)
 {
     int before = host_hal_adc_config_calls;
@@ -215,7 +220,7 @@ static void test_adc3_rank_plan(void)
     CHECK(host_hal_ranks[before] == ADC_REGULAR_RANK_1 && host_hal_channels[before] == ADC_CHANNEL_VREFINT);
     CHECK(host_hal_ranks[before+1] == ADC_REGULAR_RANK_2 && host_hal_channels[before+1] == ADC_CHANNEL_TEMPSENSOR);
     CHECK(host_hal_sampling[before] == ADC_SAMPLETIME_387CYCLES_5 && host_hal_sampling[before+1] == ADC_SAMPLETIME_387CYCLES_5);
-    /* Control SQR1 from adc_probe.json for ADC3 is 0x000124C1 with length 2. */
+    /* ZH: adc_probe.json 的 ADC3 对照组 SQR1=0x000124C1，长度2。 EN: Control SQR1 from adc_probe.json for ADC3 is 0x000124C1 with length 2. */
     {
         uint32_t sqr = 1u;
         sqr |= 19u << 6; sqr |= 18u << 12;
@@ -223,7 +228,7 @@ static void test_adc3_rank_plan(void)
     }
 }
 
-/* ----------------------- F04: single callback timing ----------------------- */
+/* ZH: F04：单次回调时序。 EN: F04: single callback timing. */
 static void test_single_callback_early(void)
 {
     uint32_t t0;
@@ -233,13 +238,13 @@ static void test_single_callback_early(void)
     t0 = host_now - 8u;
     frame_boundaries(t0, 23u);
     CHECK(g_core.state == FW_ST_SINGLE && count_data() == 0);
-    complete(0u, t0 + 1910u, 576u);   /* callback BEFORE the 24th boundary */
+    complete(0u, t0 + 1910u, 576u);   /* ZH: 回调早于第24拍边界。 EN: callback BEFORE the 24th boundary. */
     scan_service(host_now);
     CHECK(g_core.state == FW_ST_IDLE && count_data() == 1);
     CHECK(g_core.invalid_frame == 0 && g_core.acquired == 1 && g_core.data_seq == 1);
     CHECK(proto_rd32(g_cap[g_ncap-1].bytes + 12) == t0);
     CHECK(scan_is_armed() == 0);
-    /* arrival after stop/release: ignored, no 2nd data */
+    /* ZH: stop/释放后到达：忽略，不产生第二份 DATA。 EN: arrival after stop/release: ignored, no 2nd data. */
     bound(t0 + 1920u); complete(0u, t0 + 1921u, 576u); scan_service(host_now);
     CHECK(count_data() == 1 && g_core.state == FW_ST_IDLE);
 }
@@ -251,9 +256,9 @@ static void test_single_callback_late(void)
     send_start(2u, 2u, 1u, 0u);
     CHECK(g_core.state == FW_ST_SINGLE);
     t0 = host_now - 8u;
-    frame_boundaries(t0, 24u);         /* boundary first: active=0, DMA still armed */
+    frame_boundaries(t0, 24u);         /* ZH: 先边界：active=0，DMA 仍武装。 EN: boundary first: active=0, DMA still armed. */
     CHECK(g_core.state == FW_ST_SINGLE && count_data() == 0);
-    complete(0u, t0 + 1950u, 576u);   /* late completion inside the 1 ms grace */
+    complete(0u, t0 + 1950u, 576u);   /* ZH: 1ms 宽限内的晚完成。 EN: late completion inside the 1 ms grace. */
     scan_service(host_now);
     CHECK(g_core.state == FW_ST_IDLE && count_data() == 1 && g_core.invalid_frame == 0);
     CHECK(proto_rd32(g_cap[g_ncap-1].bytes + 12) == t0);
@@ -265,11 +270,11 @@ static void test_single_callback_lost(void)
     setup(1200000u);
     send_start(3u, 2u, 1u, 0u);
     t0 = host_now - 8u;
-    frame_boundaries(t0, 24u);         /* deadline = boundary time + 1000 us */
+    frame_boundaries(t0, 24u);         /* ZH: deadline=边界时间+1000us。 EN: deadline = boundary time + 1000 us. */
     dl = t0 + 1920u + 1000u;
     scan_service(dl - 1u);
     CHECK(g_core.state == FW_ST_SINGLE && count_data() == 0);
-    scan_service(dl);                  /* lost callback becomes observable fault */
+    scan_service(dl);                  /* ZH: 丢回调变成可观察故障。 EN: lost callback becomes observable fault. */
     CHECK(g_core.state == FW_ST_FAULT && g_core.fault == FW_FAULT_ADC_DMA);
     CHECK(g_core.owner == 0u && g_core.sid == 0u && count_data() == 0);
     CHECK(scan_is_armed() == 0);
@@ -285,7 +290,7 @@ static void test_stop_race_and_duplicate_start(void)
     frame_boundaries(t0, 10u);
     send_stop(5u);
     CHECK(g_core.state == FW_ST_IDLE && count_data() == 0);
-    complete(0u, t0 + 900u, 576u);     /* late callback after STOP: must be ignored */
+    complete(0u, t0 + 900u, 576u);     /* ZH: STOP 后迟到回调：必须忽略。 EN: late callback after STOP: must be ignored. */
     scan_service(host_now);
     CHECK(count_data() == 0 && g_core.state == FW_ST_IDLE);
     setup(1400000u);
@@ -294,7 +299,7 @@ static void test_stop_race_and_duplicate_start(void)
     CHECK(g_core.state == FW_ST_CONTINUOUS && g_core.sid == sid);
 }
 
-/* F04: hardware prepare failures reach the caller as failure ACK + safe state */
+/* ZH: F04：硬件准备失败以 ACK FAULT + 安全状态返回调用方。 EN: F04: hardware prepare failures reach the caller as failure ACK + safe state. */
 static void test_target_prepare_failures(void)
 {
     uint16_t sid_before, next_before;
@@ -314,11 +319,11 @@ static void test_target_prepare_failures(void)
     CHECK(g_core.owner == 0u && g_core.next_sid == 9u);
     CHECK(count_data() == 0 && scan_is_armed() == 0);
     host_hal_dma_start_result = HAL_OK;
-    send_start(3u, 2u, 0u, 500000u);   /* retry with a fresh seq succeeds, sid restored */
+    send_start(3u, 2u, 0u, 500000u);   /* ZH: 新 seq 重试成功，sid 还原。 EN: retry with a fresh seq succeeds, sid restored. */
     CHECK(g_core.state == FW_ST_CONTINUOUS && g_core.sid == 9u);
 }
 
-/* ---------------- F03: DMA sequence / snapshot ownership ---------------- */
+/* ZH: F03：DMA 完成序号 / 快照所有权。 EN: F03: DMA sequence / snapshot ownership. */
 static void test_continuous_two_frames_and_wrap(void)
 {
     uint32_t t0, t1;
@@ -333,7 +338,7 @@ static void test_continuous_two_frames_and_wrap(void)
     CHECK(g_core.acquired == 1u && g_core.invalid_frame == 0u && count_data() == 1);
     CHECK(proto_rd32(g_cap[g_ncap-1].bytes + 12) == t0);
 
-    /* N=25: boundary at t0+2000 starts tick 0 of frame 1 */
+    /* ZH: N=25：t0+2000 的边界启动第1帧 tick0。 EN: N=25: boundary at t0+2000 starts tick 0 of frame 1. */
     bound(t0 + 2000u);
     for (k = 1; k <= 24; ++k) bound(t0 + 2000u + (uint32_t)k * 80u);
     complete(1u, t0 + 3921u, 1152u);
@@ -342,9 +347,9 @@ static void test_continuous_two_frames_and_wrap(void)
     CHECK(g_core.acquired == 2u && g_core.invalid_frame == 0u && count_data() == 2);
     t1 = proto_rd32(g_cap[g_ncap-1].bytes + 12);
     CHECK(t1 == t0 + 2000u);
-    CHECK(proto_rd32(g_cap[g_ncap-1].bytes + 8) == 1u);  /* DATA sequence 1 */
+    CHECK(proto_rd32(g_cap[g_ncap-1].bytes + 8) == 1u);  /* ZH: DATA 序号1。 EN: DATA sequence 1. */
 
-    /* 32-bit time wrap: t0 near 0xFFFFFF00; t_us must still come from the wrap arithmetic */
+    /* ZH: 32位时间回绕：t0 近0xFFFFFF00；t_us 仍须来自回绕算术。 EN: 32-bit time wrap: t0 near 0xFFFFFF00; t_us must still come from the wrap arithmetic. */
     setup(0xFFFFFF00u);
     send_start(1u, 2u, 0u, 500000u);
     t0 = host_now - 8u;
@@ -363,7 +368,7 @@ static void test_dma_delayed_half_frame_is_still_valid(void)
     send_start(1u, 2u, 0u, 500000u);
     t0 = host_now - 8u;
     frame_boundaries(t0, 24u);
-    /* DMA has advanced 200 halfwords into block 1: block 0 is still unowned-by-DMA. */
+    /* ZH: DMA 已进入块1 200个半字：块0仍不归 DMA 所有。 EN: DMA has advanced 200 halfwords into block 1: block 0 is still unowned-by-DMA. */
     complete(0u, t0 + 1921u, 400u);
     host_now = t0 + 2050u;
     scan_service(host_now);
@@ -378,8 +383,8 @@ static void test_dma_backlog_one_frame(void)
     send_start(1u, 2u, 0u, 500000u);
     t0 = host_now - 8u;
     frame_boundaries(t0, 24u);
-    complete(0u, t0 + 1921u, 576u);    /* seq 1 */
-    complete(1u, t0 + 1922u, 1152u);   /* seq 2: block 0 is being overwritten now */
+    complete(0u, t0 + 1921u, 576u);    /* ZH: seq1。 EN: seq 1. */
+    complete(1u, t0 + 1922u, 1152u);   /* ZH: seq2：块0正在被覆盖。 EN: seq 2: block 0 is being overwritten now. */
     scan_service(t0 + 1922u);
     CHECK(g_core.state == FW_ST_FAULT && g_core.fault == FW_FAULT_BACKLOG);
     CHECK(g_core.owner == 0u && g_core.sid == 0u);
@@ -394,9 +399,9 @@ static void test_dma_backlog_over_two_frames(void)
     send_start(1u, 2u, 0u, 500000u);
     t0 = host_now - 8u;
     frame_boundaries(t0, 24u);
-    complete(0u, t0 + 1921u, 576u);    /* seq 1 */
-    complete(1u, t0 + 1922u, 1152u);   /* seq 2 */
-    complete(0u, t0 + 1923u, 576u);    /* seq 3: block 0 overwritten again */
+    complete(0u, t0 + 1921u, 576u);    /* ZH: seq1。 EN: seq 1. */
+    complete(1u, t0 + 1922u, 1152u);   /* ZH: seq2。 EN: seq 2. */
+    complete(0u, t0 + 1923u, 576u);    /* ZH: seq3：块0再次被覆盖。 EN: seq 3: block 0 overwritten again. */
     scan_service(t0 + 1923u);
     CHECK(g_core.state == FW_ST_FAULT && g_core.fault == FW_FAULT_BACKLOG);
     CHECK(count_data() == 0 && g_core.acquired == 3u && g_core.invalid_frame == 3u);
@@ -411,7 +416,7 @@ static void test_dma_error_with_completion(void)
     t0 = host_now - 8u;
     frame_boundaries(t0, 24u);
     complete(0u, t0 + 1921u, 576u);
-    host_adc1.ISR |= ADC_ISR_OVR;       /* overrun and completed block at once */
+    host_adc1.ISR |= ADC_ISR_OVR;       /* ZH: 过载与完成块同时发生。 EN: overrun and completed block at once. */
     scan_service(t0 + 1921u);
     CHECK(g_core.state == FW_ST_FAULT && g_core.fault == FW_FAULT_ADC_DMA);
     CHECK(count_data() == 0 && g_core.adc_overrun == 1u && g_core.invalid_frame == 1u);
@@ -422,7 +427,7 @@ static void test_dma_error_with_completion(void)
     t0 = host_now - 8u;
     frame_boundaries(t0, 24u);
     complete(0u, t0 + 1921u, 576u);
-    HAL_ADC_ErrorCallback(&hadc1);       /* DMA error carries the same invalidation */
+    HAL_ADC_ErrorCallback(&hadc1);       /* ZH: DMA 错误同样使快照作废。 EN: DMA error carries the same invalidation. */
     scan_service(t0 + 1921u);
     CHECK(g_core.state == FW_ST_FAULT && g_core.fault == FW_FAULT_ADC_DMA);
     CHECK(count_data() == 0 && g_core.invalid_frame == 1u);
@@ -436,25 +441,25 @@ static void test_duplicate_completion_is_order_bad(void)
     t0 = host_now - 8u;
     frame_boundaries(t0, 24u);
     complete(0u, t0 + 1921u, 576u);
-    complete(0u, t0 + 1922u, 576u);     /* block 0 twice without block 1 -> order bad */
+    complete(0u, t0 + 1922u, 576u);     /* ZH: 块0两次没有块1 -> 顺序异常。 EN: block 0 twice without block 1 -> order bad. */
     scan_service(t0 + 1922u);
     CHECK(g_core.state == FW_ST_FAULT && g_core.fault == FW_FAULT_BACKLOG);
     CHECK(count_data() == 0 && g_core.invalid_frame == 2u);
 }
 
-/* ---------------- F05: safe ADC3 sampling window in a low-rate idle gap ------- */
+/* ZH: F05：低速 idle 隙中的安全 ADC3 采样窗。 EN: F05: safe ADC3 sampling window in a low-rate idle gap. */
 static void test_temp_window_gate(void)
 {
     uint32_t t0;
     setup(2600000u);
-    send_start(1u, 2u, 0u, 10000u);    /* 10 Hz -> N=1250 -> long idle gap */
+    send_start(1u, 2u, 0u, 10000u);    /* ZH: 10Hz -> N=1250 -> 长空闲隙。 EN: 10 Hz -> N=1250 -> long idle gap. */
     t0 = host_now - 8u;
     CHECK(scan_temp_window_available(20000u) == 0);
     frame_boundaries(t0, 24u);
-    CHECK(scan_temp_window_available(20000u) == 1);   /* 1226 ticks idle -> 98,080 us remain */
+    CHECK(scan_temp_window_available(20000u) == 1);   /* ZH: 1226tick 空闲 -> 剩98,080us。 EN: 1226 ticks idle -> 98,080 us remain. */
 
     setup(2700000u);
-    send_start(1u, 2u, 0u, 500000u);   /* 500 Hz -> only one idle tick (80 us) */
+    send_start(1u, 2u, 0u, 500000u);   /* ZH: 500Hz -> 仅一个空闲tick(80us)。 EN: 500 Hz -> only one idle tick (80 us). */
     t0 = host_now - 8u;
     CHECK(scan_temp_window_available(20000u) == 0);
     frame_boundaries(t0, 24u);

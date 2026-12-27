@@ -1,11 +1,6 @@
-"""Canonical host->board trace vectors built only by the formal encoders.
-
-These bytes are for offline hand-over / cross checking with the firmware
-agent.  They are never written to a physical port by this module.  Isolated
-over-limit requests are tagged and must only be sent to a simulated firmware
-under test.
-"""
+"ZH: 仅由正式编码器构建的规范主机->板跟踪向量。\n\n这些字节用于离线切换/与固件交叉检查\n代理。  它们永远不会被该模块写入物理端口。  隔离\n超限请求被标记并且只能发送到模拟固件\n正在测试中。\n\nEN: Canonical host->board trace vectors built only by the formal encoders.\n\nThese bytes are for offline hand-over / cross checking with the firmware\nagent.  They are never written to a physical port by this module.  Isolated\nover-limit requests are tagged and must only be sent to a simulated firmware\nunder test."
 from __future__ import annotations
+from .i18n import tr as _tr
 
 import json
 from pathlib import Path
@@ -13,7 +8,7 @@ from pathlib import Path
 from . import protocol as P
 
 L1_BOOT = 123
-L1_SID = 9       # the documented test-mode session id (dialogue.bin uses 9)
+L1_SID = 9       # the documented test-mode session id (dialogue.bin uses 9) | ZH: 记录的测试模式会话 ID（dialogue.bin 使用 9）
 
 
 def _entry(case, role, frame: P.Frame, **extra):
@@ -24,51 +19,51 @@ def _entry(case, role, frame: P.Frame, **extra):
 
 
 def host_trace_entries():
-    """Canonical requests from the formal encoders (boot=123, sid=9 for L1)."""
+    "ZH: 来自正式编码器的规范请求（L1 的 boot=123，sid=9）。\n\nEN: Canonical requests from the formal encoders (boot=123, sid=9 for L1)."
     e = []
     e.append(_entry("info_usb1", 1, P.encode_get_info(1),
-                    note="GET_INFO, seq=1, sid=0; expected INFO 12x12 / 1.2.0 / V1-mini / 温度源"))
+                    note=_tr("msg.9d98f9192ebd")))
     e.append(_entry("info_uart", 2, P.encode_get_info(1),
-                    note="同一板 USB2 应答 role=2；版本与 USB1 一致"))
+                    note=_tr("msg.1b27c7af9233")))
     e.append(_entry("get_temp_usb1", 1, P.encode_get_temp(42),
-                    note="GET_TEMP seq=42, sid=0；期望 TEMP 42.30 °C, sample 985000 us"))
+                    note=_tr("msg.ff025c4c6941")))
     e.append(_entry("get_temp_uart", 2, P.encode_get_temp(42)))
     e.append(_entry("start_usb1_p2_500hz", 1,
                     P.encode_start(2, L1_BOOT, P.MODE_P2, False, 1, 500000),
-                    expect="ACK OK, sid=9, actual=500000 mHz; 随后 306 B DATA"))
+                    expect=_tr("msg.a41285cfbf17")))
     e.append(_entry("ping_usb1_sid9", 1, P.encode_ping(3, L1_SID),
-                    expect="ACK OK，续期 500 ms 心跳"))
+                    expect=_tr("msg.28ddd0f86d8f")))
     e.append(_entry("status_usb1", 1, P.encode_get_status(4),
                     expect="STATUS: owner=1, mode=2, state=1"))
     e.append(_entry("stop_usb1_sid9", 1, P.encode_stop(5, L1_SID),
-                    expect="ACK OK，停机后 state=0 owner=0"))
+                    expect=_tr("msg.eea9b1ebde91")))
     e.append(_entry("start_usb1_single", 1,
                     P.encode_start(6, L1_BOOT, P.MODE_P2, True, 1, 0),
-                    expect="ACK OK，一帧 DATA 后自动空闲（若板为单次自动复位）"))
+                    expect=_tr("msg.cfe7a66b7323")))
     e.append(_entry("start_usb1_1khz_over_limit", 1,
                     P.encode_start(7, L1_BOOT, P.MODE_P2, False, 1, 1000000),
                     isolated=True,
-                    note="隔离限速测试：超过 max_acq=520833 mHz，期望 ACK RATE_LIMIT(3)；主机预检不会发送"))
+                    note=_tr("msg.ae3e6d268230")))
     e.append(_entry("uart_start_p2_500hz_over_limit", 2,
                     P.encode_start(2, L1_BOOT, P.MODE_P2, False, 1, 500000),
                     isolated=True,
-                    note="隔离的 UART 超限请求：UART 上限 10000 mHz，期望 ACK RATE_LIMIT(3)，不得送实物"))
+                    note=_tr("msg.75674bc72867")))
     e.append(_entry("uart_start_p2_10hz_legal", 2,
                     P.encode_start(3, L1_BOOT, P.MODE_P2, False, 1, 10000),
-                    expect="ACK OK，actual=10000 mHz，UART 合法低速"))
-    # Draft bidirectional simulation samples (model 0xFF01 only): 24x40 fixture sequence
+                    expect=_tr("msg.b45751193c0b")))
+    # Draft bidirectional simulation samples (model 0xFF01 only): 24x40 fixture sequence | ZH: 草稿双向仿真样本（仅限型号 0xFF01）：24x40 夹具序列
     e.append(_entry("sim24x40_info_fwd", 1, P.encode_get_info(1),
                     device="SIM 24x40 (model 0xFF01, boot=123)",
                     expect="INFO: minor=1, bidir TLVs 0x10-0x13, 24x40, map_id=9, profile 11 rev 7"))
     e.append(_entry("sim24x40_start_dir_fwd", 1,
                     P.encode_start_dir(2, L1_BOOT, P.MODE_P2, False, 1, 10000,
                                        9, 11, 7, 1),
-                    device="SIM 24x40", expect="ACK OK sid=31, 反扫前 FWD DATA 逻辑 24x40"))
+                    device="SIM 24x40", expect=_tr("msg.6ff35b07fb81")))
     e.append(_entry("sim24x40_info_rev", 1, P.encode_get_info(3), device="SIM 24x40"))
     e.append(_entry("sim24x40_start_dir_rev", 1,
                     P.encode_start_dir(4, L1_BOOT, P.MODE_P2, False, 1, 10000,
                                        9, 11, 7, 2),
-                    device="SIM 24x40", expect="ACK OK sid=32, REV DATA 与 FWD 逻辑坐标一致"))
+                    device="SIM 24x40", expect=_tr("msg.1099b16bdbd0")))
     e.append(_entry("sim24x40_ping_sid32", 1, P.encode_ping(5, 32), device="SIM 24x40"))
     e.append(_entry("sim24x40_stop_sid32", 1, P.encode_stop(6, 32), device="SIM 24x40"))
     return e
@@ -99,7 +94,7 @@ def read_trace(path):
 
 
 def verify_host_trace(path):
-    """Structural validation: every hex is exactly one CRC-valid host frame."""
+    "ZH: 结构验证：每个十六进制恰好是一个 CRC 有效的主机帧。\n\nEN: Structural validation: every hex is exactly one CRC-valid host frame."
     entries = read_trace(path)
     for d in entries:
         fr = d["_frame"]

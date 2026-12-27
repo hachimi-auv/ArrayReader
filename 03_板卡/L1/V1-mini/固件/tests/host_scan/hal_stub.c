@@ -9,7 +9,7 @@ DMA_Stream_TypeDef host_dma1_stream0;
 GPIO_TypeDef host_gpiod;
 uint32_t host_now = 0u;
 
-/* instrumentation read by test_scan_flow.c */
+/* ZH: test_scan_flow.c 读取的测量/注入接口。 EN: instrumentation read by test_scan_flow.c. */
 int host_hal_adc_init_calls = 0;
 int host_hal_adc_config_calls = 0;
 int host_hal_dma_init_calls = 0;

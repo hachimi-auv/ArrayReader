@@ -1,5 +1,6 @@
-"""Locate documentation, themes, examples and board data in source and frozen builds."""
+"ZH: 在源版本和冻结版本中查找文档、主题、示例和主板数据。\n\nEN: Locate documentation, themes, examples and board data in source and frozen builds."
 from __future__ import annotations
+from .i18n import tr as _tr
 
 import json
 import sys
@@ -11,7 +12,7 @@ def is_frozen() -> bool:
 
 
 def resource_base() -> Path:
-    """Frozen: <_MEIPASS>/resources.  Source: the platform root (shared read-only data)."""
+    "ZH: 冻结：<_MEIPASS>/资源。  来源：平台根（共享只读数据）。\n\nEN: Frozen: <_MEIPASS>/resources.  Source: the platform root (shared read-only data)."
     if is_frozen():
         return Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent)) / "resources"
     return Path(__file__).resolve().parents[3]
@@ -49,23 +50,44 @@ def licenses_dir() -> Path:
     return (resource_base() / "licenses") if is_frozen() else (resource_base() / "01_通用上位机" / "源码" / "assets" / "licenses")
 
 
+def i18n_dir() -> Path:
+    """ZH: 语言词表目录。 EN: Directory holding zh-CN/en-US message catalogs."""
+    if is_frozen():
+        return resource_base() / "i18n"
+    return Path(__file__).resolve().parent / "i18n_data"
+
+
 def read_json(path: Path):
     return json.loads(Path(path).read_text(encoding="utf-8-sig"))
 
 
+THEME_LOAD_ERRORS: list = []
+
+
 def load_themes() -> dict:
-    """Load the six bundled schemas=1 themes; never mutates source files."""
+    "ZH: 加载 schema=1 的捆绑主题，跳过损坏 JSON 并记录；永不改源文件。\n\nEN: Load bundled schema=1 themes, skipping/recording corrupt JSON; never mutates source files."
     out = {}
-    for path in sorted(themes_dir().glob("*.json")):
-        t = read_json(path)
-        if t.get("schema") != 1 or t.get("id") != path.stem or t.get("id") == "system":
-            continue
-        out[t["id"]] = t
+    THEME_LOAD_ERRORS.clear()
+    try:
+        paths = sorted(themes_dir().glob("*.json"))
+    except Exception:
+        paths = []
+    from .theme_contract import validate_theme
+    for path in paths:
+        try:
+            t = read_json(path)
+            errs = validate_theme(t, expected_id=path.stem)
+            if errs:
+                THEME_LOAD_ERRORS.append(path.name + ": " + "; ".join(errs))
+                continue
+            out[t["id"]] = t
+        except Exception as exc:
+            THEME_LOAD_ERRORS.append(path.name + ": " + type(exc).__name__)
     return out
 
 
 def load_workbench_catalog() -> dict:
-    """Read-only board/scheme/profile catalog for the offline workbench view."""
+    "ZH: 离线工作台视图的只读板/方案/配置文件目录。\n\nEN: Read-only board/scheme/profile catalog for the offline workbench view."
     boards, schemes, profiles = {}, {}, {}
     for path in sorted(boards_dir().rglob("*.json")):
         if path.name == "board.json" or path.parent.name == "SIM":

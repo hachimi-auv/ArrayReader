@@ -1,10 +1,6 @@
-"""Simulated firmware update transaction for authorised simulated targets only.
-
-Every stage records an explicit call counter.  Nothing here opens serial ports,
-talks to a bootloader or touches flash: it exists to exercise the authorisation
-state machine and recovery paths with a write-call recorder.
-"""
+"ZH: 仅针对授权模拟目标的模拟固件更新事务。\n\n每个阶段都会记录一个显式的调用计数器。  这里没有打开串行端口，\n与引导加载程序对话或接触闪存：它的存在是为了行使授权\n带有写调用记录器的状态机和恢复路径。\n\nEN: Simulated firmware update transaction for authorised simulated targets only.\n\nEvery stage records an explicit call counter.  Nothing here opens serial ports,\ntalks to a bootloader or touches flash: it exists to exercise the authorisation\nstate machine and recovery paths with a write-call recorder."
 from __future__ import annotations
+from .i18n import tr as _tr
 
 from dataclasses import dataclass, field
 
@@ -27,7 +23,7 @@ STAGES = ("quiesce", "identity_check", "enter_bootloader", "erase", "write_block
 
 
 class SimulatedUpdater:
-    """Writes only into a simulated ledger; never calls a real programmer."""
+    "ZH: 仅写入模拟账本；从不打电话给真正的程序员。\n\nEN: Writes only into a simulated ledger; never calls a real programmer."
 
     def __init__(self):
         self.total_calls = {s: 0 for s in STAGES}
@@ -43,57 +39,57 @@ class SimulatedUpdater:
         log = []
         gate = F.install_gate(device, target)
         if not gate.compatible:
-            out = UpdateOutcome("rejected", False, "；".join(gate.reasons) or "不允许安装",
+            out = UpdateOutcome("rejected", False, "；".join(gate.reasons) or _tr("msg.cbddb5b4cbc6"),
                                 0, calls, None, log)
             self.history.append(out)
             return out
         self._c(calls, "quiesce")
-        log.append("已请求停止采集并等待空闲（模拟）")
+        log.append(_tr("msg.c792bbd98745"))
         self._c(calls, "identity_check")
         uid_now = reenum_uid if reenum_uid is not None else device.get("uid_hex", "SIM-UID")
         expect = device.get("uid_hex", "SIM-UID")
         if uid_now != expect:
-            out = UpdateOutcome("target_changed", False, "再次核验失败：重枚举后的目标不是锁定板，禁止擦除",
+            out = UpdateOutcome("target_changed", False, _tr("msg.e799b563e6d9"),
                                 0, calls, None, log)
             self.history.append(out)
             return out
         if fault == "hash_fail":
-            out = UpdateOutcome("failed", False, "下载后被替换或摘要不符，禁止进入引导",
+            out = UpdateOutcome("failed", False, _tr("msg.fdac2959fd0b"),
                                 0, calls, None, log)
             self.history.append(out)
             return out
         if fault == "pre_erase":
-            out = UpdateOutcome("aborted", False, "擦除前安全检查失败，未写入",
+            out = UpdateOutcome("aborted", False, _tr("msg.0c90ffaa3cbf"),
                                 0, calls, None, log)
             self.history.append(out)
             return out
         self._c(calls, "enter_bootloader")
-        log.append("进入模拟引导环境，目标 UID 锁定")
+        log.append(_tr("msg.a805c8b0ff3d"))
         self._c(calls, "erase")
         self._c(calls, "write_blocks")
         if fault == "write_fail":
-            out = UpdateOutcome("failed", False, "模拟写入失败，保持旧版本", 1, calls, None, log)
+            out = UpdateOutcome("failed", False, _tr("msg.a4c371c1ef37"), 1, calls, None, log)
             self.history.append(out)
             return out
         if fault in ("power_loss_stage", "power_loss_after_stage"):
-            # one committed install transaction; newly written slot is intact but unconfirmed
+            # one committed install transaction; newly written slot is intact but unconfirmed | ZH: 一项已提交的安装事务；新写入的槽位完好但未经确认
             self._c(calls, "verify")
             out = UpdateOutcome("rolled_back", False,
-                                "模拟断电：未确认的新版未激活，已恢复旧版（未重复提交）",
+                                _tr("msg.050b562acd54"),
                                 1, calls, device.get("app_version"), log)
             self.history.append(out)
             return out
         self._c(calls, "verify")
         self._c(calls, "trial_boot")
         if fault == "trial_boot_fail":
-            log.append("试启动失败，回退到旧版本")
-            out = UpdateOutcome("rolled_back", False, "试启动失败，已回退旧版；禁止重复提交",
+            log.append(_tr("msg.00cb9f3f3330"))
+            out = UpdateOutcome("rolled_back", False, _tr("msg.8fc73da1cda8"),
                                 1, calls, device.get("app_version"), log)
             self.history.append(out)
             return out
         self._c(calls, "confirm")
-        log.append("重启后重新握手：版本、自检、空闲状态核验通过")
-        out = UpdateOutcome("success", True, "模拟升级成功；设备保持空闲，等待用户重新开始采集",
+        log.append(_tr("msg.cc3a062d99e9"))
+        out = UpdateOutcome("success", True, _tr("msg.980d4366f203"),
                             1, calls, target.get("version"), log)
         self.history.append(out)
         return out

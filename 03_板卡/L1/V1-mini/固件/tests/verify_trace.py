@@ -1,4 +1,8 @@
-"""独立验证 trace.jsonl：只用共用参考解析器（不调用固件代码）核对字节与语义。"""
+"""ZH: 独立验证 trace.jsonl：只用共用参考解析器（不调用固件代码）核对字节与语义。
+EN: Independently validate trace.jsonl: check bytes and semantics with only the shared
+reference parsers (no firmware code).
+"""
+
 from __future__ import annotations
 
 import argparse
@@ -14,11 +18,11 @@ EXAMPLES = ROOT / "02_通信与协议" / "examples"
 if str(EXAMPLES) not in sys.path:
     sys.path.insert(0, str(EXAMPLES))
 
-import protocol_v1 as P  # noqa: E402
+import protocol_v1 as P  # noqa: E402  # ZH: 共用参考解析器。 EN: shared reference parser.
 _V = json.loads((FW / "version.json").read_text(encoding="utf-8"))
 _APPVER, _HWREV = _V["app_version"], _V["hardware_revision"]
-import check_temperature as CT  # noqa: E402
-import resistance16 as R16  # noqa: E402
+import check_temperature as CT  # noqa: E402  # ZH: 共用温度解码。 EN: shared temperature decoder.
+import resistance16 as R16  # noqa: E402  # ZH: 共用 R16 参考。 EN: shared R16 reference.
 
 GET_TEMP, TEMP = 0x07, 0x87
 CASE_ACK = {
@@ -64,7 +68,8 @@ def main():
             nfail += 1
             print("FAIL:", msg)
 
-    # every line must have the four documented keys; direction/role domain valid
+    # ZH: 每行必须有文档规定的四个键；direction/role 取值合法。
+    # EN: every line must have the four documented keys; direction/role domain valid.
     for i, rr in enumerate(rows):
         ok(set(rr) == {"case", "role", "direction", "hex"}, "line %d keys" % (i + 1))
         ok(rr["role"] in (1, 2), "line %d role" % (i + 1))
@@ -84,7 +89,8 @@ def main():
         if rr["direction"] == "board_to_host":
             frames.setdefault(rr["case"], []).append((rr, ff[0]))
 
-    # ---- INFO from the two ports via the official read_info ---------------------
+    # ZH: 两口的 INFO，经官方 read_info 解析。
+    # EN: INFO from the two ports via the official read_info.
     info = {}
     for case_, role in (("info_usb", 1), ("info_uart", 2)):
         outs = frames.get(case_, [])
@@ -107,7 +113,8 @@ def main():
             ok(d["uid"] == info[1]["uid"] and d["boot"] == info[1]["boot"], "same board identity")
     ok(len(frames["info_usb"]) == 1 and len(frames["info_uart"]) == 1, "one INFO each")
 
-    # mode table check: both roles announce B and P2 only (no F), each bounded by max_port
+    # ZH: 模式表检查：两角色只公告 B 和 P2（无 F），且每条目 ≤ max_port。
+    # EN: mode table check: both roles announce B and P2 only (no F), each bounded by max_port.
     for role in (1, 2):
         mt = dict((t, v) for t, v in info[role]["tlv"] if t == 3)[3]
         entries = dict(struct.iter_unpack("<BI", mt))
@@ -116,7 +123,8 @@ def main():
         if role == 1:
             ok(entries == {1: 500000, 2: 500000}, "USB mode table")
 
-    # ---- TEMP byte-exact documented vector -------------------------------------
+    # ZH: TEMP 文档逐字节样例。
+    # EN: TEMP byte-exact documented vector.
     outs = frames["get_temp_init"]
     ok(len(outs) == 1 and outs[0][1].kind == TEMP and outs[0][1].seq == 41, "temp init response")
     ti = CT.decode(outs[0][1], info[1], role=1, seq=41)
@@ -134,7 +142,8 @@ def main():
                         role=1 if "uart" not in c else 2, seq=frames[c][0][1].seq)
         ok(got == {1: (0, 4230)}, c + " valid 4230")
 
-    # ---- ACK result / actual mhz / header sid ----------------------------------
+    # ZH: ACK 结果 / actual mHz / 帧头 sid。
+    # EN: ACK result / actual mhz / header sid.
     for case_, (result, mhz, sid) in CASE_ACK.items():
         outs = frames.get(case_, [])
         ok(len(outs) == 1, case_ + " one ACK")
@@ -153,7 +162,8 @@ def main():
             ok(f.sid == sid, case_ + " header sid")
             ok(f.sid != 0, case_ + " nonzero sid")
 
-    # ---- DATA frames ------------------------------------------------------------
+    # ZH: DATA 帧。
+    # EN: DATA frames.
     mat = (EXAMPLES / "matrix_306.bin").read_bytes()
     ok(frames["data_single_p2"][0][0]["hex"].upper() == mat.hex().upper(), "single DATA equals matrix_306.bin")
     seen_sids = {}
@@ -176,7 +186,8 @@ def main():
     ok(seen_sids.get(15) == [0], "single after timeout seq")
     ok(len(set(f.sid for c in CASE_DATA for f in [frames[c][0][1]])) == 5, "distinct session ids per capture")
 
-    # ---- STATUS counters / state machine checks --------------------------------
+    # ZH: STATUS 计数与状态机检查。
+    # EN: STATUS counters / state machine checks.
     def st(case_):
         outs = frames.get(case_, [])
         ok(len(outs) == 1 and outs[0][1].kind == P.STATUS_R, case_ + " status frame")
@@ -203,7 +214,8 @@ def main():
     ok(s["acquired"] == 6 and s["sent"] == 6, "status timeout counters")
     s = st("status_after_timeout") if "status_after_timeout" in frames else None
 
-    # all host requests must be structurally valid official frames
+    # ZH: 所有主机请求必须是结构合法的官方帧。
+    # EN: all host requests must be structurally valid official frames.
     for i, rr in enumerate(rows):
         if rr["direction"] == "host_to_board":
             blob = bytes.fromhex(rr["hex"])

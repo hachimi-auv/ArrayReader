@@ -1,4 +1,4 @@
-/* 自动生成，请改 version.json 后运行 python -B tools/gen_version.py。 */
+/* ZH: 自动生成；请改 version.json 后运行 python -B tools/gen_version.py。 EN: Auto-generated; edit version.json then run python -B tools/gen_version.py. */
 #ifndef L1_FW_VERSION_H
 #define L1_FW_VERSION_H
 

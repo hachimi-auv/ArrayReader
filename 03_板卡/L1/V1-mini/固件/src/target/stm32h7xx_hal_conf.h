@@ -1,3 +1,7 @@
+/* ZH: 本文件是 ST stm32h7xx_hal_conf_template.h 配置模板的工程副本，只改配置值；下面 ST 的版权/许可头原样保留，属第三方原文例外。
+ *     ZH 注释是本工程为可维护性补充的中文说明；EN 保留原模板注释文字。
+ * EN: Project copy of ST's stm32h7xx_hal_conf_template.h; configuration values only.
+ *     The ST copyright/licence header below is kept verbatim as a third-party-original exception. */
 /**
   ******************************************************************************
   * @file    stm32h7xx_hal_conf_template.h
@@ -18,7 +22,7 @@
   ******************************************************************************
   */
 
-/* Define to prevent recursive inclusion -------------------------------------*/
+/* ZH: 防止递归包含。 EN: Define to prevent recursive inclusion ------------------------------------- */
 #ifndef STM32H7xx_HAL_CONF_H
 #define STM32H7xx_HAL_CONF_H
 
@@ -26,13 +30,11 @@
  extern "C" {
 #endif
 
-/* Exported types ------------------------------------------------------------*/
-/* Exported constants --------------------------------------------------------*/
+/* ZH: 导出类型。 EN: Exported types ------------------------------------------------------------ */
+/* ZH: 导出常量。 EN: Exported constants -------------------------------------------------------- */
 
-/* ########################## Module Selection ############################## */
-/**
-  * @brief This is the list of modules to be used in the HAL driver
-  */
+/* ZH: 模块选择。 EN: ########################## Module Selection ############################## */
+/* ZH: HAL 驱动使用的模块列表。 EN: * @brief This is the list of modules to be used in the HAL driver */
 #define HAL_MODULE_ENABLED
 #define HAL_ADC_MODULE_ENABLED
 /* #define HAL_CEC_MODULE_ENABLED */
@@ -98,134 +100,111 @@
 /* #define HAL_USART_MODULE_ENABLED */
 /* #define HAL_WWDG_MODULE_ENABLED */
 
-/* ########################## Oscillator Values adaptation ####################*/
-/**
-  * @brief Adjust the value of External High Speed oscillator (HSE) used in your application.
-  *        This value is used by the RCC HAL module to compute the system frequency
-  *        (when HSE is used as system clock source, directly or through the PLL).
-  */
+/* ZH: 振荡器值适配。 EN: ########################## Oscillator Values adaptation #################### */
+/* ZH: 调整应用所用的外部高速振荡器(HSE)值。RCC HAL 模块用它计算系统频率（HSE 直接或经 PLL 作为系统时钟源时）。 EN: * @brief Adjust the value of External High Speed oscillator (HSE) used in your application. * This value is used by the RCC HAL module to compute the system frequency * (when HSE is used as system clock source, directly or through the PLL). */
 #if !defined  (HSE_VALUE)
-#define HSE_VALUE    (25000000UL) /*!< Value of the External oscillator in Hz */
+#define HSE_VALUE    (25000000UL) /* ZH: 外部振荡器频率值，单位 Hz。 EN: !< Value of the External oscillator in Hz */
 #endif /* HSE_VALUE */
 
 #if !defined  (HSE_STARTUP_TIMEOUT)
-  #define HSE_STARTUP_TIMEOUT    (100UL)   /*!< Time out for HSE start up, in ms */
+  #define HSE_STARTUP_TIMEOUT    (100UL)   /* ZH: HSE 启动超时，单位 ms。 EN: !< Time out for HSE start up, in ms */
 #endif /* HSE_STARTUP_TIMEOUT */
 
-/**
-  * @brief Internal  oscillator (CSI) default value.
-  *        This value is the default CSI value after Reset.
-  */
+/* ZH: 内部振荡器(CSI)默认值；这是复位后的默认 CSI 值。 EN: * @brief Internal oscillator (CSI) default value. * This value is the default CSI value after Reset. */
 #if !defined  (CSI_VALUE)
-  #define CSI_VALUE    (4000000UL) /*!< Value of the Internal oscillator in Hz*/
+  #define CSI_VALUE    (4000000UL) /* ZH: 内部振荡器频率值，单位 Hz。 EN: !< Value of the Internal oscillator in Hz */
 #endif /* CSI_VALUE */
 
-/**
-  * @brief Internal High Speed oscillator (HSI) value.
-  *        This value is used by the RCC HAL module to compute the system frequency
-  *        (when HSI is used as system clock source, directly or through the PLL).
-  */
+/* ZH: 内部高速振荡器(HSI)值。RCC HAL 模块用它计算系统频率（HSI 直接或经 PLL 作为系统时钟源时）。 EN: * @brief Internal High Speed oscillator (HSI) value. * This value is used by the RCC HAL module to compute the system frequency * (when HSI is used as system clock source, directly or through the PLL). */
 #if !defined  (HSI_VALUE)
-  #define HSI_VALUE    (64000000UL) /*!< Value of the Internal oscillator in Hz*/
+  #define HSI_VALUE    (64000000UL) /* ZH: 内部振荡器频率值，单位 Hz。 EN: !< Value of the Internal oscillator in Hz */
 #endif /* HSI_VALUE */
 
-/**
-  * @brief External Low Speed oscillator (LSE) value.
-  *        This value is used by the UART, RTC HAL module to compute the system frequency
-  */
+/* ZH: 外部低速振荡器(LSE)值。UART、RTC HAL 模块用它计算系统频率。 EN: * @brief External Low Speed oscillator (LSE) value. * This value is used by the UART, RTC HAL module to compute the system frequency */
 #if !defined  (LSE_VALUE)
-  #define LSE_VALUE    (32768UL) /*!< Value of the External oscillator in Hz*/
+  #define LSE_VALUE    (32768UL) /* ZH: 外部振荡器频率值，单位 Hz。 EN: !< Value of the External oscillator in Hz */
 #endif /* LSE_VALUE */
 
 
 #if !defined  (LSE_STARTUP_TIMEOUT)
-  #define LSE_STARTUP_TIMEOUT    (5000UL)   /*!< Time out for LSE start up, in ms */
+  #define LSE_STARTUP_TIMEOUT    (5000UL)   /* ZH: LSE 启动超时，单位 ms。 EN: !< Time out for LSE start up, in ms */
 #endif /* LSE_STARTUP_TIMEOUT */
 
 #if !defined  (LSI_VALUE)
-  #define LSI_VALUE  (32000UL)              /*!< LSI Typical Value in Hz*/
-#endif /* LSI_VALUE */                      /*!< Value of the Internal Low Speed oscillator in Hz
-                                              The real value may vary depending on the variations
-                                              in voltage and temperature.*/
+  #define LSI_VALUE  (32000UL)              /*!< ZH: LSI 典型频率值，单位 Hz。 EN: LSI Typical Value in Hz. */
+#endif /* LSI_VALUE */                      /* ZH: 内部低速振荡器频率典型值，单位 Hz；实际值会随电压与温度变化。 EN: !< Value of the Internal Low Speed oscillator in Hz The real value may vary depending on the variations in voltage and temperature. */
 
-/**
-  * @brief External clock source for I2S peripheral
-  *        This value is used by the I2S HAL module to compute the I2S clock source
-  *        frequency, this source is inserted directly through I2S_CKIN pad.
-  */
+/* ZH: I2S 外设的外部时钟源。I2S HAL 模块用它计算 I2S 时钟源频率；该源经 I2S_CKIN 引脚直接输入。 EN: * @brief External clock source for I2S peripheral * This value is used by the I2S HAL module to compute the I2S clock source * frequency, this source is inserted directly through I2S_CKIN pad. */
 #if !defined  (EXTERNAL_CLOCK_VALUE)
-  #define EXTERNAL_CLOCK_VALUE    12288000UL /*!< Value of the External clock in Hz*/
+  #define EXTERNAL_CLOCK_VALUE    12288000UL /* ZH: 外部时钟值，单位 Hz。 EN: !< Value of the External clock in Hz */
 #endif /* EXTERNAL_CLOCK_VALUE */
 
-/* Tip: To avoid modifying this file each time you need to use different HSE,
-   ===  you can define the HSE value in your toolchain compiler preprocessor. */
+/* ZH: 提示：若要每次换 HSE 都不改本文件，可在工具链编译器预处理宏中定义 HSE 值。 EN: Tip: To avoid modifying this file each time you need to use different HSE, === you can define the HSE value in your toolchain compiler preprocessor. */
 
-/* ########################### System Configuration ######################### */
-/**
-  * @brief This is the HAL system configuration section
-  */
-#define  VDD_VALUE                    (3300UL) /*!< Value of VDD in mv */
-#define  TICK_INT_PRIORITY            (0x0FUL) /*!< tick interrupt priority */
+/* ZH: 系统配置。 EN: ########################### System Configuration ######################### */
+/* ZH: HAL 系统配置段。 EN: * @brief This is the HAL system configuration section */
+#define  VDD_VALUE                    (3300UL) /*!< ZH: VDD 值，单位 mV。 EN: Value of VDD in mv. */
+#define  TICK_INT_PRIORITY            (0x0FUL) /*!< ZH: tick 中断优先级。 EN: tick interrupt priority. */
 #define  USE_RTOS                     0
-#define  USE_SD_TRANSCEIVER           0U       /*!< use uSD Transceiver */
-#define  USE_SPI_CRC                  1U       /*!< use CRC in SPI */
-#define  USE_FLASH_ECC                0U       /*!< use ECC error management in FLASH */
-#define  USE_SDIO_TRANSCEIVER         0U       /*!< use SDIO Transceiver */
-#define  SDIO_MAX_IO_NUMBER           7U       /*!< SDIO device support maximum IO number */
+#define  USE_SD_TRANSCEIVER           0U       /*!< ZH: 是否使用 uSD 收发器。 EN: use uSD Transceiver. */
+#define  USE_SPI_CRC                  1U       /*!< ZH: 是否在 SPI 中使用 CRC。 EN: use CRC in SPI. */
+#define  USE_FLASH_ECC                0U       /* ZH: 在 FLASH 中启用 ECC 错误管理。 EN: !< use ECC error management in FLASH */
+#define  USE_SDIO_TRANSCEIVER         0U       /*!< ZH: 是否使用 SDIO 收发器。 EN: use SDIO Transceiver. */
+#define  SDIO_MAX_IO_NUMBER           7U       /* ZH: SDIO 设备支持的最大 IO 数。 EN: !< SDIO device support maximum IO number */
 
-#define  USE_HAL_ADC_REGISTER_CALLBACKS     0U /* ADC register callback disabled     */
-#define  USE_HAL_CEC_REGISTER_CALLBACKS     0U /* CEC register callback disabled     */
-#define  USE_HAL_COMP_REGISTER_CALLBACKS    0U /* COMP register callback disabled    */
-#define  USE_HAL_CORDIC_REGISTER_CALLBACKS  0U /* CORDIC register callback disabled  */ 
-#define  USE_HAL_CRYP_REGISTER_CALLBACKS    0U /* CRYP register callback disabled    */
-#define  USE_HAL_DAC_REGISTER_CALLBACKS     0U /* DAC register callback disabled     */
-#define  USE_HAL_DCMI_REGISTER_CALLBACKS    0U /* DCMI register callback disabled    */
-#define  USE_HAL_DFSDM_REGISTER_CALLBACKS   0U /* DFSDM register callback disabled   */
-#define  USE_HAL_DMA2D_REGISTER_CALLBACKS   0U /* DMA2D register callback disabled   */
-#define  USE_HAL_DSI_REGISTER_CALLBACKS     0U /* DSI register callback disabled     */
-#define  USE_HAL_DTS_REGISTER_CALLBACKS     0U /* DTS register callback disabled     */
-#define  USE_HAL_ETH_REGISTER_CALLBACKS     0U /* ETH register callback disabled     */
-#define  USE_HAL_FDCAN_REGISTER_CALLBACKS   0U /* FDCAN register callback disabled   */
-#define  USE_HAL_FMAC_REGISTER_CALLBACKS    0U /* FMAC register callback disabled  */ 
-#define  USE_HAL_NAND_REGISTER_CALLBACKS    0U /* NAND register callback disabled    */
-#define  USE_HAL_NOR_REGISTER_CALLBACKS     0U /* NOR register callback disabled     */
-#define  USE_HAL_SDRAM_REGISTER_CALLBACKS   0U /* SDRAM register callback disabled   */
-#define  USE_HAL_SRAM_REGISTER_CALLBACKS    0U /* SRAM register callback disabled    */
-#define  USE_HAL_HASH_REGISTER_CALLBACKS    0U /* HASH register callback disabled    */
-#define  USE_HAL_HCD_REGISTER_CALLBACKS     0U /* HCD register callback disabled     */
-#define  USE_HAL_GFXMMU_REGISTER_CALLBACKS  0U /* GFXMMU register callback disabled  */
-#define  USE_HAL_HRTIM_REGISTER_CALLBACKS   0U /* HRTIM register callback disabled   */
-#define  USE_HAL_I2C_REGISTER_CALLBACKS     0U /* I2C register callback disabled     */
-#define  USE_HAL_I2S_REGISTER_CALLBACKS     0U /* I2S register callback disabled     */
-#define  USE_HAL_IRDA_REGISTER_CALLBACKS    0U /* IRDA register callback disabled    */
-#define  USE_HAL_JPEG_REGISTER_CALLBACKS    0U /* JPEG register callback disabled    */
-#define  USE_HAL_LPTIM_REGISTER_CALLBACKS   0U /* LPTIM register callback disabled   */
-#define  USE_HAL_LTDC_REGISTER_CALLBACKS    0U /* LTDC register callback disabled    */
-#define  USE_HAL_MDIOS_REGISTER_CALLBACKS   0U /* MDIO register callback disabled    */
-#define  USE_HAL_MMC_REGISTER_CALLBACKS     0U /* MMC register callback disabled     */
-#define  USE_HAL_OPAMP_REGISTER_CALLBACKS   0U /* MDIO register callback disabled    */
-#define  USE_HAL_OSPI_REGISTER_CALLBACKS    0U /* OSPI register callback disabled    */
-#define  USE_HAL_OTFDEC_REGISTER_CALLBACKS  0U /* OTFDEC register callback disabled  */
-#define  USE_HAL_PCD_REGISTER_CALLBACKS     0U /* PCD register callback disabled     */
-#define  USE_HAL_QSPI_REGISTER_CALLBACKS    0U /* QSPI register callback disabled    */
-#define  USE_HAL_RNG_REGISTER_CALLBACKS     0U /* RNG register callback disabled     */
-#define  USE_HAL_RTC_REGISTER_CALLBACKS     0U /* RTC register callback disabled     */
-#define  USE_HAL_SAI_REGISTER_CALLBACKS     0U /* SAI register callback disabled     */
-#define  USE_HAL_SD_REGISTER_CALLBACKS      0U /* SD register callback disabled      */
-#define  USE_HAL_SDIO_REGISTER_CALLBACKS    0U /* SDIO register callback disabled      */
-#define  USE_HAL_SMARTCARD_REGISTER_CALLBACKS  0U /* SMARTCARD register callback disabled */
-#define  USE_HAL_SPDIFRX_REGISTER_CALLBACKS 0U /* SPDIFRX register callback disabled */
-#define  USE_HAL_SMBUS_REGISTER_CALLBACKS   0U /* SMBUS register callback disabled   */
-#define  USE_HAL_SPI_REGISTER_CALLBACKS     0U /* SPI register callback disabled     */
-#define  USE_HAL_SWPMI_REGISTER_CALLBACKS   0U /* SWPMI register callback disabled   */
-#define  USE_HAL_TIM_REGISTER_CALLBACKS     0U /* TIM register callback disabled     */
-#define  USE_HAL_UART_REGISTER_CALLBACKS    0U /* UART register callback disabled    */
-#define  USE_HAL_USART_REGISTER_CALLBACKS   0U /* USART register callback disabled   */
-#define  USE_HAL_WWDG_REGISTER_CALLBACKS    0U /* WWDG register callback disabled    */
+#define  USE_HAL_ADC_REGISTER_CALLBACKS     0U /* ZH: 禁用 ADC 寄存器回调。 EN: ADC register callback disabled */
+#define  USE_HAL_CEC_REGISTER_CALLBACKS     0U /* ZH: 禁用 CEC 寄存器回调。 EN: CEC register callback disabled */
+#define  USE_HAL_COMP_REGISTER_CALLBACKS    0U /* ZH: 禁用 COMP 寄存器回调。 EN: COMP register callback disabled */
+#define  USE_HAL_CORDIC_REGISTER_CALLBACKS  0U /* ZH: 禁用 CORDIC 寄存器回调。 EN: CORDIC register callback disabled */ 
+#define  USE_HAL_CRYP_REGISTER_CALLBACKS    0U /* ZH: 禁用 CRYP 寄存器回调。 EN: CRYP register callback disabled */
+#define  USE_HAL_DAC_REGISTER_CALLBACKS     0U /* ZH: 禁用 DAC 寄存器回调。 EN: DAC register callback disabled */
+#define  USE_HAL_DCMI_REGISTER_CALLBACKS    0U /* ZH: 禁用 DCMI 寄存器回调。 EN: DCMI register callback disabled */
+#define  USE_HAL_DFSDM_REGISTER_CALLBACKS   0U /* ZH: 禁用 DFSDM 寄存器回调。 EN: DFSDM register callback disabled */
+#define  USE_HAL_DMA2D_REGISTER_CALLBACKS   0U /* ZH: 禁用 DMA2D 寄存器回调。 EN: DMA2D register callback disabled */
+#define  USE_HAL_DSI_REGISTER_CALLBACKS     0U /* ZH: 禁用 DSI 寄存器回调。 EN: DSI register callback disabled */
+#define  USE_HAL_DTS_REGISTER_CALLBACKS     0U /* ZH: 禁用 DTS 寄存器回调。 EN: DTS register callback disabled */
+#define  USE_HAL_ETH_REGISTER_CALLBACKS     0U /* ZH: 禁用 ETH 寄存器回调。 EN: ETH register callback disabled */
+#define  USE_HAL_FDCAN_REGISTER_CALLBACKS   0U /* ZH: 禁用 FDCAN 寄存器回调。 EN: FDCAN register callback disabled */
+#define  USE_HAL_FMAC_REGISTER_CALLBACKS    0U /* ZH: 禁用 FMAC 寄存器回调。 EN: FMAC register callback disabled */ 
+#define  USE_HAL_NAND_REGISTER_CALLBACKS    0U /* ZH: 禁用 NAND 寄存器回调。 EN: NAND register callback disabled */
+#define  USE_HAL_NOR_REGISTER_CALLBACKS     0U /* ZH: 禁用 NOR 寄存器回调。 EN: NOR register callback disabled */
+#define  USE_HAL_SDRAM_REGISTER_CALLBACKS   0U /* ZH: 禁用 SDRAM 寄存器回调。 EN: SDRAM register callback disabled */
+#define  USE_HAL_SRAM_REGISTER_CALLBACKS    0U /* ZH: 禁用 SRAM 寄存器回调。 EN: SRAM register callback disabled */
+#define  USE_HAL_HASH_REGISTER_CALLBACKS    0U /* ZH: 禁用 HASH 寄存器回调。 EN: HASH register callback disabled */
+#define  USE_HAL_HCD_REGISTER_CALLBACKS     0U /* ZH: 禁用 HCD 寄存器回调。 EN: HCD register callback disabled */
+#define  USE_HAL_GFXMMU_REGISTER_CALLBACKS  0U /* ZH: 禁用 GFXMMU 寄存器回调。 EN: GFXMMU register callback disabled */
+#define  USE_HAL_HRTIM_REGISTER_CALLBACKS   0U /* ZH: 禁用 HRTIM 寄存器回调。 EN: HRTIM register callback disabled */
+#define  USE_HAL_I2C_REGISTER_CALLBACKS     0U /* ZH: 禁用 I2C 寄存器回调。 EN: I2C register callback disabled */
+#define  USE_HAL_I2S_REGISTER_CALLBACKS     0U /* ZH: 禁用 I2S 寄存器回调。 EN: I2S register callback disabled */
+#define  USE_HAL_IRDA_REGISTER_CALLBACKS    0U /* ZH: 禁用 IRDA 寄存器回调。 EN: IRDA register callback disabled */
+#define  USE_HAL_JPEG_REGISTER_CALLBACKS    0U /* ZH: 禁用 JPEG 寄存器回调。 EN: JPEG register callback disabled */
+#define  USE_HAL_LPTIM_REGISTER_CALLBACKS   0U /* ZH: 禁用 LPTIM 寄存器回调。 EN: LPTIM register callback disabled */
+#define  USE_HAL_LTDC_REGISTER_CALLBACKS    0U /* ZH: 禁用 LTDC 寄存器回调。 EN: LTDC register callback disabled */
+#define  USE_HAL_MDIOS_REGISTER_CALLBACKS   0U /* ZH: 禁用 MDIO 寄存器回调。 EN: MDIO register callback disabled */
+#define  USE_HAL_MMC_REGISTER_CALLBACKS     0U /* ZH: 禁用 MMC 寄存器回调。 EN: MMC register callback disabled */
+#define  USE_HAL_OPAMP_REGISTER_CALLBACKS   0U /* ZH: 禁用 MDIO 寄存器回调。 EN: MDIO register callback disabled */
+#define  USE_HAL_OSPI_REGISTER_CALLBACKS    0U /* ZH: 禁用 OSPI 寄存器回调。 EN: OSPI register callback disabled */
+#define  USE_HAL_OTFDEC_REGISTER_CALLBACKS  0U /* ZH: 禁用 OTFDEC 寄存器回调。 EN: OTFDEC register callback disabled */
+#define  USE_HAL_PCD_REGISTER_CALLBACKS     0U /* ZH: 禁用 PCD 寄存器回调。 EN: PCD register callback disabled */
+#define  USE_HAL_QSPI_REGISTER_CALLBACKS    0U /* ZH: 禁用 QSPI 寄存器回调。 EN: QSPI register callback disabled */
+#define  USE_HAL_RNG_REGISTER_CALLBACKS     0U /* ZH: 禁用 RNG 寄存器回调。 EN: RNG register callback disabled */
+#define  USE_HAL_RTC_REGISTER_CALLBACKS     0U /* ZH: 禁用 RTC 寄存器回调。 EN: RTC register callback disabled */
+#define  USE_HAL_SAI_REGISTER_CALLBACKS     0U /* ZH: 禁用 SAI 寄存器回调。 EN: SAI register callback disabled */
+#define  USE_HAL_SD_REGISTER_CALLBACKS      0U /* ZH: 禁用 SD 寄存器回调。 EN: SD register callback disabled */
+#define  USE_HAL_SDIO_REGISTER_CALLBACKS    0U /* ZH: 禁用 SDIO 寄存器回调。 EN: SDIO register callback disabled */
+#define  USE_HAL_SMARTCARD_REGISTER_CALLBACKS  0U /* ZH: 禁用 SMARTCARD 寄存器回调。 EN: SMARTCARD register callback disabled */
+#define  USE_HAL_SPDIFRX_REGISTER_CALLBACKS 0U /* ZH: 禁用 SPDIFRX 寄存器回调。 EN: SPDIFRX register callback disabled */
+#define  USE_HAL_SMBUS_REGISTER_CALLBACKS   0U /* ZH: 禁用 SMBUS 寄存器回调。 EN: SMBUS register callback disabled */
+#define  USE_HAL_SPI_REGISTER_CALLBACKS     0U /* ZH: 禁用 SPI 寄存器回调。 EN: SPI register callback disabled */
+#define  USE_HAL_SWPMI_REGISTER_CALLBACKS   0U /* ZH: 禁用 SWPMI 寄存器回调。 EN: SWPMI register callback disabled */
+#define  USE_HAL_TIM_REGISTER_CALLBACKS     0U /* ZH: 禁用 TIM 寄存器回调。 EN: TIM register callback disabled */
+#define  USE_HAL_UART_REGISTER_CALLBACKS    0U /* ZH: 禁用 UART 寄存器回调。 EN: UART register callback disabled */
+#define  USE_HAL_USART_REGISTER_CALLBACKS   0U /* ZH: 禁用 USART 寄存器回调。 EN: USART register callback disabled */
+#define  USE_HAL_WWDG_REGISTER_CALLBACKS    0U /* ZH: 禁用 WWDG 寄存器回调。 EN: WWDG register callback disabled */
 
-/* ########################### Ethernet Configuration ######################### */
-#define ETH_TX_DESC_CNT         4U  /* number of Ethernet Tx DMA descriptors */
-#define ETH_RX_DESC_CNT         4U  /* number of Ethernet Rx DMA descriptors */
+/* ZH: 以太网配置。 EN: ########################### Ethernet Configuration ######################### */
+#define ETH_TX_DESC_CNT         4U  /* ZH: 以太网 Tx DMA 描述符数量。 EN: number of Ethernet Tx DMA descriptors */
+#define ETH_RX_DESC_CNT         4U  /* ZH: 以太网 Rx DMA 描述符数量。 EN: number of Ethernet Rx DMA descriptors */
 
 #define ETH_MAC_ADDR0    (0x02UL)
 #define ETH_MAC_ADDR1    (0x00UL)
@@ -234,18 +213,13 @@
 #define ETH_MAC_ADDR4    (0x00UL)
 #define ETH_MAC_ADDR5    (0x00UL)
 
-/* ########################## Assert Selection ############################## */
-/**
-  * @brief Uncomment the line below to expanse the "assert_param" macro in the
-  *        HAL drivers code
-  */
+/* ZH: 断言选择。 EN: ########################## Assert Selection ############################## */
+/* ZH: 取消下一行注释以展开 HAL 驱动代码中的 assert_param 宏。 EN: * @brief Uncomment the line below to expanse the "assert_param" macro in the * HAL drivers code */
 /* #define USE_FULL_ASSERT    1 */
 
 
-/* Includes ------------------------------------------------------------------*/
-/**
-  * @brief Include module's header file
-  */
+/* ZH: 包含。 EN: Includes ------------------------------------------------------------------ */
+/* ZH: 包含模块的头文件。 EN: * @brief Include module's header file */
 
 #ifdef HAL_RCC_MODULE_ENABLED
   #include "stm32h7xx_hal_rcc.h"
@@ -499,18 +473,11 @@
  #include "stm32h7xx_hal_hcd.h"
 #endif /* HAL_HCD_MODULE_ENABLED */
 
-/* Exported macro ------------------------------------------------------------*/
+/* ZH: 导出宏。 EN: Exported macro ------------------------------------------------------------ */
 #ifdef  USE_FULL_ASSERT
-/**
-  * @brief  The assert_param macro is used for function's parameters check.
-  * @param  expr: If expr is false, it calls assert_failed function
-  *         which reports the name of the source file and the source
-  *         line number of the call that failed.
-  *         If expr is true, it returns no value.
-  * @retval None
-  */
+/* ZH: assert_param 宏用于函数参数检查。expr 为假时调用 assert_failed，报告失败调用的源文件名和行号；为真无返回值。@retval 无。 EN: * @brief The assert_param macro is used for function's parameters check. * @param expr: If expr is false, it calls assert_failed function * which reports the name of the source file and the source * line number of the call that failed. * If expr is true, it returns no value. * @retval None */
   #define assert_param(expr) ((expr) ? (void)0U : assert_failed((uint8_t *)__FILE__, __LINE__))
-/* Exported functions ------------------------------------------------------- */
+/* ZH: 导出函数。 EN: Exported functions ------------------------------------------------------- */
   void assert_failed(uint8_t *file, uint32_t line);
 #else
   #define assert_param(expr) ((void)0U)

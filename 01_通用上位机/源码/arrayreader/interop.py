@@ -1,10 +1,4 @@
-"""Independent decode report for a host<->board trace JSONL (both directions).
-
-Usage: python -m arrayreader.interop TRACE.jsonl [--out report.json]
-
-This is the host side's formal parser path: CRC/framing -> INFO/TLV/semver ->
-ACK/authorization/rate -> TEMP semantics -> R16 matrix/quality.
-"""
+"ZH: 主机 <-> 板跟踪 JSONL（双向）的独立解码报告。\n\n用法： python -m arrayreader.interop TRACE.jsonl [--out report.json]\n\n这是主机端的正式解析器路径：CRC/framing -> INFO/TLV/semver ->\nACK/授权/速率 -> TEMP 语义 -> R16 矩阵/质量。\n\nEN: Independent decode report for a host<->board trace JSONL (both directions).\n\nUsage: python -m arrayreader.interop TRACE.jsonl [--out report.json]\n\nThis is the host side's formal parser path: CRC/framing -> INFO/TLV/semver ->\nACK/authorization/rate -> TEMP semantics -> R16 matrix/quality."
 from __future__ import annotations
 
 import json
@@ -32,7 +26,7 @@ def _summarise_info(info: P.Info):
 
 
 def analyse(path):
-    """Decode every line and produce an evidence-grade report (no hardware)."""
+    "ZH: 解码每一行并生成证据级报告（无硬件）。\n\nEN: Decode every line and produce an evidence-grade report (no hardware)."
     lines = []
     for i, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
         if not line.strip():
@@ -94,7 +88,7 @@ def analyse(path):
                "ack": [x["ack"] for x in lines if "ack" in x],
                "temps": [x for x in lines if "temps" in x],
                "data": [x for x in lines if "points" in x]}
-    # semantic flags used for acceptance evidence
+    # semantic flags used for acceptance evidence | ZH: 用于接受证据的语义标志
     flags = {"rate_limit_observed": any(
         x.get("ack", {}).get("result") == P.ACK_RATE_LIMIT for x in lines),
         "ack_ok_observed": any(x.get("ack", {}).get("result") == 0 for x in lines),

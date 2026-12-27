@@ -1,10 +1,7 @@
-"""ArrayReader main workbench window.
-
-One generic window for all board profiles.  No hardware writes here: real
-sessions send protocol read commands only; firmware install is never offered
-for a board without verified update capability.
-"""
+"ZH: ArrayReader 主工作台窗口。\n\n所有板配置文件的一个通用窗口。  这里没有硬件写入：真实\n会话仅发送协议读取命令；从未提供固件安装\n对于没有经过验证的更新功能的主板。\n\nEN: ArrayReader main workbench window.\n\nOne generic window for all board profiles.  No hardware writes here: real\nsessions send protocol read commands only; firmware install is never offered\nfor a board without verified update capability."
 from __future__ import annotations
+from ..i18n import tr as _tr
+from .. import i18n as _i18n
 
 import html
 import json
@@ -19,7 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from PySide6.QtCore import (Qt, QTimer, QSettings, QPointF, QRectF, QSize, QUrl,
-                            QStandardPaths, QEvent)
+                            QStandardPaths, QEvent, QLocale)
 from PySide6.QtGui import (QAction, QColor, QFont, QKeySequence, QShortcut, QPainter,
                            QPixmap, QImage, QGuiApplication, QDesktopServices)
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
@@ -45,19 +42,49 @@ from .theme import (load_all as load_themes, theme_names, resolve, icon,
 from .widgets import HeatmapWidget, LinePlot
 from ..version import APP_NAME, APP_VERSION, PROTOCOL_VERSION, ORGANIZATION
 
+
+# ZH: 构造函数若收到 tr() 的带消息-ID 字符串则记录显式绑定；普通用户字符串不会。
+# EN: Constructors record an explicit binding only when given a message-ID-tagged tr() string; plain user text never binds.
+def _record_ctor_text(widget, kind, args, kwargs):
+    for a in list(args) + list(kwargs.values()):
+        _i18n.record_translated_binding(widget, kind, None, a)
+
+
+class _BoundQLabel(QLabel):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        _record_ctor_text(self, "text", args, kwargs)
+
+
+class _BoundQPushButton(QPushButton):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        _record_ctor_text(self, "text", args, kwargs)
+
+
+class _BoundQCheckBox(QCheckBox):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        _record_ctor_text(self, "text", args, kwargs)
+
+
+QLabel = _BoundQLabel
+QPushButton = _BoundQPushButton
+QCheckBox = _BoundQCheckBox
+
 PAGE_WELCOME, PAGE_HEAT, PAGE_TREND, PAGE_CAL, PAGE_REC, PAGE_HEALTH, PAGE_DIAG, PAGE_FW, PAGE_HELP = range(9)
-PAGE_NAMES = ["开始", "热图", "趋势", "标定", "记录", "健康", "诊断", "固件", "帮助"]
-PAGE_TITLES = ["开始", "电阻热图", "选点趋势", "压力标定", "记录与回放", "设备健康",
-               "诊断", "固件中心", "帮助"]
+PAGE_NAMES = [_tr("msg.79cc871ca992"), _tr("msg.bc43f84d3913"), _tr("msg.376df657e6c7"), _tr("msg.a2ae3ee8e5d2"), _tr("msg.9058a1c2c59e"), _tr("msg.28ff5ffe95bb"), _tr("msg.e0b478941707"), _tr("msg.77cbfc012be0"), _tr("msg.adf465ebf0e6")]
+PAGE_TITLES = [_tr("msg.79cc871ca992"), _tr("msg.66606228cf51"), _tr("msg.d261a2c42b5c"), _tr("msg.992ad26bdbfa"), _tr("msg.014a69a35799"), _tr("msg.de62d2da5d06"),
+               _tr("msg.e0b478941707"), _tr("msg.7cd8dfb23fa9"), _tr("msg.adf465ebf0e6")]
 
 STATE_CN = {
-    "idle": "待采集", "starting": "启动中", "waiting_first": "已启动，等待首帧",
-    "capturing": "采集中", "stopping": "停止待确认", "stop_unconfirmed": "停止未确认",
-    "lost": "数据流中断", "disconnected": "已断开",
+    "idle": _tr("msg.c51d50bc7305"), "starting": _tr("msg.7e0798ca5201"), "waiting_first": _tr("msg.296088b7cb72"),
+    "capturing": _tr("msg.b5de8dcb9458"), "stopping": _tr("msg.5ca83fba6dc0"), "stop_unconfirmed": _tr("msg.42ef8b15a878"),
+    "lost": _tr("msg.dba858337545"), "disconnected": _tr("msg.3ed4150b7e9e"),
 }
-TEMP_STATUS_CN = {0: "有效", 1: "初始化中", 2: "未接入", 3: "采样故障", 4: "校准异常",
-                  5: "超范围", 6: "已过期", -1: "等待读数"}
-TEMP_KIND_NAME = {1: "MCU 结温", 2: "传感器温度", 3: "AFE/PCB 温度", 4: "环境温度", 5: "FPGA 结温"}
+TEMP_STATUS_CN = {0: _tr("msg.ad385d382a9a"), 1: _tr("msg.fb0309dda465"), 2: _tr("msg.38093d864b7e"), 3: _tr("msg.92ef5e7e19e1"), 4: _tr("msg.3f576cf3135a"),
+                  5: _tr("msg.f62884129e00"), 6: _tr("msg.1354374f768e"), -1: _tr("msg.1895545a3c86")}
+TEMP_KIND_NAME = {1: _tr("msg.c8b5d759d78d"), 2: _tr("msg.8f4d904f89f6"), 3: _tr("msg.e9863004f345"), 4: _tr("msg.31bfce0c0b64"), 5: _tr("msg.a2f2c9ecfff2")}
 
 
 def fmt_time(ts=None) -> str:
@@ -68,10 +95,10 @@ def fmt_age(sec: float) -> str:
     if sec is None:
         return "—"
     if sec < 1.5:
-        return f"{sec:.1f} s 前"
+        return _tr("msg.1ea4b1380c79", _0=sec)
     if sec < 120:
-        return f"{sec:.0f} s 前"
-    return f"{sec / 60:.1f} min 前"
+        return _tr("msg.76fd4c1dac68", _0=sec)
+    return _tr("msg.be445534b585", _0=sec / 60)
 
 
 def short_uid(uid_hex: str) -> str:
@@ -80,16 +107,44 @@ def short_uid(uid_hex: str) -> str:
 
 class MainWindow(QMainWindow):
     def __init__(self, settings: QSettings | None = None, *, engine: Engine | None = None,
-                 firmware_service: FirmwareService | None = None):
+                 firmware_service: FirmwareService | None = None, language: str | None = None):
         super().__init__()
         self.settings = settings if settings is not None else QSettings(
             QSettings.IniFormat)
+        # ZH: 首个窗口创建前解析语言，避免闪出另一种语言。
+        # EN: Resolve language before the first window exists so no wrong-language flash occurs.
+        saved_lang = str(self.settings.value('ui/language', '') or '')
+        ov = self._read_language_override()
+        chosen_lang, self.language_source = _i18n.choose_startup_language(
+            saved=saved_lang, installer=self._read_installer_language(),
+            system=QLocale.system().name(), forced=language, override=ov)
+        _i18n.set_language(chosen_lang)
+        if self.language_source == 'override' and language is None:
+            # ZH: 升级时勾选“同时修改应用语言”的明确意愿 → 写为显式偏好并消费一次性文件。
+            # EN: Explicit installer upgrade choice → persist as saved preference, consume one-shot file.
+            self.settings.setValue('ui/language', chosen_lang); self.settings.sync()
+            try:
+                p = self._install_language_file().with_name('language_override.txt')
+                if p.is_file(): p.unlink()
+            except Exception:
+                pass
         self.themes = load_themes()
+        self._theme_resource_warning = ""
+        self._theme_resource_problem = None
+        self._theme_resource_errors = list(getattr(resources, "THEME_LOAD_ERRORS", []))
         if not self.themes:
-            from .ui import theme as theme_mod
-            self.themes = {k: {"name": k, "colors": {k2: "#808080" for k2 in theme_mod.COLOR_KEYS},
-                               "kind": "light", "id": k}
-                           for k in ("graphite", "paper")}
+            # ZH: 资源缺失时使用编译进程序的最小主题（不再是同色占位），并明确提示。
+            # EN: With missing resources use compiled-in minimal themes (not all-grey placeholders) and warn.
+            from . import theme as theme_mod
+            self.themes = theme_mod.minimal_themes()
+            self._theme_resource_problem = ("missing", 0)
+            self._theme_resource_warning = _tr("ui.theme.fallback_missing")
+        elif len(self.themes) < 6:
+            self._theme_resource_problem = ("partial", len(self.themes))
+            self._theme_resource_warning = _tr("ui.theme.fallback_partial", _0=len(self.themes))
+        elif self._theme_resource_errors:
+            self._theme_resource_problem = ("errors", len(self._theme_resource_errors))
+            self._theme_resource_warning = _tr("ui.theme.fallback_errors", _0=", ".join(self._theme_resource_errors))
         self.theme_id = str(self.settings.value("theme", "system") or "system")
         if self.theme_id not in self.themes and self.theme_id != "system":
             self.theme_id = "system"
@@ -120,11 +175,15 @@ class MainWindow(QMainWindow):
         self._closed = False
         self._help_entries = []
         self._help_loaded = False
+        self._help_current_id = None
         self._force_tree = True
         self._last_fw_ctx_sig = None
         self._replay_speed = 1.0
         self._pending_arrow = False
+        _i18n.begin_binding_capture()
         self._build_ui()
+        if self._theme_resource_warning:
+            self._log("WARN", _tr("msg.e848ddd48253"), self._theme_resource_warning)
         self._restore_settings()
         self._bind_shortcuts()
         self._apply_theme(self.theme_id, persist=False)
@@ -136,8 +195,9 @@ class MainWindow(QMainWindow):
         self.engine.start()
         self._set_page(PAGE_WELCOME if not self.engine.boards else PAGE_HEAT)
         self.refresh()
+        self._text_bindings = _i18n.end_binding_capture()
 
-    # ------------------------------------------------------------------ UI helpers
+    # ------------------------------------------------------------------ UI helpers | ZH: ------------------------------------------------------------------ UI 助手
     def _btn(self, parent, text="", ico=None, tip="", callback=None, role="", checkable=False):
         b = QPushButton(text)
         if role:
@@ -169,9 +229,17 @@ class MainWindow(QMainWindow):
         lay.setSpacing(spacing)
         return lay
 
-    # ------------------------------------------------------------------ build top-level
+    # ------------------------------------------------------------------ build top-level | ZH: ------------------------------------------------------------------ 打造顶级
+    def _sync_language_buttons(self):
+        # ZH: 欢迎页的语言按钮用 ✓ 明确标出当前项。
+        # EN: The welcome-page language buttons mark the active language with a check mark.
+        for code, btn in getattr(self, "language_buttons", {}).items():
+            on = code == _i18n.current_language()
+            btn.setChecked(on)
+            btn.setText(_i18n.LANGUAGE_NAMES[code] + (" ✓" if on else ""))
+
     def _build_ui(self):
-        self.setWindowTitle(f"ArrayReader  ·  阵列读出工作台  {APP_VERSION}")
+        self.setWindowTitle(_tr("msg.8ed7a436a8cd", _0=APP_VERSION))
         self.setMinimumSize(520, 360)
         root = QWidget()
         root.setObjectName("root")
@@ -180,7 +248,7 @@ class MainWindow(QMainWindow):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
 
-        # ---- top bar
+        # ---- top bar | ZH: ---- 顶栏
         self.top = QFrame()
         self.top.setObjectName("top")
         top = QHBoxLayout(self.top)
@@ -188,37 +256,37 @@ class MainWindow(QMainWindow):
         top.setSpacing(5)
         self.logo_btn = QPushButton(" ArrayReader")
         self.logo_btn.setFlat(True)
-        self.logo_btn.setToolTip("返回开始页")
+        self.logo_btn.setToolTip(_tr("msg.7b4e49131017"))
         self.logo_btn.clicked.connect(lambda: self._set_page(PAGE_WELCOME))
         top.addWidget(self.logo_btn)
-        self.badge = self._label("离线", "badge")
-        self.badge.setToolTip("数据来源标记（实测 / 模拟 / 历史 / 演示）")
+        self.badge = self._label(_tr("msg.211357d22f4d"), "badge")
+        self.badge.setToolTip(_tr("msg.694ddcdc9a62"))
         top.addWidget(self.badge)
-        self.search_btn = self._btn(top, "搜索命令  Ctrl+Shift+P", "search",
-                                    "命令面板 Ctrl+Shift+P", lambda: self._open_palette(), "paletteButton")
+        self.search_btn = self._btn(top, _tr("msg.f339b6438fd1"), "search",
+                                    _tr("msg.c566fd18de95"), lambda: self._open_palette(), "paletteButton")
         top.addStretch(1)
         self.cur_label = self._label("", "small")
         top.addWidget(self.cur_label)
         self.top_version = QPushButton("")
         self.top_version.setObjectName("link")
-        self.top_version.setToolTip("当前运行固件版本 · 点击打开本板固件中心")
+        self.top_version.setToolTip(_tr("msg.fc7efc13c657"))
         self.top_version.clicked.connect(self._open_current_fw_center)
         self.top_version.setVisible(False)
         self.top_version.setMaximumWidth(230)
         top.addWidget(self.top_version)
-        self.main_btn = self._btn(top, "开始", "play", "开始或停止当前板采集", self._main_action, "mainAction")
-        self.record_btn = self._btn(top, "记录", "record", "开始或结束原始记录", self._toggle_record)
-        self.theme_btn = self._btn(top, "主题", "palette", "颜色主题  Ctrl+K Ctrl+T", self._open_theme_picker)
-        self.help_btn = self._btn(top, "帮助 F1", "help", "打开当前页帮助 (F1)", self._context_help)
+        self.main_btn = self._btn(top, _tr("msg.79cc871ca992"), "play", _tr("msg.3d1d2d6aefc5"), self._main_action, "mainAction")
+        self.record_btn = self._btn(top, _tr("msg.9058a1c2c59e"), "record", _tr("msg.02b32285aa34"), self._toggle_record)
+        self.theme_btn = self._btn(top, _tr("msg.e848ddd48253"), "palette", _tr("msg.9656266a95ee"), self._open_theme_picker)
+        self.help_btn = self._btn(top, _tr("msg.bf939021425b"), "help", _tr("msg.d96a96b619b4"), self._context_help)
         outer.addWidget(self.top)
 
-        # ---- body
+        # ---- body | ZH:  -  -  身体
         body = QHBoxLayout()
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(0)
         outer.addLayout(body, 1)
 
-        # activity rail
+        # activity rail | ZH: 活动轨道
         self.rail = QFrame()
         self.rail.setObjectName("rail")
         self.rail.setFixedWidth(46)
@@ -227,8 +295,8 @@ class MainWindow(QMainWindow):
         rl.setSpacing(1)
         self.rail_buttons = []
         rail_icons = ["logo", "map", "wave", "calib", "records", "temp", "log", "shield", "help"]
-        rail_tips = ["开始页", "电阻热图", "选点趋势", "压力标定", "记录与回放",
-                     "设备健康 (温度)", "诊断", "固件中心", "帮助 F1"]
+        rail_tips = [_tr("msg.21ffed0040a2"), _tr("msg.66606228cf51"), _tr("msg.d261a2c42b5c"), _tr("msg.992ad26bdbfa"), _tr("msg.014a69a35799"),
+                     _tr("msg.770bc7341ab1"), _tr("msg.e0b478941707"), _tr("msg.7cd8dfb23fa9"), _tr("msg.bf939021425b")]
         for i, (ic, tip) in enumerate(zip(rail_icons, rail_tips)):
             b = QPushButton()
             b.setObjectName("railButton")
@@ -247,12 +315,12 @@ class MainWindow(QMainWindow):
         self.rail_settings.setFixedSize(44, 42)
         self.rail_settings.setIcon(icon("settings", self.colors.get("text", "#222222")))
         self.rail_settings.setIconSize(QSize(20, 20))
-        self.rail_settings.setToolTip("首选项 / 颜色主题  Ctrl+,")
+        self.rail_settings.setToolTip(_tr("msg.07ea2267ad15"))
         self.rail_settings.clicked.connect(self._open_theme_picker)
         rl.addWidget(self.rail_settings)
         body.addWidget(self.rail)
 
-        # main horizontal splitter (side + right)
+        # main horizontal splitter (side + right) | ZH: 主水平分离器（侧面+右侧）
         self.hsplit = QSplitter(Qt.Horizontal)
         self.hsplit.setHandleWidth(2)
         self.hsplit.setChildrenCollapsible(False)
@@ -273,7 +341,7 @@ class MainWindow(QMainWindow):
         self.page_sub = self._label("", "small")
         self.page_sub.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         header.addWidget(self.page_sub, 1)
-        self.help_inline = self._btn(header, "F1 本页帮助", None, "打开当前页离线帮助", self._context_help, "link")
+        self.help_inline = self._btn(header, _tr("msg.9be774c9f42e"), None, _tr("msg.335eb79e60ab"), self._context_help, "link")
         rlay.addLayout(header)
 
         self.vsplit = QSplitter(Qt.Vertical)
@@ -291,7 +359,7 @@ class MainWindow(QMainWindow):
         self._build_statusbar()
         outer.addWidget(self.statusbar)
 
-    # ------------------------------------------------------------------ sidebar
+    # ------------------------------------------------------------------ sidebar | ZH: ------------------------------------------------------------------ 侧边栏
     def _build_sidebar(self):
         self.side = QWidget()
         self.side.setMinimumWidth(215)
@@ -299,7 +367,7 @@ class MainWindow(QMainWindow):
         sl = QVBoxLayout(self.side)
         sl.setContentsMargins(8, 4, 8, 6)
         sl.setSpacing(4)
-        sl.addWidget(self._label("设备", "small"))
+        sl.addWidget(self._label(_tr("msg.01f2c16cda65"), "small"))
         self.tree = QTreeWidget()
         self.tree.setHeaderHidden(True)
         self.tree.setIndentation(12)
@@ -313,20 +381,20 @@ class MainWindow(QMainWindow):
         sl.addWidget(self.tree, 1)
 
         row = QHBoxLayout()
-        self.btn_experience = QPushButton("离线体验")
+        self.btn_experience = QPushButton(_tr("msg.32486aa113e6"))
         self.btn_experience.setObjectName("primary")
-        self.btn_experience.setToolTip("添加模拟 L1 与 SIM 24×40，不访问串口")
+        self.btn_experience.setToolTip(_tr("msg.61b42af9cfe2"))
         self.btn_experience.clicked.connect(self._experience_offline)
         row.addWidget(self.btn_experience)
         self.btn_add_sim = QToolButton()
-        self.btn_add_sim.setText("添加模拟 ▾")
+        self.btn_add_sim.setText(_tr("msg.3afa04ba8d4e"))
         self.btn_add_sim.setPopupMode(QToolButton.InstantPopup)
         menu = QMenu(self.btn_add_sim)
-        for label, preset in (("L1 · 仅 USB1", "l1_usb1"), ("L1 · 仅 USB2", "l1_usb2"),
-                              ("L1 · 同板双口", "l1_dual"), ("L1 · 第二块（v1.3.0）", "l1_b"),
-                              ("SIM · 2×3 双向", "sim23"), ("SIM · 24×40 双向", "sim24"),
-                              ("SIM · 32×32 交错", "sim32"), ("SIM · 100×100", "sim100"),
-                              ("L1 · 旧固件 无版本/温度", "l1_old")):
+        for label, preset in ((_tr("msg.521946ca0df8"), "l1_usb1"), (_tr("msg.081b0b0c8487"), "l1_usb2"),
+                              (_tr("msg.3cab369e23b0"), "l1_dual"), (_tr("msg.506ed6298441"), "l1_b"),
+                              (_tr("msg.cf53ca709702"), "sim23"), (_tr("msg.7a3cd59d7ef4"), "sim24"),
+                              (_tr("msg.693fd3baafc9"), "sim32"), ("SIM · 100×100", "sim100"),
+                              (_tr("msg.929e3ef0b559"), "l1_old")):
             act = menu.addAction(label)
             act.triggered.connect(lambda checked=False, p=preset: self._add_sim_preset(p))
         self.btn_add_sim.setMenu(menu)
@@ -334,48 +402,48 @@ class MainWindow(QMainWindow):
         sl.addLayout(row)
 
         row2 = QHBoxLayout()
-        self.btn_connect_serial = QPushButton("连接设备…")
-        self.btn_connect_serial.setToolTip("手动选择串口并握手（不会扫描其他端口）")
+        self.btn_connect_serial = QPushButton(_tr("msg.3666ebc46463"))
+        self.btn_connect_serial.setToolTip(_tr("msg.cbfa5db3c521"))
         self.btn_connect_serial.clicked.connect(self._open_device_dialog)
         row2.addWidget(self.btn_connect_serial)
-        self.btn_open_record = QPushButton("打开记录…")
+        self.btn_open_record = QPushButton(_tr("msg.6b24219aab3a"))
         self.btn_open_record.clicked.connect(self._open_record_dialog)
         row2.addWidget(self.btn_open_record)
         sl.addLayout(row2)
 
         row3 = QHBoxLayout()
-        row3.addWidget(self._label("演示", "small"))
-        for nm, fn in (("V1 对话", "dialogue.bin"), ("2×3 双向", "sim_2x3_both.bin"),
-                       ("24×40 双向", "sim_24x40_both.bin")):
+        row3.addWidget(self._label(_tr("msg.b7518ad52fb7"), "small"))
+        for nm, fn in ((_tr("msg.5181316d90b6"), "dialogue.bin"), (_tr("msg.638b70041b8d"), "sim_2x3_both.bin"),
+                       (_tr("msg.5b1268fc8c6f"), "sim_24x40_both.bin")):
             b = QPushButton(nm)
             b.setObjectName("link")
-            b.setToolTip("打开离线演示 " + fn + "（合成样例，不访问设备）")
+            b.setToolTip(_tr("msg.c46897c4eeef") + fn + _tr("msg.59cb97b40780"))
             b.clicked.connect(lambda checked=False, f=fn: self.open_demo_named(f))
             row3.addWidget(b)
         sl.addLayout(row3)
-        self.side_info = self._label("离线 · 不访问串口", "tiny")
+        self.side_info = self._label(_tr("msg.999955a9ec32"), "tiny")
         self.side_info.setWordWrap(True)
         sl.addWidget(self.side_info)
-        sl.addWidget(self._label("采集设置", "small"))
+        sl.addWidget(self._label(_tr("msg.c67aa9f06d5c"), "small"))
         form = QGridLayout()
         form.setHorizontalSpacing(4)
-        form.addWidget(QLabel("模式"), 0, 0)
+        form.addWidget(QLabel(_tr("msg.ed0eea8f20ba")), 0, 0)
         self.mode_combo = QComboBox()
         self.mode_combo.addItem("P2", 2)
         self.mode_combo.addItem("B", 1)
         self.mode_combo.addItem("F", 3)
         form.addWidget(self.mode_combo, 0, 1)
-        form.addWidget(QLabel("速率"), 0, 2)
+        form.addWidget(QLabel(_tr("msg.8ec7c4ba74fa")), 0, 2)
         self.rate_combo = QComboBox()
         for hz in ("1", "10", "100", "500", "1000"):
             self.rate_combo.addItem(hz + " Hz", int(hz) * 1000)
         self.rate_combo.setCurrentIndex(3)
         form.addWidget(self.rate_combo, 0, 3)
-        self.single_check = QCheckBox("单次读取")
+        self.single_check = QCheckBox(_tr("msg.fe8c4f4db264"))
         form.addWidget(self.single_check, 1, 0, 1, 2)
         self.dir_combo = QComboBox()
-        self.dir_combo.addItem("FWD · 行发列收", 1)
-        self.dir_combo.addItem("REV · 列发行收", 2)
+        self.dir_combo.addItem(_tr("msg.c92dadaea3a4"), 1)
+        self.dir_combo.addItem(_tr("msg.9026edbc8654"), 2)
         self.dir_combo.currentIndexChanged.connect(self._dir_changed)
         form.addWidget(self.dir_combo, 1, 2, 1, 2)
         sl.addLayout(form)
@@ -386,7 +454,7 @@ class MainWindow(QMainWindow):
         self.hsplit.setStretchFactor(1, 1)
         self.hsplit.setSizes([248, 1000])
 
-    # ------------------------------------------------------------------ log + status
+    # ------------------------------------------------------------------ log + status | ZH: ------------------------------------------------------------------ 日志+状态
     def _build_log_panel(self):
         self.logframe = QFrame()
         self.logframe.setObjectName("log")
@@ -394,18 +462,18 @@ class MainWindow(QMainWindow):
         ll.setContentsMargins(4, 2, 4, 2)
         ll.setSpacing(1)
         head = QHBoxLayout()
-        head.addWidget(self._label("输出", "small"))
+        head.addWidget(self._label(_tr("msg.ded698ae1e7e"), "small"))
         self.log_filter = QComboBox()
-        self.log_filter.addItems(["全部", "仅警告与错误"])
+        self.log_filter.addItems([_tr("msg.778fc8f99453"), _tr("msg.7da9db841b34")])
         self.log_filter.currentIndexChanged.connect(self._rebuild_log_view)
         head.addWidget(self.log_filter)
         head.addStretch(1)
         self.log_unread = self._label("", "tiny")
         head.addWidget(self.log_unread)
-        for text, tip, cb in (("复制", "复制输出内容", self._copy_log),
-                              ("清空", "仅清空视图，不影响记录", self._clear_log),
-                              ("导出", "导出日志文本", self._export_log),
-                              ("收起", "收起输出面板 Ctrl+J", self._toggle_log)):
+        for text, tip, cb in ((_tr("msg.4edd1d00875d"), _tr("msg.8f0e75da63ef"), self._copy_log),
+                              (_tr("msg.84fcd70d4280"), _tr("msg.8cc29e850a05"), self._clear_log),
+                              (_tr("msg.188896795f1d"), _tr("msg.1bc914a3714a"), self._export_log),
+                              (_tr("msg.5d5815647c76"), _tr("msg.c1ec11ca03a9"), self._toggle_log)):
             b = QPushButton(text)
             b.setToolTip(tip)
             b.clicked.connect(lambda checked=False, c=cb: c())
@@ -432,22 +500,22 @@ class MainWindow(QMainWindow):
             sb.addWidget(lab)
             self.sb_items[name] = lab
         sb.addStretch(1)
-        self.sb_temp = QPushButton("温度 —")
+        self.sb_temp = QPushButton(_tr("msg.689ec7aa8099"))
         self.sb_temp.setFlat(True)
-        self.sb_temp.setToolTip("打开设备健康")
+        self.sb_temp.setToolTip(_tr("msg.296ca7eaf617"))
         self.sb_temp.clicked.connect(lambda: self._set_page(PAGE_HEALTH))
         sb.addWidget(self.sb_temp)
-        self.sb_state = QLabel("就绪")
+        self.sb_state = QLabel(_tr("msg.b796f2d4ca85"))
         sb.addWidget(self.sb_state)
-        self.sb_theme = QPushButton("主题")
+        self.sb_theme = QPushButton(_tr("msg.e848ddd48253"))
         self.sb_theme.setFlat(True)
         self.sb_theme.clicked.connect(self._open_theme_picker)
         sb.addWidget(self.sb_theme)
         self.statusbar.setFixedHeight(24)
 
-    # ------------------------------------------------------------------ page builders are below (part 2)
+    # ------------------------------------------------------------------ page builders are below (part 2) | ZH: ------------------------------------------------------------------ 页面构建器如下（第 2 部分）
 
-    # ------------------------------------------------------------------ PAGE BUILDERS
+    # ------------------------------------------------------------------ PAGE BUILDERS | ZH: ------------------------------------------------------------------ 页面构建器
     def _build_pages(self):
         self.stack.addWidget(self._build_welcome())
         self.stack.addWidget(self._build_heatmap_page())
@@ -467,42 +535,54 @@ class MainWindow(QMainWindow):
         t = self._label("ArrayReader", "heading")
         t.setStyleSheet("font-size:22pt;font-weight:600;background:transparent;")
         lay.addWidget(t)
-        lay.addWidget(self._label("阵列读出工作台  ·  通用 Windows 上位机", "small"))
-        intro = self._label("一个窗口覆盖多板、双接口、温度、标定、记录回放与固件目录。\n"
-                            "数据来源全程有文字标识；不连接硬件也可以离线体验与回放。\n"
-                            "程序不会自动开始采集、自动下载或自动写入设备。", "")
+        lay.addWidget(self._label(_tr("msg.785b9a42802c"), "small"))
+        intro = self._label(_tr("msg.18ca3608bfc3"), "")
         intro.setWordWrap(True)
         lay.addWidget(intro)
         grid = QGridLayout()
         grid.setSpacing(8)
-        opts = [("离线体验", "添加模拟设备（不访问串口）", self._experience_offline, "primary"),
-                ("连接设备", "手动选择串口并只读握手", self._open_device_dialog, "paletteButton"),
-                ("打开记录", "打开 .ardrec 记录目录回放", self._open_record_dialog, "paletteButton"),
-                ("帮助", "离线手册、错误码与支持矩阵", lambda: self._set_page(PAGE_HELP), "paletteButton")]
+        opts = [(_tr("msg.32486aa113e6"), _tr("msg.dfdf0854e06f"), self._experience_offline, "primary"),
+                (_tr("msg.aa6f706b0571"), _tr("msg.d0386f8d96bb"), self._open_device_dialog, "paletteButton"),
+                (_tr("msg.1fd3294031cd"), _tr("msg.67b2b59e0f63"), self._open_record_dialog, "paletteButton"),
+                (_tr("msg.adf465ebf0e6"), _tr("msg.5c67468e2e7d"), lambda: self._set_page(PAGE_HELP), "paletteButton")]
         self.welcome_buttons = []
         for i, (title, desc, cb, role) in enumerate(opts):
             b = QPushButton(f"{title}\n{desc}")
+            _i18n.record_composite_binding(b, "text", None, title, desc)
             b.setObjectName(role)
             b.setMinimumHeight(62)
             b.clicked.connect(lambda checked=False, c=cb: c())
             grid.addWidget(b, i // 2, i % 2)
             self.welcome_buttons.append(b)
         lay.addLayout(grid)
-        lay.addWidget(self._label("打开演示（共享离线样例，合成数据）", "small"))
+        lay.addWidget(self._label(_tr("msg.9950ff540d34"), "small"))
         row = QHBoxLayout()
-        for label, fn in (("V1 对话 · 12×12", "dialogue.bin"),
-                          ("双向 2×3", "sim_2x3_both.bin"),
-                          ("双向 24×40", "sim_24x40_both.bin")):
+        for label, fn in ((_tr("msg.d8edadf36364"), "dialogue.bin"),
+                          (_tr("msg.61655f20651d"), "sim_2x3_both.bin"),
+                          (_tr("msg.c0f3bdb78951"), "sim_24x40_both.bin")):
             b = QPushButton(label)
-            b.setToolTip("播放 " + fn)
+            b.setToolTip(_tr("msg.d268aa4ea4fa") + fn)
             b.clicked.connect(lambda checked=False, f=fn: self.open_demo_named(f))
             row.addWidget(b)
         row.addStretch(1)
         lay.addLayout(row)
-        note = self._label("提示：Ctrl+K 再 Ctrl+T 切换主题；Ctrl+Shift+P 命令面板；"
-                           "Ctrl+B 侧栏；Ctrl+J 输出面板；F1 当前页帮助。", "small")
+        note = self._label(_tr("msg.17ea95bda99d"), "small")
         note.setWordWrap(True)
         lay.addWidget(note)
+        lrow = QHBoxLayout()
+        lrow.addWidget(self._label(_tr("ui.welcome.language_label"), "small"))
+        self.language_buttons = {}
+        for code in _i18n.SUPPORTED_LANGS:
+            lb = QPushButton(_i18n.LANGUAGE_NAMES[code])
+            lb.setObjectName("link")
+            lb.setCheckable(True)
+            lb.setAccessibleName(_i18n.LANGUAGE_NAMES[code])
+            lb.clicked.connect(lambda checked=False, c=code: self.set_language(c, True))
+            lrow.addWidget(lb)
+            self.language_buttons[code] = lb
+        lrow.addStretch(1)
+        lay.addLayout(lrow)
+        self._sync_language_buttons()
         lay.addStretch(1)
         return w
 
@@ -515,18 +595,18 @@ class MainWindow(QMainWindow):
         self.hm_mode_label = self._label("", "badgeOk")
         self.hm_mode_label.setVisible(False)
         bar.addWidget(self.hm_mode_label)
-        self.hm_dir_btn = QPushButton("切换方向")
-        self.hm_dir_btn.setToolTip("切换演示中的 FWD / REV 单次会话")
+        self.hm_dir_btn = QPushButton(_tr("msg.e365563c360c"))
+        self.hm_dir_btn.setToolTip(_tr("msg.9ff71b0a57c8"))
         self.hm_dir_btn.clicked.connect(self._demo_toggle_direction)
         self.hm_dir_btn.setVisible(False)
         bar.addWidget(self.hm_dir_btn)
-        self.hm_exit_btn = QPushButton("退出回放 / 演示")
+        self.hm_exit_btn = QPushButton(_tr("msg.f039f08e89d5"))
         self.hm_exit_btn.clicked.connect(self._exit_replay)
         self.hm_exit_btn.setVisible(False)
         bar.addWidget(self.hm_exit_btn)
         bar.addStretch(1)
         v.addLayout(bar)
-        self.hm_stats = self._label("有效点 — · 峰值 — · 实收帧率 — · 缺帧 —", "small")
+        self.hm_stats = self._label(_tr("msg.77666972ba6d"), "small")
         self.hm_stats.setWordWrap(True)
         v.addWidget(self.hm_stats)
         body = QHBoxLayout()
@@ -541,13 +621,13 @@ class MainWindow(QMainWindow):
         dl = QVBoxLayout(det)
         dl.setContentsMargins(12, 8, 8, 8)
         dl.setSpacing(3)
-        dl.addWidget(self._label("检查器 / 选中测点", "small"))
+        dl.addWidget(self._label(_tr("msg.59621bf03b6d"), "small"))
         self.hm_coord = self._label("R— / C—", "heading")
         dl.addWidget(self.hm_coord)
         self.hm_value = self._label("—", "figure")
         self.hm_value.setWordWrap(True)
         dl.addWidget(self.hm_value)
-        self.hm_meta = self._label("原码 — · 质量 —", "small")
+        self.hm_meta = self._label(_tr("msg.2f1b8df28ebc"), "small")
         self.hm_meta.setWordWrap(True)
         dl.addWidget(self.hm_meta)
         self.hm_ports = self._label("—", "small")
@@ -556,35 +636,35 @@ class MainWindow(QMainWindow):
         self.hm_time = self._label("—", "tiny")
         self.hm_time.setWordWrap(True)
         dl.addWidget(self.hm_time)
-        self.hm_pressure = self._label("压力：未绑定曲线", "small")
+        self.hm_pressure = self._label(_tr("msg.c2a8705381df"), "small")
         self.hm_pressure.setWordWrap(True)
         dl.addWidget(self.hm_pressure)
         dl.addSpacing(7)
-        dl.addWidget(self._label("全阵列范围", "small"))
+        dl.addWidget(self._label(_tr("msg.a32313c3e0ee"), "small"))
         self.hm_range = self._label("—", "small")
         self.hm_range.setWordWrap(True)
         dl.addWidget(self.hm_range)
-        dl.addWidget(self._label("质量码计数", "small"))
+        dl.addWidget(self._label(_tr("msg.32669b763dd0"), "small"))
         self.hm_quality = self._label("—", "tiny")
         self.hm_quality.setWordWrap(True)
         dl.addWidget(self.hm_quality)
         dl.addStretch(1)
-        b = QPushButton("查看选点趋势 →")
+        b = QPushButton(_tr("msg.b39f529ae4ee"))
         b.clicked.connect(lambda: self._set_page(PAGE_TREND))
         dl.addWidget(b)
-        self.hm_help = self._label("单击选格 · 方向键移动\n原始色标与主题无关", "tiny")
+        self.hm_help = self._label(_tr("msg.0ed294b03d62"), "tiny")
         dl.addWidget(self.hm_help)
         body.addWidget(det)
         v.addLayout(body, 1)
         controls = QHBoxLayout()
-        controls.addWidget(QLabel("色标"))
+        controls.addWidget(QLabel(_tr("msg.8f07b9fd9783")))
         self.hm_scale = QComboBox()
-        self.hm_scale.addItem("对数 Ω", "log")
-        self.hm_scale.addItem("线性 Ω", "linear")
+        self.hm_scale.addItem(_tr("msg.b415a39feb9a"), "log")
+        self.hm_scale.addItem(_tr("msg.7db5dfeec0c3"), "linear")
         self.hm_scale.currentIndexChanged.connect(
             lambda i: self.heat.set_scale(self.hm_scale.itemData(i) or "log"))
         controls.addWidget(self.hm_scale)
-        self.hm_lock = QCheckBox("锁定范围")
+        self.hm_lock = QCheckBox(_tr("msg.ccec570bfdba"))
         self.hm_lock.toggled.connect(self.heat.set_lock)
         controls.addWidget(self.hm_lock)
         controls.addStretch(1)
@@ -597,7 +677,7 @@ class MainWindow(QMainWindow):
         page = QWidget()
         v = QVBoxLayout(page)
         v.setContentsMargins(8, 4, 8, 4)
-        self.tr_sel_label = self._label("选中测点：—", "heading")
+        self.tr_sel_label = self._label(_tr("msg.a5aed04f25c4"), "heading")
         v.addWidget(self.tr_sel_label)
         self.tr_plot = LinePlot()
         self.tr_plot.setMinimumHeight(210)
@@ -605,7 +685,7 @@ class MainWindow(QMainWindow):
         self.tr_info = self._label("", "small")
         self.tr_info.setWordWrap(True)
         v.addWidget(self.tr_info)
-        v.addWidget(self._label("本板温度趋势（独立时间轴，断点留空）", "small"))
+        v.addWidget(self._label(_tr("msg.e8dd1bebad12"), "small"))
         self.tr_temp_plot = LinePlot()
         self.tr_temp_plot.setMinimumHeight(130)
         v.addWidget(self.tr_temp_plot, 1)
@@ -615,27 +695,26 @@ class MainWindow(QMainWindow):
         page = QWidget()
         v = QVBoxLayout(page)
         v.setContentsMargins(8, 4, 8, 4)
-        v.addWidget(self._label("电阻 → 压强标定曲线", "heading"))
-        desc = self._label("原始测量永远是 R16 电阻码。压力只在导入并核对曲线后作为派生结果显示；"
-                           "覆盖范围之外标“未标定”，不做外推。", "small")
+        v.addWidget(self._label(_tr("msg.8e628abeb363"), "heading"))
+        desc = self._label(_tr("msg.ed76f6b4d296"), "small")
         desc.setWordWrap(True)
         v.addWidget(desc)
         row = QHBoxLayout()
-        for text, cb in (("导入 CSV/XLSX 曲线…", self._import_calibration_dialog),
-                         ("导出当前曲线…", self._export_curve_dialog),
-                         ("解除绑定", self._clear_curve)):
+        for text, cb in ((_tr("msg.82b64d7d2a54"), self._import_calibration_dialog),
+                         (_tr("msg.7a378e7ad08a"), self._export_curve_dialog),
+                         (_tr("msg.a42ba5e02129"), self._clear_curve)):
             b = QPushButton(text)
             b.clicked.connect(cb)
             row.addWidget(b)
         row.addStretch(1)
-        row.addWidget(QLabel("插值"))
+        row.addWidget(QLabel(_tr("msg.05df4280de65")))
         self.cal_method = QComboBox()
-        self.cal_method.addItem("单调 PCHIP（电导 G=1/R）", "pchip")
-        self.cal_method.addItem("分段线性", "linear")
+        self.cal_method.addItem(_tr("msg.25a3aba295f1"), "pchip")
+        self.cal_method.addItem(_tr("msg.0198949a9ce5"), "linear")
         row.addWidget(self.cal_method)
         self.cal_method.currentIndexChanged.connect(self._cal_method_changed)
         v.addLayout(row)
-        self.cal_summary = self._label("未绑定传感器曲线 — 仅显示 Ω", "heading")
+        self.cal_summary = self._label(_tr("msg.2b01a67352be"), "heading")
         self.cal_summary.setWordWrap(True)
         v.addWidget(self.cal_summary)
         self.cal_msg = self._label("", "small")
@@ -645,21 +724,19 @@ class MainWindow(QMainWindow):
         self.cal_detail.setReadOnly(True)
         self.cal_detail.setMinimumHeight(100)
         v.addWidget(self.cal_detail, 1)
-        v.addWidget(self._label("曲线需要 CSV/XLSX 含电阻与压力列及单位（如 resistance_ohm, pressure_kpa），"
-                               "电阻必须 > 0，压力必须随电导单调。同一文件含加载/卸载两个方向时拒绝导入，"
-                               "请先按方向拆分。", "tiny"))
+        v.addWidget(self._label(_tr("msg.d6dccd200755"), "tiny"))
         return page
 
     def _build_records_page(self):
         page = QWidget()
         v = QVBoxLayout(page)
         v.setContentsMargins(8, 4, 8, 4)
-        v.addWidget(self._label("记录与时间同步回放", "heading"))
+        v.addWidget(self._label(_tr("msg.10a07ff49261"), "heading"))
         row = QHBoxLayout()
-        b = QPushButton("打开记录目录…")
+        b = QPushButton(_tr("msg.f077fff10e94"))
         b.clicked.connect(self._open_record_dialog)
         row.addWidget(b)
-        b = QPushButton("刷新最近记录")
+        b = QPushButton(_tr("msg.bd0dfb65309e"))
         b.clicked.connect(self._refresh_recent_records)
         row.addWidget(b)
         row.addStretch(1)
@@ -668,11 +745,11 @@ class MainWindow(QMainWindow):
         self.rec_list.setMaximumHeight(92)
         self.rec_list.itemDoubleClicked.connect(self._recent_record_activated)
         v.addWidget(self.rec_list)
-        self.rec_info = self._label("未打开记录。打开记录目录或上方演示样例开始离线回放。", "small")
+        self.rec_info = self._label(_tr("msg.2ba90f28ebcd"), "small")
         self.rec_info.setWordWrap(True)
         v.addWidget(self.rec_info)
         row = QHBoxLayout()
-        self.rec_play_btn = QPushButton("播放")
+        self.rec_play_btn = QPushButton(_tr("msg.21925350deba"))
         self.rec_play_btn.setEnabled(False)
         self.rec_play_btn.clicked.connect(self._toggle_replay_play)
         row.addWidget(self.rec_play_btn)
@@ -683,7 +760,7 @@ class MainWindow(QMainWindow):
         row.addWidget(self.rec_slider, 1)
         self.rec_time = self._label("0.000 / 0.000 s", "small")
         row.addWidget(self.rec_time)
-        row.addWidget(QLabel("倍速"))
+        row.addWidget(QLabel(_tr("msg.e7d160e94d70")))
         self.rec_speed = QComboBox()
         for i, s in enumerate(("0.25", "0.5", "1", "2", "4", "8")):
             self.rec_speed.addItem(s + "×", float(s))
@@ -694,9 +771,9 @@ class MainWindow(QMainWindow):
         v.addLayout(row)
         row = QHBoxLayout()
         for text, cb, tip in (
-                ("导出选中点 CSV…", self._export_point_dialog, "原始码 + Ω + 质量码"),
-                ("导出当前帧矩阵 CSV…", self._export_matrix_dialog, "当前回放帧的全部码与解码"),
-                ("导出温度 CSV…", self._export_temp_dialog, "独立温度事件流")):
+                (_tr("msg.a04806901756"), self._export_point_dialog, _tr("msg.1e6811a2ac28")),
+                (_tr("msg.5fa404cfe6fc"), self._export_matrix_dialog, _tr("msg.29b40488672f")),
+                (_tr("msg.91ba522f6cd2"), self._export_temp_dialog, _tr("msg.b5806b2b0506"))):
             b = QPushButton(text)
             b.setToolTip(tip)
             b.clicked.connect(cb)
@@ -713,9 +790,9 @@ class MainWindow(QMainWindow):
         page = QWidget()
         v = QVBoxLayout(page)
         v.setContentsMargins(8, 4, 8, 4)
-        self.health_title = self._label("设备健康", "heading")
+        self.health_title = self._label(_tr("msg.de62d2da5d06"), "heading")
         v.addWidget(self.health_title)
-        self.health_body = self._label("尚未选择设备。", "")
+        self.health_body = self._label(_tr("msg.ba1403455672"), "")
         self.health_body.setWordWrap(True)
         self.health_body.setTextInteractionFlags(Qt.TextSelectableByMouse)
         v.addWidget(self.health_body)
@@ -723,22 +800,22 @@ class MainWindow(QMainWindow):
         self.health_plot.setMinimumHeight(140)
         v.addWidget(self.health_plot, 1)
         row = QHBoxLayout()
-        self.hw_alert_enable = QCheckBox("启用温度提示阈值")
+        self.hw_alert_enable = QCheckBox(_tr("msg.ab8080e1ff40"))
         row.addWidget(self.hw_alert_enable)
-        row.addWidget(QLabel("阈值"))
+        row.addWidget(QLabel(_tr("msg.a05320e189cb")))
         self.hw_threshold = QDoubleSpinBox()
         self.hw_threshold.setRange(-50, 200)
         self.hw_threshold.setDecimals(1)
         self.hw_threshold.setSuffix(" °C")
         self.hw_threshold.setValue(60.0)
         row.addWidget(self.hw_threshold)
-        row.addWidget(QLabel("持续"))
+        row.addWidget(QLabel(_tr("msg.25722a979262")))
         self.hw_duration = QSpinBox()
         self.hw_duration.setRange(1, 600)
         self.hw_duration.setSuffix(" s")
         self.hw_duration.setValue(5)
         row.addWidget(self.hw_duration)
-        row.addWidget(QLabel("回差"))
+        row.addWidget(QLabel(_tr("msg.72c980bd53f2")))
         self.hw_hyst = QDoubleSpinBox()
         self.hw_hyst.setRange(0, 20)
         self.hw_hyst.setSuffix(" °C")
@@ -746,7 +823,7 @@ class MainWindow(QMainWindow):
         row.addWidget(self.hw_hyst)
         row.addStretch(1)
         v.addLayout(row)
-        self.hw_alert_label = self._label("默认只记录；不开自动停机，不用结温自动做压力补偿。", "small")
+        self.hw_alert_label = self._label(_tr("msg.f2134caa39dc"), "small")
         self.hw_alert_label.setWordWrap(True)
         v.addWidget(self.hw_alert_label)
         self.health_extra = self._label("", "tiny")
@@ -758,18 +835,18 @@ class MainWindow(QMainWindow):
         page = QWidget()
         v = QVBoxLayout(page)
         v.setContentsMargins(8, 4, 8, 4)
-        v.addWidget(self._label("诊断", "heading"))
+        v.addWidget(self._label(_tr("msg.e0b478941707"), "heading"))
         row = QHBoxLayout()
-        for text, cb in (("读取状态 (GET_STATUS)", self._request_status),
-                         ("重新读取 INFO", self._request_info),
-                         ("复制脱敏诊断信息", self._copy_diagnostics)):
+        for text, cb in ((_tr("msg.3dd48602ad9b"), self._request_status),
+                         (_tr("msg.023cc368be53"), self._request_info),
+                         (_tr("msg.06b9a740c1db"), self._copy_diagnostics)):
             b = QPushButton(text)
             b.clicked.connect(cb)
             row.addWidget(b)
         row.addStretch(1)
         v.addLayout(row)
         self.diag_table = QTableWidget(0, 7)
-        self.diag_table.setHorizontalHeaderLabels(["端口", "role", "标签", "TX 帧", "RX 帧", "CRC 错", "TX/RX 字节"])
+        self.diag_table.setHorizontalHeaderLabels([_tr("msg.6cbb7335b5b5"), "role", _tr("msg.ae0a7afecee1"), _tr("msg.b2cff903255c"), _tr("msg.168596afcf5a"), _tr("msg.1864e5906fd1"), _tr("msg.bf1fc37dcae1")])
         self.diag_table.verticalHeader().setVisible(False)
         self.diag_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.diag_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -785,27 +862,27 @@ class MainWindow(QMainWindow):
         page = QWidget()
         v = QVBoxLayout(page)
         v.setContentsMargins(8, 4, 8, 4)
-        self.fw_device_label = self._label("固件中心", "heading")
+        self.fw_device_label = self._label(_tr("msg.7cd8dfb23fa9"), "heading")
         self.fw_device_label.setWordWrap(True)
         v.addWidget(self.fw_device_label)
         row = QHBoxLayout()
-        self.fw_online = QCheckBox("允许联网检查更新")
+        self.fw_online = QCheckBox(_tr("msg.44c4fd32db53"))
         row.addWidget(self.fw_online)
         self.fw_source = QLineEdit()
-        self.fw_source.setPlaceholderText("发布源 URL（https://…/catalog-v1.json 或本地文件路径）；留空 = 未配置")
+        self.fw_source.setPlaceholderText(_tr("msg.6e32b003d70d"))
         row.addWidget(self.fw_source, 1)
-        self.fw_save = QPushButton("保存并检查")
+        self.fw_save = QPushButton(_tr("msg.7a4188f451d1"))
         self.fw_save.clicked.connect(self._fw_save_and_check)
         row.addWidget(self.fw_save)
-        self.fw_import = QPushButton("导入离线目录…")
+        self.fw_import = QPushButton(_tr("msg.9b87cfc8665b"))
         self.fw_import.clicked.connect(self._fw_import_catalog)
         row.addWidget(self.fw_import)
         v.addLayout(row)
-        self.fw_status = self._label("未配置更新源。没有正式发布源时，只读取本次 INFO 的版本。", "small")
+        self.fw_status = self._label(_tr("msg.e2f40e260970"), "small")
         self.fw_status.setWordWrap(True)
         v.addWidget(self.fw_status)
         self.fw_table = QTableWidget(0, 5)
-        self.fw_table.setHorizontalHeaderLabels(["版本", "通道", "兼容性", "状态", "操作"])
+        self.fw_table.setHorizontalHeaderLabels([_tr("msg.989d1affa089"), _tr("msg.f3c5b9d1e6e5"), _tr("msg.fb93054b6de0"), _tr("msg.62e951a692ff"), _tr("msg.f3ea6d345e2a")])
         self.fw_table.verticalHeader().setVisible(False)
         self.fw_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
         self.fw_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
@@ -827,10 +904,10 @@ class MainWindow(QMainWindow):
         v.setContentsMargins(8, 4, 8, 4)
         row = QHBoxLayout()
         self.help_search = QLineEdit()
-        self.help_search.setPlaceholderText("搜索离线帮助 / 错误码 / 关键字…")
+        self.help_search.setPlaceholderText(_tr("msg.a83ef3f9f399"))
         self.help_search.textChanged.connect(self._filter_help)
         row.addWidget(self.help_search, 1)
-        self.help_context_btn = QPushButton("当前设备帮助")
+        self.help_context_btn = QPushButton(_tr("msg.d5e99b8f9412"))
         self.help_context_btn.clicked.connect(lambda: self.open_help_context())
         row.addWidget(self.help_context_btn)
         v.addLayout(row)
@@ -845,11 +922,11 @@ class MainWindow(QMainWindow):
         self.help_view.anchorClicked.connect(self._help_anchor)
         split.addWidget(self.help_view, 1)
         v.addLayout(split, 1)
-        self.help_footer = self._label("帮助内容来自随包离线手册；不加载远程资源或脚本。", "tiny")
+        self.help_footer = self._label(_tr("msg.9f6bd38be810"), "tiny")
         v.addWidget(self.help_footer)
         return page
 
-    # ------------------------------------------------------------------ settings, theme, navigation
+    # ------------------------------------------------------------------ settings, theme, navigation | ZH: ------------------------------------------------------------------ 设置、主题、导航
     def _restore_settings(self):
         s = self.settings
         try:
@@ -934,7 +1011,7 @@ class MainWindow(QMainWindow):
                 w.set_theme(c)
             except Exception:
                 pass
-        self.sb_theme.setText("主题: " + str(data.get("name", key)))
+        self.sb_theme.setText(_tr("msg.2c6616edbc70") + str(data.get("name_en", data.get("name", key)) if _i18n.current_language() == "en-US" else data.get("name", key)))
         if persist:
             self.settings.setValue("theme", key)
             self.settings.sync()
@@ -948,6 +1025,87 @@ class MainWindow(QMainWindow):
             self._apply_theme(dlg.choice)
         else:
             self._apply_theme(old, persist=False)
+        dlg.deleteLater()
+
+    def _install_language_file(self):
+        try:
+            fn = self.settings.fileName()
+            return Path(fn).with_name("install_language.txt") if fn else None
+        except Exception:
+            return None
+
+    def _read_installer_language(self):
+        p = self._install_language_file()
+        try:
+            if p is not None and p.is_file():
+                return p.read_text(encoding="utf-8").strip()[:32]
+        except Exception:
+            pass
+        return None
+
+    def _read_language_override(self):
+        try:
+            p = self._install_language_file().with_name("language_override.txt")
+            if p.is_file():
+                return p.read_text(encoding="utf-8").strip()[:32]
+        except Exception:
+            pass
+        return None
+
+    def set_language(self, lang: str, persist: bool = True) -> bool:
+        """ZH: 同一窗口即时切换语言；不重建窗口、不清状态、不下发设备命令。
+        EN: Switch language live in the same window; no rebuild, no state reset, no device command."""
+        norm = _i18n.normalize_language(lang)
+        if norm is None:
+            return False
+        old = _i18n.current_language()
+        if not _i18n.set_language(norm):
+            return False
+        if persist:
+            self.settings.setValue("ui/language", norm)
+            self.settings.sync()
+        if old != norm:
+            self._after_language_changed(old)
+        return True
+
+    def _after_language_changed(self, old_lang: str) -> None:
+        # ZH: 只更新呈现：模块级显示词表 → 已显示控件文字 → 派生内容按新语言刷新。
+        # EN: Presentation only: module display tables → widget text → derived content refresh.
+        _i18n.retranslate_module_globals(old_lang)
+        if self._theme_resource_problem:
+            kind, n = self._theme_resource_problem
+            self._theme_resource_warning = (_tr("ui.theme.fallback_missing") if kind == "missing"
+                                              else (_tr("ui.theme.fallback_errors", _0=", ".join(self._theme_resource_errors)) if kind == "errors"
+                                                    else _tr("ui.theme.fallback_partial", _0=n)))
+        # ZH: 只重放 UI 构建时由 tr() 消息 ID 显式绑定的静态文案；不按显示文本遍历表格/选项/用户数据。
+        # EN: Replay only explicit message-ID static bindings captured while building the UI; never look up display text.
+        try:
+            _i18n.apply_bindings(getattr(self, '_text_bindings', []))
+        except Exception:
+            pass
+        # ZH: 清空签名缓存使树/固件表/诊断按新语言重新生成。
+        # EN: Drop signature caches so tree/firmware/diagnostics regenerate in the new language.
+        self._tree_sig = None
+        self._last_fw_sig = None
+        self._diag_sig = None
+        self._last_fw_ctx_sig = None
+        self._mode_sig = None
+        self._help_loaded = False
+        try:
+            self._load_help_index()
+        except Exception:
+            pass
+        try:
+            self._apply_theme(self.theme_id, persist=False)
+        except Exception:
+            pass
+        self._sync_language_buttons()
+        self.refresh()
+
+    def _switch_language_dialog(self) -> None:
+        """ZH: 设置对话框里的语言入口。 EN: Language entry in the settings dialog."""
+        dlg = LanguageDialog(self)
+        dlg.exec()
         dlg.deleteLater()
 
     def _open_palette(self):
@@ -982,8 +1140,8 @@ class MainWindow(QMainWindow):
         cramped = self.width() < 830
         self.page_sub.setVisible(not cramped)
         self.cur_label.setVisible(self.width() >= 980)
-        self.search_btn.setText("命令" if cramped else "搜索命令  Ctrl+Shift+P")
-        self.help_btn.setText("F1" if cramped else "帮助 F1")
+        self.search_btn.setText(_tr("msg.b114b91547d7") if cramped else _tr("msg.f339b6438fd1"))
+        self.help_btn.setText("F1" if cramped else _tr("msg.bf939021425b"))
         self.theme_btn.setVisible(self.width() >= 700)
         self.sb_theme.setVisible(self.width() >= 760)
         for nm in ("proto", "mode", "request", "draw", "gap", "rate"):
@@ -1013,7 +1171,7 @@ class MainWindow(QMainWindow):
             self._refresh_recent_records()
         self.refresh()
 
-    # ------------------------------------------------------------------ board helpers
+    # ------------------------------------------------------------------ board helpers | ZH: ------------------------------------------------------------------ 董事会帮手
     def _current_board(self):
         if self.selected_key:
             b = self.engine.boards.get(self.selected_key)
@@ -1058,7 +1216,7 @@ class MainWindow(QMainWindow):
             # From the board registry (03_板卡/**/board.json), never guessed.
             "processor": profile.get("processor"), "scheme": scheme,
             "schemes": list(schemes), "directions": profile.get("directions"),
-            # INFO.boot is a session identifier, not a bootloader version.
+            # INFO.boot is a session identifier, not a bootloader version. | ZH: INFO.boot 是会话标识符，而不是引导加载程序版本。
             "bootloader_version": profile.get("bootloader_version"),
             "layout_id": profile.get("layout_id"),
         }
@@ -1094,7 +1252,7 @@ class MainWindow(QMainWindow):
         st = self.capture_settings.get(key)
         info = b.info
         if st is None:
-            # default: highest rate allowed by the first present role, at least 10 Hz
+            # default: highest rate allowed by the first present role, at least 10 Hz | ZH: 默认值：第一个出现的角色允许的最高速率，至少 10 Hz
             default_mhz = 500000
             if info is not None:
                 if b.ports.get(1) is None and b.ports.get(2) is not None:
@@ -1117,7 +1275,7 @@ class MainWindow(QMainWindow):
         self.single_check.setChecked(bool(single))
 
     def _allowed_modes(self, b):
-        """Modes the CURRENT interface (role) actually advertises for the current direction."""
+        "ZH: 当前接口（角色）实际通告当前方向的模式。\n\nEN: Modes the CURRENT interface (role) actually advertises for the current direction."
         if b is None:
             return ()
         try:
@@ -1146,7 +1304,7 @@ class MainWindow(QMainWindow):
         self._refresh_mode_options(self._current_board())
 
     def _refresh_mode_options(self, b):
-        """Disable modes that the current device/interface does not announce (per direction)."""
+        "ZH: 禁用当前设备/接口未宣布的模式（每个方向）。\n\nEN: Disable modes that the current device/interface does not announce (per direction)."
         allowed = self._allowed_modes(b)
         port = None
         try:
@@ -1177,10 +1335,10 @@ class MainWindow(QMainWindow):
                 self.mode_combo.setCurrentIndex(idx)
         self.mode_combo.blockSignals(False)
         if b is None:
-            self.mode_combo.setToolTip("选择设备后按该接口 INFO 声明开放模式")
+            self.mode_combo.setToolTip(_tr("msg.9ea14bcae3fe"))
         else:
-            words = ", ".join(P.MODE_NAMES.get(m, str(m)) for m in allowed) or "无"
-            self.mode_combo.setToolTip(f"该端口当前声明可用的模式：{words}；未开放项已禁用")
+            words = ", ".join(P.MODE_NAMES.get(m, str(m)) for m in allowed) or _tr("msg.72077749f794")
+            self.mode_combo.setToolTip(_tr("msg.260ea837a55e", _0=words))
 
     def _tree_selected(self, cur, prev):
         if cur is None:
@@ -1201,14 +1359,14 @@ class MainWindow(QMainWindow):
         if b is None:
             return
         menu = QMenu(self)
-        menu.addAction("复制 UID", lambda: QGuiApplication.clipboard().setText(b.uid_hex))
-        menu.addAction("重新读取 INFO", lambda: self.engine.request_info(key))
-        menu.addAction("读取状态 GET_STATUS", lambda: self.engine.request_status(key))
-        menu.addAction("打开本板使用卡 / 帮助", lambda: self._device_help(b))
-        menu.addAction("打开本板固件中心", lambda: self._fw_for_board(b))
+        menu.addAction(_tr("msg.7213f5e85f60"), lambda: QGuiApplication.clipboard().setText(b.uid_hex))
+        menu.addAction(_tr("msg.023cc368be53"), lambda: self.engine.request_info(key))
+        menu.addAction(_tr("msg.aae3bfe02cd8"), lambda: self.engine.request_status(key))
+        menu.addAction(_tr("msg.f5bbdeb58d5c"), lambda: self._device_help(b))
+        menu.addAction(_tr("msg.f4e08d9207ff"), lambda: self._fw_for_board(b))
         if b.ports:
             menu.addSeparator()
-            menu.addAction("断开此设备", lambda: self.engine.disconnect_board(key))
+            menu.addAction(_tr("msg.2d96712d94ca"), lambda: self.engine.disconnect_board(key))
         menu.exec(self.tree.viewport().mapToGlobal(pos))
 
     def _device_help(self, b):
@@ -1221,9 +1379,9 @@ class MainWindow(QMainWindow):
         self._force_fw_refresh = True
         self.refresh()
 
-    # ------------------------------------------------------------------ simulators and demos
+    # ------------------------------------------------------------------ simulators and demos | ZH: ------------------------------------------------------------------ 模拟器和演示
     def _add_sim_preset(self, preset: str):
-        self._log("INFO", "模拟", f"添加模拟设备：{preset}（不访问串口）")
+        self._log("INFO", _tr("msg.b63d8b5e42b9"), _tr("msg.3e1bcd5f96ed", _0=preset))
         made = []
         try:
             if preset == "l1_usb1":
@@ -1249,7 +1407,7 @@ class MainWindow(QMainWindow):
             elif preset == "sim100":
                 made.append(self.engine.add_simulator(simmod.make_bidir("100x100")))
         except Exception as exc:
-            self._log("ERROR", "模拟", str(exc))
+            self._log("ERROR", _tr("msg.b63d8b5e42b9"), str(exc))
             return None
         return made
 
@@ -1257,14 +1415,14 @@ class MainWindow(QMainWindow):
         self._add_sim_preset("l1_dual")
         self._add_sim_preset("sim24")
         self._set_page(PAGE_HEAT)
-        self._log("INFO", "离线体验", "已添加模拟 L1（双口）与 SIM 24×40；点“开始”后才会收到合成帧。")
+        self._log("INFO", _tr("msg.32486aa113e6"), _tr("msg.056a0e75b598"))
 
     def open_demo_named(self, fn):
         path = resources.examples_dir() / fn
         try:
             d = demo_module.load_demo(path)
         except Exception as exc:
-            self._log("ERROR", "演示", f"无法读取 {fn}: {exc}")
+            self._log("ERROR", _tr("msg.b7518ad52fb7"), _tr("msg.74a10a8a4110", _0=fn, _1=exc))
             return
         self._load_demo(d)
 
@@ -1274,7 +1432,7 @@ class MainWindow(QMainWindow):
         self.demo_session_i = 0
         self.heat.set_data(d.sessions[0].codes, d.rows, d.cols)
         self._set_page(PAGE_HEAT)
-        self._log("INFO", "演示", f"已载入 {d.title}（{d.rows}×{d.cols}，{len(d.sessions)} 个会话，合成样例）")
+        self._log("INFO", _tr("msg.b7518ad52fb7"), _tr("msg.c0cd7cb4b941", _0=d.title, _1=d.rows, _2=d.cols, _3=len(d.sessions)))
 
     def _demo_toggle_direction(self):
         if self.demo is None or len(self.demo.sessions) < 2:
@@ -1282,41 +1440,41 @@ class MainWindow(QMainWindow):
         self.demo_session_i = (self.demo_session_i + 1) % len(self.demo.sessions)
         s = self.demo.sessions[self.demo_session_i]
         self.heat.set_data(s.codes, self.demo.rows, self.demo.cols)
-        self._log("INFO", "演示", f"切换到 {s.direction_name} · sid {s.sid} · 逻辑矩阵为板端还原结果")
+        self._log("INFO", _tr("msg.b7518ad52fb7"), _tr("msg.002e0558e1bc", _0=s.direction_name, _1=s.sid))
 
     def _exit_replay(self):
         self.demo = None
         self.recording = None
         self.replay_playing = False
-        self.rec_play_btn.setText("播放")
+        self.rec_play_btn.setText(_tr("msg.21925350deba"))
         self.rec_slider.setEnabled(False)
         self.rec_play_btn.setEnabled(False)
         self.refresh()
 
-    # ------------------------------------------------------------------ capture actions
+    # ------------------------------------------------------------------ capture actions | ZH: ------------------------------------------------------------------ 捕捉动作
     def _main_action(self):
         b = self._current_board()
         if b is None:
-            self._log("WARN", "采集", "没有可操作的设备：请先添加模拟设备或连接串口")
+            self._log("WARN", _tr("msg.c3f8933d77a3"), _tr("msg.fe4fb92312c3"))
             return
         if self.demo is not None or self.recording is not None:
-            # Replay/demo is a read-only data context.  Only stopping an
-            # already-running background capture is allowed (and must name it).
+            # Replay/demo is a read-only data context.  Only stopping an | ZH: 重播/演示是只读数据上下文。  只停止一个
+            # already-running background capture is allowed (and must name it). | ZH: 允许已经运行的后台捕获（并且必须为其命名）。
             if b is not None and b.state in ("capturing", "waiting_first", "starting",
                                              "stopping", "stop_unconfirmed"):
                 ok, msg = self.engine.stop_capture(b.key)
                 if not ok and msg:
-                    self._log("WARN", "采集", msg)
+                    self._log("WARN", _tr("msg.c3f8933d77a3"), msg)
             else:
-                self._log("WARN", "演示/回放", "当前为只读数据上下文：不启动采集，不更改设备配置")
+                self._log("WARN", _tr("msg.cbc0400939b3"), _tr("msg.ebcb0e72c3b4"))
             return
         if b.state in ("capturing", "waiting_first", "starting"):
             ok, msg = self.engine.stop_capture(b.key)
             if not ok and msg:
-                self._log("WARN", "采集", msg)
+                self._log("WARN", _tr("msg.c3f8933d77a3"), msg)
             return
         if b.state in ("stopping", "stop_unconfirmed"):
-            self._log("WARN", "采集", "停止尚未确认；请等待设备应答后再操作")
+            self._log("WARN", _tr("msg.c3f8933d77a3"), _tr("msg.20f7c8b5779e"))
             return
         mode = int(self.mode_combo.currentData() or 2)
         mhz = int(self.rate_combo.currentData() or 500000)
@@ -1325,7 +1483,7 @@ class MainWindow(QMainWindow):
         self._save_capture_controls(b.key)
         ok, msg = self.engine.start_capture(b.key, mode=mode, single=single, mhz=mhz, direction=direction)
         if not ok:
-            self._log("WARN", "采集", "未开始：" + msg)
+            self._log("WARN", _tr("msg.c3f8933d77a3"), _tr("msg.fbe9f209d3f4") + msg)
 
     def _toggle_record(self):
         b = self._current_board()
@@ -1334,14 +1492,14 @@ class MainWindow(QMainWindow):
         if b.recorder is not None:
             ok, path = self.engine.stop_recording(b.key)
             if ok:
-                self._log("INFO", "记录", f"已结束并保存：{path}")
+                self._log("INFO", _tr("msg.9058a1c2c59e"), _tr("msg.90d4441ba76d", _0=path))
         else:
             if b.session is None or not b.session.active:
-                self._log("WARN", "记录", "请先开始采集，再开始记录")
+                self._log("WARN", _tr("msg.9058a1c2c59e"), _tr("msg.9a50cde521bd"))
                 return
             ok, path = self.engine.start_recording(b.key)
             if ok:
-                self._log("INFO", "记录", f"开始记录原始帧 → {path}")
+                self._log("INFO", _tr("msg.9058a1c2c59e"), _tr("msg.041344254b0b", _0=path))
 
     def _heat_cell_changed(self, r, c):
         b = self._current_board()
@@ -1359,7 +1517,7 @@ class MainWindow(QMainWindow):
         if b is not None:
             self.engine.request_info(b.key)
 
-    # ------------------------------------------------------------------ log helpers
+    # ------------------------------------------------------------------ log helpers | ZH: ------------------------------------------------------------------ 日志助手
     def _log(self, level, source, text):
         try:
             self.engine.log(level, source, text)
@@ -1386,14 +1544,14 @@ class MainWindow(QMainWindow):
             self._last_log_no = max(self._last_log_no, ev.no)
             self._append_log_text(ev)
         if self.logframe.isHidden() or self.log_unread.text():
-            self.log_unread.setText(f"新 {len(new)}")
+            self.log_unread.setText(_tr("msg.7208582ee4b4", _0=len(new)))
 
     def _rebuild_log_view(self, *a):
         self.log.clear()
         for level, source, text, wall in self._log_lines:
             if self.log_filter.currentIndex() == 1 and level not in ("WARN", "ERROR"):
                 continue
-            class _E:  # noqa: simple namespace
+            class _E:  # noqa: simple namespace | ZH: noqa：简单命名空间
                 pass
             e = _E()
             e.level, e.source, e.text, e.wall = level, source, text, wall
@@ -1401,31 +1559,31 @@ class MainWindow(QMainWindow):
 
     def _copy_log(self):
         QGuiApplication.clipboard().setText(self.log.toPlainText())
-        self._log("INFO", "输出", "已复制输出文本")
+        self._log("INFO", _tr("msg.ded698ae1e7e"), _tr("msg.361985385c64"))
 
     def _clear_log(self):
         self.log.clear()
         self._log_lines.clear()
-        self._log("INFO", "输出", "已清空输出视图（记录文件不受影响）")
+        self._log("INFO", _tr("msg.ded698ae1e7e"), _tr("msg.13dd6e11c616"))
 
     def _export_log(self):
-        p, _ = QFileDialog.getSaveFileName(self, "导出日志文本", str(Path.home() / "arrayreader_log.txt"),
-                                           "文本 (*.txt)")
+        p, _ = QFileDialog.getSaveFileName(self, _tr("msg.1bc914a3714a"), str(Path.home() / "arrayreader_log.txt"),
+                                           _tr("msg.ae040eac164f"))
         if not p:
             return
         Path(p).write_text(self.log.toPlainText(), encoding="utf-8-sig")
-        self._log("INFO", "输出", f"日志已导出：{p}")
+        self._log("INFO", _tr("msg.ded698ae1e7e"), _tr("msg.d0bd8a64f4a1", _0=p))
 
-    # ------------------------------------------------------------------ calibration
+    # ------------------------------------------------------------------ calibration | ZH:  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  校准
     def _import_calibration_dialog(self):
-        p, _ = QFileDialog.getOpenFileName(self, "导入压力标定曲线", str(Path.home()),
-                                           "标定表 (*.csv *.xlsx *.xlsm);;所有文件 (*)")
+        p, _ = QFileDialog.getOpenFileName(self, _tr("msg.0f684775d111"), str(Path.home()),
+                                           _tr("msg.1b5bfe7191a9"))
         if p:
             self._import_calibration_path(p)
 
     @staticmethod
     def _curve_snapshot(curve, method):
-        """Immutable-ish snapshot written to the manifest (no live Curve object)."""
+        "ZH: 写入清单的不可变快照（无实时 Curve 对象）。\n\nEN: Immutable-ish snapshot written to the manifest (no live Curve object)."
         return {"sensor_id": curve.sensor_id, "version": curve.version,
                 "source": curve.source, "unit_r": curve.unit_r, "unit_p": curve.unit_p,
                 "direction": curve.direction, "created": curve.created,
@@ -1440,13 +1598,13 @@ class MainWindow(QMainWindow):
                 return None
             return calib.Curve(snap.get("sensor_id", "?"), snap.get("version", "?"),
                                snap.get("source", ""), snap.get("unit_r", "ohm"),
-                               snap.get("unit_p", "kPa"), snap.get("direction", "未标注"),
+                               snap.get("unit_p", "kPa"), snap.get("direction", _tr("msg.86f9195e25e4")),
                                pts, snap.get("created", ""), snap.get("notes", ""))
         except Exception:
             return None
 
     def _active_calibration_snapshot(self):
-        """Replay uses the recorded snapshot; live uses the binding of the selected board."""
+        "ZH: 回放使用录制的快照； live 使用所选板的绑定。\n\nEN: Replay uses the recorded snapshot; live uses the binding of the selected board."
         if self.recording is not None:
             return (self.recording.manifest or {}).get("calibration")
         if self.demo is not None:
@@ -1459,31 +1617,30 @@ class MainWindow(QMainWindow):
         snap = self._active_calibration_snapshot()
         if not snap:
             if self.recording is not None:
-                self.cal_summary.setText("回放：录制时未绑定传感器曲线 — 仅显示 Ω")
+                self.cal_summary.setText(_tr("msg.688d1417a050"))
             elif self.demo is not None:
-                self.cal_summary.setText("演示：仅提供合成电阻，无传感器曲线")
+                self.cal_summary.setText(_tr("msg.46bee4c6f0e6"))
             else:
                 cur_b = self._current_board()
-                self.cal_summary.setText("未绑定传感器曲线 — 仅显示 Ω" if cur_b is not None
-                                         else "未选择设备")
+                self.cal_summary.setText(_tr("msg.2b01a67352be") if cur_b is not None
+                                         else _tr("msg.041f74241751"))
             self.cal_detail.clear()
             return
         curve = self._curve_from_snapshot(snap)
         if curve is None:
-            self.cal_summary.setText("曲线快照无效 — 仅显示 Ω")
+            self.cal_summary.setText(_tr("msg.dc35a6ead0ba"))
             self.cal_detail.clear()
             return
         lo, hi = curve.resistance_range()
         plo, phi = curve.pressure_range()
         method = snap.get("method", "pchip")
-        prefix = "回放录制曲线" if self.recording is not None else "已绑定曲线"
-        self.cal_summary.setText(f"{prefix} · {curve.sensor_id} / {curve.version} · {curve.n} 点 · "
-                                 f"{curve.direction} · {'PCHIP' if method == 'pchip' else '分段线性'}")
-        lines = [f"来源：{curve.source}",
-                 f"电阻单位：{curve.unit_r}  压力单位：{curve.unit_p}",
-                 f"电阻范围：{lo:.1f} – {hi:.1f} Ω  压力范围：{plo:.3f} – {phi:.3f} {curve.unit_p}",
-                 f"换算：G = 1/R → {('单调 PCHIP' if method == 'pchip' else '分段线性')} → 压力",
-                 "覆盖范围外：未标定（不外推）", ""]
+        prefix = _tr("msg.5a0cebc5500a") if self.recording is not None else _tr("msg.4cf1efb22d16")
+        self.cal_summary.setText(_tr("msg.0a6edcc5ba5d", _0=prefix, _1=curve.sensor_id, _2=curve.version, _3=curve.n, _4=curve.direction, _5='PCHIP' if method == 'pchip' else _tr("msg.0198949a9ce5")))
+        lines = [_tr("msg.7d55dd8d7257", _0=curve.source),
+                 _tr("msg.5164c18e1b94", _0=curve.unit_r, _1=curve.unit_p),
+                 _tr("msg.b764a52a287e", _0=lo, _1=hi, _2=plo, _3=phi, _4=curve.unit_p),
+                 _tr("msg.267d33deeef3", _0=_tr("msg.5432da4115c8") if method == 'pchip' else _tr("msg.0198949a9ce5")),
+                 _tr("msg.41800ee0abd7"), ""]
         for r, pp in sorted(curve.points)[:8]:
             lines.append(f"  {r:.3f} Ω → {pp:.3f} kPa")
         if curve.n > 8:
@@ -1494,21 +1651,20 @@ class MainWindow(QMainWindow):
         try:
             imp = calib.parse_calibration(path)
         except Exception as exc:
-            self.cal_msg.setText("导入失败：" + str(exc))
-            self._log("WARN", "标定", "导入失败：" + str(exc))
+            self.cal_msg.setText(_tr("msg.aeec838ca4d3") + str(exc))
+            self._log("WARN", _tr("msg.a2ae3ee8e5d2"), _tr("msg.aeec838ca4d3") + str(exc))
             return False
         if not self.selected_key:
-            self.cal_msg.setText("请先选择一台设备，再绑定曲线。")
+            self.cal_msg.setText(_tr("msg.40547a2bcab3"))
             return False
         method = self.cal_method.currentData() or "pchip"
         snapshot = self._curve_snapshot(imp.curve, method)
-        # Bind ONLY to this board (board_key); another board stays unbound.
+        # Bind ONLY to this board (board_key); another board stays unbound. | ZH: 仅绑定到该板（board_key）；另一块板保持不受约束。
         self.engine.set_calibration(self.selected_key, snapshot)
         self.curve = imp.curve
-        self.cal_msg.setText("；".join(imp.warnings) or "校验通过：单位、单调性与重复点检查通过。")
+        self.cal_msg.setText("；".join(imp.warnings) or _tr("msg.0a3267253a95"))
         self._refresh_calibration_view()
-        self._log("INFO", "标定", f"已为 {self._board_short(self._current_board())} 绑定曲线 "
-                                   f"{imp.curve.sensor_id} ({imp.curve.n} 点)")
+        self._log("INFO", _tr("msg.a2ae3ee8e5d2"), _tr("msg.3ddfb9670077", _0=self._board_short(self._current_board()), _1=imp.curve.sensor_id, _2=imp.curve.n))
         self.refresh()
         return True
 
@@ -1521,7 +1677,7 @@ class MainWindow(QMainWindow):
         self.refresh()
 
     def _cal_method_changed(self, *a):
-        # Changing the method updates only the selected board's live binding.
+        # Changing the method updates only the selected board's live binding. | ZH: 更改方法只会更新所选板的实时绑定。
         if self.recording is not None or self.demo is not None or not self.selected_key:
             return
         snap = self.engine.calibrations.get(self.selected_key)
@@ -1535,33 +1691,33 @@ class MainWindow(QMainWindow):
         snap = self._active_calibration_snapshot()
         curve = self._curve_from_snapshot(snap)
         if curve is None:
-            self.cal_msg.setText("当前没有曲线可导出。")
+            self.cal_msg.setText(_tr("msg.d2c785ece69f"))
             return
-        p, _ = QFileDialog.getSaveFileName(self, "导出曲线 CSV", str(Path.home() / "curve.csv"),
+        p, _ = QFileDialog.getSaveFileName(self, _tr("msg.08a961924bc1"), str(Path.home() / "curve.csv"),
                                            "CSV (*.csv)")
         if p:
             calib.save_curve_csv(curve, p)
-            self._log("INFO", "标定", f"曲线已导出：{p}")
+            self._log("INFO", _tr("msg.a2ae3ee8e5d2"), _tr("msg.cf7109acbec8", _0=p))
 
     def _current_pressure(self, code, ohm):
         snap = self._active_calibration_snapshot()
         if not snap:
-            return "压力：未绑定曲线"
+            return _tr("msg.c2a8705381df")
         if code is None:
-            return "压力：—"
+            return _tr("msg.dd5f168e096e")
         if code > r16.MAX_CODE:
-            return "压力：—（质量码无效，不能换算）"
+            return _tr("msg.baebe35dcbf8")
         curve = self._curve_from_snapshot(snap)
         if curve is None:
-            return "压力：未绑定曲线"
+            return _tr("msg.c2a8705381df")
         method = snap.get("method", self.cal_method.currentData() or "pchip")
         v, reason = calib.pressure_for_resistance(curve, float(ohm), method)
         if v is None:
-            return f"压力：{reason or '未标定'}"
-        tag = "回放·录制曲线" if self.recording is not None else f"{curve.sensor_id} / {curve.version}"
-        return f"压力：{v:.2f} {curve.unit_p}（{tag}）"
+            return _tr("msg.6f40995178fd", _0=reason or _tr("msg.24176352a2cb"))
+        tag = _tr("msg.2f1b6529ec6b") if self.recording is not None else f"{curve.sensor_id} / {curve.version}"
+        return _tr("msg.4558a1c7e110", _0=v, _1=curve.unit_p, _2=tag)
 
-    # ------------------------------------------------------------------ firmware center actions
+    # ------------------------------------------------------------------ firmware center actions | ZH: ------------------------------------------------------------------ 固件中心操作
     def _fw_save_and_check(self):
         url = self.fw_source.text().strip()
         online = self.fw_online.isChecked()
@@ -1571,18 +1727,18 @@ class MainWindow(QMainWindow):
         self.fw.configure(source_url=url or None, online=online)
         if url:
             if url.lower().startswith("https://") and not online:
-                self._log("INFO", "固件", "联网检查已关闭：仅使用本地已验证缓存，不发外部请求")
+                self._log("INFO", _tr("msg.77cbfc012be0"), _tr("msg.3c815ae43b58"))
             else:
                 self.fw.check_async(manual=True)
         else:
-            self._log("INFO", "固件", "未配置更新源：仅显示本次 INFO 的实读版本")
+            self._log("INFO", _tr("msg.77cbfc012be0"), _tr("msg.5823096fdf41"))
         self._force_fw_refresh = True
         self._tree_sig = None
         self.refresh()
 
     def _fw_import_catalog(self):
-        p, _ = QFileDialog.getOpenFileName(self, "导入离线签名目录快照", str(Path.home()),
-                                           "JSON (*.json);;所有文件 (*)")
+        p, _ = QFileDialog.getOpenFileName(self, _tr("msg.4dfd0d07661f"), str(Path.home()),
+                                           _tr("msg.fa78fa753dc3"))
         if p:
             self._fw_import_catalog_path(p)
 
@@ -1594,20 +1750,20 @@ class MainWindow(QMainWindow):
             self.settings.setValue("online", "0")
             self.fw_online.setChecked(False)
             self.fw.import_catalog_file(p)
-            self._log("INFO", "固件", f"已导入离线目录快照：{p}")
+            self._log("INFO", _tr("msg.77cbfc012be0"), _tr("msg.dcb6cb870722", _0=p))
             self._auto_check_serial = None
             self._force_fw_refresh = True
             self._tree_sig = None
             self.refresh()
             return True
         except Exception as exc:
-            self._log("WARN", "固件", f"离线目录导入失败：{exc}")
+            self._log("WARN", _tr("msg.77cbfc012be0"), _tr("msg.399ee93d8003", _0=exc))
             self._force_fw_refresh = True
             self.refresh()
             return False
 
     def _fw_download(self, device, target):
-        """Download+verify runs in a worker thread; the UI thread returns at once."""
+        "ZH: 下载+验证在工作线程中运行； UI线程立即返回。\n\nEN: Download+verify runs in a worker thread; the UI thread returns at once."
         ver = str(target.get("version") or "?")
         cur = self.fw.download_state.get(ver) or {}
         if cur.get("state") == "downloading":
@@ -1624,15 +1780,15 @@ class MainWindow(QMainWindow):
                 self.fw.download_state[vv] = res
             try:
                 if res.get("ok"):
-                    self._log("INFO", "固件", f"已下载并校验 v{vv} → {res.get('path')}（仅缓存，未写入设备）")
+                    self._log("INFO", _tr("msg.77cbfc012be0"), _tr("msg.5626f7940e4a", _0=vv, _1=res.get('path')))
                 else:
-                    self._log("WARN", "固件", f"下载失败：{res.get('error', '')}")
+                    self._log("WARN", _tr("msg.77cbfc012be0"), _tr("msg.e3baa2c10d26", _0=res.get('error', '')))
             except Exception:
                 pass
 
         threading.Thread(target=work, name="FirmwareDownload", daemon=True).start()
 
-    # ------------------------------------------------------------------ refresh engine
+    # ------------------------------------------------------------------ refresh engine | ZH: ------------------------------------------------------------------ 刷新引擎
     def _set_object(self, btn, name):
         if btn.objectName() != name:
             btn.setObjectName(name)
@@ -1669,7 +1825,7 @@ class MainWindow(QMainWindow):
                 self._set_replay_index(self.recording.index_at_time(self.replay_t), False)
                 if self.replay_t >= dur and dur > 0:
                     self.replay_playing = False
-                    self.rec_play_btn.setText("播放")
+                    self.rec_play_btn.setText(_tr("msg.21925350deba"))
             if self.page == PAGE_HEAT:
                 self._refresh_heat(b)
             elif self.page == PAGE_TREND:
@@ -1684,11 +1840,11 @@ class MainWindow(QMainWindow):
             self._tick_n += 1
         except Exception as exc:
             try:
-                self._log("ERROR", "界面", f"{type(exc).__name__}: {exc}")
+                self._log("ERROR", _tr("msg.3c4065adbc5f"), f"{type(exc).__name__}: {exc}")
             except Exception:
                 pass
 
-    # ------------------------------------------------------------------ tree
+    # ------------------------------------------------------------------ tree | ZH:  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  树
     def _refresh_tree(self, boards):
         sig = []
         for b in boards:
@@ -1711,13 +1867,12 @@ class MainWindow(QMainWindow):
             info = b.info
             line1 = f"{self.engine.board_display(b)} · {STATE_CN.get(b.state, b.state)}"
             if b.conflict:
-                line1 += " · 只读"
+                line1 += _tr("msg.e68472657ae0")
             line2 = vd.text
             it = QTreeWidgetItem([line1 + "\n" + line2])
             it.setData(0, Qt.UserRole, b.key)
             it.setSizeHint(0, QSize(0, 46))
-            it.setToolTip(0, f"{self.engine.board_display(b)}\nUID {b.uid_hex}\n{vd.text}\n"
-                             f"{vd.detail or ''}\n调用：{b.last_error or '—'}\n来源：{'模拟' if b.source == 'sim' else '串口'}")
+            it.setToolTip(0, _tr("msg.f54435cdf4e8", _0=self.engine.board_display(b), _1=b.uid_hex, _2=vd.text, _3=vd.detail or '', _4=b.last_error or '—', _5=_tr("msg.b63d8b5e42b9") if b.source == 'sim' else _tr("msg.edd09e15daa5")))
             self.tree.addTopLevelItem(it)
             for role, pid in sorted(b.ports.items()):
                 p = self.engine.ports.get(pid)
@@ -1727,20 +1882,19 @@ class MainWindow(QMainWindow):
             if b.conflict:
                 it.addChild(QTreeWidgetItem(["⚠ " + b.conflict]))
             if b.readonly_reason:
-                it.addChild(QTreeWidgetItem(["只读：" + b.readonly_reason]))
+                it.addChild(QTreeWidgetItem([_tr("msg.081853a4d8c8") + b.readonly_reason]))
             if info is not None and info.bidir is not None:
-                it.addChild(QTreeWidgetItem([f"双向草案 · profile {info.bidir.profile_id} rev {info.bidir.profile_rev}"]))
+                it.addChild(QTreeWidgetItem([_tr("msg.63607d53274d", _0=info.bidir.profile_id, _1=info.bidir.profile_rev)]))
             cs = self.engine.calibrations.get(b.key)
             if cs:
-                it.addChild(QTreeWidgetItem([f"曲线：{cs.get('sensor_id')} {cs.get('version')} · "
-                                             f"{cs.get('method', 'pchip')} · {cs.get('direction', '')}"]))
+                it.addChild(QTreeWidgetItem([_tr("msg.318511b8b9d3", _0=cs.get('sensor_id'), _1=cs.get('version'), _2=cs.get('method', 'pchip'), _3=cs.get('direction', ''))]))
             else:
-                it.addChild(QTreeWidgetItem(["传感器 / 曲线：未绑定"]))
+                it.addChild(QTreeWidgetItem([_tr("msg.cfdb59fe2544")]))
             if b.key == self.selected_key:
                 cur = it
         for p in self.engine.ports.values():
             if p.board_key is None:
-                wit = QTreeWidgetItem([f"{p.label} · 等待设备应答\n端口存在，尚未收到有效 INFO · 不显示历史版本"])
+                wit = QTreeWidgetItem([_tr("msg.80c8ee21c859", _0=p.label)])
                 wit.setFlags(wit.flags() & ~Qt.ItemIsSelectable)
                 wit.setSizeHint(0, QSize(0, 42))
                 self.tree.addTopLevelItem(wit)
@@ -1748,170 +1902,173 @@ class MainWindow(QMainWindow):
         if cur is not None:
             self.tree.setCurrentItem(cur)
         self.tree.blockSignals(False)
-        self.side_info.setText(f"{len(boards)} 台设备 · 端口 {len(self.engine.ports)} · "
-                               f"{'离线模拟，无串口访问' if all(b.source == 'sim' for b in boards) else '含串口设备'}")
+        self.side_info.setText(_tr("msg.5b66261aa50e", _0=len(boards), _1=len(self.engine.ports), _2=_tr("msg.78bfa43dd156") if all(b.source == 'sim' for b in boards) else _tr("msg.3d232221ac72")))
         if self.selected_key and getattr(self, '_controls_key', None) != self.selected_key:
             self._controls_key = self.selected_key
             self._load_capture_controls(self.selected_key)
 
     def _refresh_top(self, b):
         if self.demo is not None:
-            badge, style = "演示 · 离线合成", "badgeWarn"
+            badge, style = _tr("msg.67f1db6e19f2"), "badgeWarn"
         elif self.recording is not None:
-            badge, style = "历史回放", "badgeWarn"
+            badge, style = _tr("msg.4f0637adba1f"), "badgeWarn"
         elif b is not None:
-            badge = "模拟 · 非实测" if b.source == "sim" else "实测"
+            badge = _tr("msg.6437cfa33f3a") if b.source == "sim" else _tr("msg.8669fc9247cd")
             style = "badgeWarn" if b.source == "sim" else "badgeOk"
         else:
-            badge, style = "离线", "badge"
+            badge, style = _tr("msg.211357d22f4d"), "badge"
         self.badge.setText(badge)
         self._set_object(self.badge, style)
         if b is not None:
             self.cur_label.setText(f"{self.engine.board_display(b)} · {short_uid(b.uid_hex)}")
         else:
-            self.cur_label.setText("无设备")
+            self.cur_label.setText(_tr("msg.8c8350da7605"))
         short = self._board_short(b) if b is not None else ""
         active = b is not None and b.state in ("capturing", "waiting_first", "starting")
         replay = self.demo is not None or self.recording is not None
         if replay:
             if active:
-                # Still offer a target-labelled stop for a background capture.
-                self.main_btn.setText("停止 · " + short + "（后台采集）")
+                # Still offer a target-labelled stop for a background capture. | ZH: 仍然提供带有目标标记的停止点以进行背景捕获。
+                self.main_btn.setText(_tr("msg.a6754bde283e") + short + _tr("msg.b81b85b75d1e"))
                 self._set_object(self.main_btn, "danger")
                 self._set_btn_icon(self.main_btn, "stop", True)
             else:
-                self.main_btn.setText("只读 · " + ("演示" if self.demo is not None else "回放"))
+                self.main_btn.setText(_tr("msg.05258cb0c6b4") + (_tr("msg.b7518ad52fb7") if self.demo is not None else _tr("msg.747545e4a7a0")))
                 self._set_object(self.main_btn, "mainAction")
                 self._set_btn_icon(self.main_btn, "play", True)
         elif active:
-            self.main_btn.setText("停止 · " + short)
+            self.main_btn.setText(_tr("msg.a6754bde283e") + short)
             self._set_object(self.main_btn, "danger")
             self._set_btn_icon(self.main_btn, "stop", True)
         elif b is not None and b.state in ("stopping", "stop_unconfirmed"):
-            self.main_btn.setText("停止确认中 · " + short)
+            self.main_btn.setText(_tr("msg.09d830c13177") + short)
             self._set_object(self.main_btn, "danger")
             self._set_btn_icon(self.main_btn, "stop", True)
         else:
-            self.main_btn.setText("开始 · " + short if b is not None else "开始")
+            self.main_btn.setText(_tr("msg.d4b764ec9e33") + short if b is not None else _tr("msg.79cc871ca992"))
             self._set_object(self.main_btn, "mainAction")
             self._set_btn_icon(self.main_btn, "play", True)
         rec_on = b is not None and b.recorder is not None
-        self.record_btn.setText("结束记录" if rec_on else "记录")
+        self.record_btn.setText(_tr("msg.9aa72a2a599b") if rec_on else _tr("msg.9058a1c2c59e"))
         self.record_btn.setEnabled(not replay and b is not None and (rec_on or (b.session is not None and b.session.active)))
-        # direction combo only editable for simulated bidirectional board
+        # direction combo only editable for simulated bidirectional board | ZH: 方向组合仅可编辑模拟双向板
         bi = b.info.bidir is not None if b is not None and b.info is not None else False
         self.dir_combo.setEnabled(not replay and bool(bi) and b.source == "sim")
         self.single_check.setEnabled(not replay and b is not None)
         self.mode_combo.setEnabled(not replay)
         self.rate_combo.setEnabled(not replay)
         self._refresh_mode_options(b)
-        # Small-screen banner: current running version remains an entry even
-        # when the device sidebar is collapsed.
+        # Small-screen banner: current running version remains an entry even | ZH: 小屏横幅：当前运行版本仍为条目
+        # when the device sidebar is collapsed. | ZH: 当设备侧边栏折叠时。
         if b is not None:
             vtxt = self._version_decision(b).text
             self.top_version.setText(vtxt)
-            self.top_version.setToolTip(vtxt + " · 点击打开本板固件中心")
+            self.top_version.setToolTip(vtxt + _tr("msg.2c62d69229fd"))
         self.top_version.setVisible(b is not None and not self.side.isVisible())
 
     def _refresh_statusbar(self, b):
         if self.demo is not None:
             fresh = self.demo.sessions[self.demo_session_i]
-            self.sb_items["board"].setText("演示 · " + self.demo.name)
-            self.sb_items["proto"].setText("协议 1.0/1.1 样例")
-            self.sb_items["mode"].setText("单次 · " + fresh.direction_name)
+            self.sb_items["board"].setText(_tr("msg.b26852beccbd") + self.demo.name)
+            self.sb_items["proto"].setText(_tr("msg.5184c7d94dfa"))
+            self.sb_items["mode"].setText(_tr("msg.493226a91a1f") + fresh.direction_name)
             self.sb_items["request"].setText("—")
             self.sb_items["rate"].setText("—")
             self.sb_items["recv"].setText("—")
             self.sb_items["gap"].setText("—")
-            self.sb_items["record"].setText("离线演示")
-            self.sb_state.setText("演示数据（合成）")
+            self.sb_items["record"].setText(_tr("msg.be20dfe5af03"))
+            self.sb_state.setText(_tr("msg.ef66b95df508"))
         elif self.recording is not None:
             r = self.recording
-            self.sb_items["board"].setText("回放 · " + Path(r.path).name)
-            self.sb_items["proto"].setText("记录 " + str(r.manifest.get("app_version", "")))
+            self.sb_items["board"].setText(_tr("msg.1bcac3d38e94") + Path(r.path).name)
+            self.sb_items["proto"].setText(_tr("msg.c844d0e6ba8b") + str(r.manifest.get("app_version", "")))
             self.sb_items["mode"].setText((r.manifest.get("session") or {}).get("direction", "—"))
             self.sb_items["request"].setText("—")
             self.sb_items["rate"].setText("—")
-            self.sb_items["recv"].setText("帧 " + str(self.replay_index))
+            self.sb_items["recv"].setText(_tr("msg.1af3094f6d62") + str(self.replay_index))
             self.sb_items["gap"].setText("—")
-            self.sb_items["record"].setText("历史回放")
-            self.sb_state.setText(f"回放 {self.replay_t:.3f} s")
+            self.sb_items["record"].setText(_tr("msg.4f0637adba1f"))
+            self.sb_state.setText(_tr("msg.8aea5cfc7258", _0=self.replay_t))
         elif b is None:
-            self.sb_items["board"].setText("无设备")
+            self.sb_items["board"].setText(_tr("msg.8c8350da7605"))
             for k in ("proto", "mode", "request", "rate", "recv", "gap", "record"):
                 self.sb_items[k].setText("—")
-            self.sb_state.setText("就绪 · 离线")
+            self.sb_state.setText(_tr("msg.ecc263c35c9c"))
         else:
             info = b.info
             self.sb_items["board"].setText(self.engine.board_display(b))
-            self.sb_items["proto"].setText(f"协议 1.{info.minor if info else 0}")
+            self.sb_items["proto"].setText(_tr("msg.007b35eb08ce", _0=info.minor if info else 0))
             s = b.session
             if s is not None and s.active:
                 self.sb_items["mode"].setText(f"{P.MODE_NAMES.get(s.mode, '—')} · "
-                                              f"{'单次' if s.single else str(round(s.mhz_ack / 1000, 1)) + ' Hz'}")
-                self.sb_items["request"].setText("请求 " + ("单次" if s.single else f"{s.mhz_req / 1000:g} Hz"))
-                self.sb_items["rate"].setText("ACK 确认 " + ("单次" if s.single else f"{s.mhz_ack / 1000:g} Hz"))
+                                              f"{_tr("msg.6fe4ab9915ff") if s.single else str(round(s.mhz_ack / 1000, 1)) + ' Hz'}")
+                self.sb_items["request"].setText(_tr("msg.86a42d1ce900") + (_tr("msg.6fe4ab9915ff") if s.single else f"{s.mhz_req / 1000:g} Hz"))
+                self.sb_items["rate"].setText(_tr("msg.1cef5845c140") + (_tr("msg.6fe4ab9915ff") if s.single else f"{s.mhz_ack / 1000:g} Hz"))
             else:
-                # Follow the current selection for the idle hint (never hard-code P2).
+                # Follow the current selection for the idle hint (never hard-code P2). | ZH: 遵循空闲提示的当前选择（切勿硬编码 P2）。
                 md = self.mode_combo.currentData()
                 self.sb_items["mode"].setText((P.MODE_NAMES.get(md, str(md)) if md is not None
-                                                else "—") + " · 待采集")
+                                                else "—") + _tr("msg.b72f90a8e8a3"))
                 req_hz = int(self.rate_combo.currentData() or 0)
-                self.sb_items["request"].setText("请求 " + ("单次" if self.single_check.isChecked()
+                self.sb_items["request"].setText(_tr("msg.86a42d1ce900") + (_tr("msg.6fe4ab9915ff") if self.single_check.isChecked()
                                                          else f"{req_hz / 1000:g} Hz"))
-                self.sb_items["rate"].setText("ACK 确认 —")
-            self.sb_items["recv"].setText(f"有效收帧 {len(b.rate_times)} 帧/s")
-            self.sb_items["draw"].setText(f"界面绘制 {self._draw_rate():.1f} Hz")
-            self.sb_items["gap"].setText(f"缺帧 {b.gaps_total}")
-            self.sb_items["record"].setText(("记录中 " + str(b.recorder.n)) if b.recorder is not None
-                                            else ("未记录" if b.session is None or not b.session.active else "可记录"))
+                self.sb_items["rate"].setText(_tr("msg.1d6913cbb1cc"))
+            self.sb_items["recv"].setText(_tr("msg.6072568db0b1", _0=len(b.rate_times)))
+            self.sb_items["draw"].setText(_tr("msg.e7b1b87a9047", _0=self._draw_rate()))
+            self.sb_items["gap"].setText(_tr("msg.b85f07554570", _0=b.gaps_total))
+            self.sb_items["record"].setText((_tr("msg.6cbce4c95d34") + str(b.recorder.n)) if b.recorder is not None
+                                            else (_tr("msg.f1b46a8c5d6c") if b.session is None or not b.session.active else _tr("msg.0502d01f0f6e")))
             if b.session is not None and b.state in ("capturing", "waiting_first", "idle") and b.latest_codes is not None:
                 age = time.monotonic() - b.latest_host
-                self.sb_state.setText((STATE_CN.get(b.state, b.state) + f" · 数据 {fmt_age(age)}"))
+                self.sb_state.setText((STATE_CN.get(b.state, b.state) + _tr("msg.89d0de57d3f6", _0=fmt_age(age))))
             else:
                 self.sb_state.setText(STATE_CN.get(b.state, b.state))
-        # temp short entry (never use online temperature while replaying)
-        text = "温度 —"
+        # temp short entry (never use online temperature while replaying) | ZH: 温度短条目（回放时切勿使用在线温度）
+        # ZH: 用 hit 布尔量代替“温度 —”显示文案作判据，切换语言不影响状态。
+        # EN: Use a hit boolean instead of the displayed “temperature —” text as a predicate.
+        text = _tr("msg.689ec7aa8099")
+        hit = False
         if self.recording is not None:
             for s0 in self._replay_temp_sources():
                 if s0.get("status") == 0 and s0.get("value_centi") is not None:
-                    text = (f"{TEMP_KIND_NAME.get(s0.get('kind'), '温度')} "
-                            f"{s0['value_centi'] / 100:.1f} °C（回放）")
+                    text = (_tr("msg.f4838ac5a7f9", _0=TEMP_KIND_NAME.get(s0.get('kind'), _tr("msg.d3bea9efb1b9")), _1=s0['value_centi'] / 100))
+                    hit = True
                     break
-            if text == "温度 —":
-                text = "温度（回放）—"
+            if not hit:
+                text = _tr("msg.f7d54686135e")
         elif self.demo is not None:
-            text = "温度 —（演示无温度）"
+            text = _tr("msg.6a2337fc7b5d")
         elif b is not None:
             now = time.monotonic()
             srcs = b.info.temp_sources if b.info else ()
             offline = b.state in ("lost", "disconnected") or not b.ports
             if offline:
-                text = "温度 离线"
+                text = _tr("msg.c4f184f7b32a")
             elif not srcs:
-                text = "温度 不支持"
+                text = _tr("msg.3dceb27264ec")
             else:
                 for d in srcs:
                     st = b.temps.get(d.source_id)
                     if st is not None and st.effective_status(now) == 0 and st.value_centi is not None:
-                        text = f"{TEMP_KIND_NAME.get(d.kind, '温度')} {st.value_centi / 100:.1f} °C"
+                        text = f"{TEMP_KIND_NAME.get(d.kind, _tr("msg.d3bea9efb1b9"))} {st.value_centi / 100:.1f} °C"
+                        hit = True
                         break
-                if text == "温度 —":
+                if not hit:
                     for d in srcs:
                         st = b.temps.get(d.source_id)
                         if st is not None and st.ever_valid and st.last_valid_value_centi is not None:
                             la = st.last_valid_age_us(now) or 0
-                            text = (f"{TEMP_KIND_NAME.get(d.kind, '温度')} 已过期 · 上次 "
-                                    f"{st.last_valid_value_centi / 100:.1f} °C · {la / 1e6:.1f} 秒前")
+                            text = (_tr("msg.60e78b0f6a2b", _0=TEMP_KIND_NAME.get(d.kind, _tr("msg.d3bea9efb1b9")), _1=st.last_valid_value_centi / 100, _2=la / 1e6))
+                            hit = True
                             break
-                if text == "温度 —":
+                if not hit:
                     for d in srcs:
                         st = b.temps.get(d.source_id)
                         if st is not None and st.status != -1:
-                            text = f"{TEMP_KIND_NAME.get(d.kind, '温度')} {TEMP_STATUS_CN.get(st.status, st.status)}"
+                            text = f"{TEMP_KIND_NAME.get(d.kind, _tr("msg.d3bea9efb1b9"))} {TEMP_STATUS_CN.get(st.status, st.status)}"
                             break
         self.sb_temp.setText(text)
-        self.sb_temp.setToolTip(text + " · 点击打开设备健康")
+        self.sb_temp.setToolTip(text + _tr("msg.da1c46083342"))
         self.sb_state.setText(self.sb_state.text())
 
     def _draw_rate(self):
@@ -1921,12 +2078,12 @@ class MainWindow(QMainWindow):
         self._draw_times.append(now)
         return float(len(self._draw_times))
 
-    # ------------------------------------------------------------------ heatmap
+    # ------------------------------------------------------------------ heatmap | ZH: ------------------------------------------------------------------ 热图
     def _replay_view(self):
         if self.demo is not None:
             s = self.demo.sessions[self.demo_session_i]
             return {"kind": "demo", "codes": s.codes, "rows": self.demo.rows, "cols": self.demo.cols,
-                    "direction": s.direction, "sid": s.sid, "label": "演示 · 离线合成",
+                    "direction": s.direction, "sid": s.sid, "label": _tr("msg.67f1db6e19f2"),
                     "info": self.demo.info}
         if self.recording is not None:
             i = self.replay_index
@@ -1937,7 +2094,7 @@ class MainWindow(QMainWindow):
                 dcode = 1
             return {"kind": "record", "codes": self.recording.codes(i), "rows": self.recording.rows,
                     "cols": self.recording.cols, "direction": dcode, "sid": None,
-                    "label": "历史回放", "info": None, "index": i}
+                    "label": _tr("msg.4f0637adba1f"), "info": None, "index": i}
         return None
 
     def _refresh_heat(self, b):
@@ -1948,13 +2105,12 @@ class MainWindow(QMainWindow):
             self.hm_exit_btn.setVisible(True)
             if view["kind"] == "demo":
                 s = self.demo.sessions[self.demo_session_i]
-                self.hm_mode_label.setText(f"演示 · 离线合成 · 会话 {self.demo_session_i + 1}/{len(self.demo.sessions)} "
-                                           f"· {s.direction_name} · sid {s.sid}")
+                self.hm_mode_label.setText(_tr("msg.84db972ad38f", _0=self.demo_session_i + 1, _1=len(self.demo.sessions), _2=s.direction_name, _3=s.sid))
                 other = self.demo.sessions[(self.demo_session_i + 1) % len(self.demo.sessions)]
                 self.hm_dir_btn.setVisible(len(self.demo.sessions) > 1)
-                self.hm_dir_btn.setText(f"切换方向 → {other.direction_name} · sid {other.sid}")
+                self.hm_dir_btn.setText(_tr("msg.37ad1376adfe", _0=other.direction_name, _1=other.sid))
             else:
-                self.hm_mode_label.setText(f"历史回放 · {Path(self.recording.path).name} · frame {self.replay_index}")
+                self.hm_mode_label.setText(_tr("msg.bc3127040fba", _0=Path(self.recording.path).name, _1=self.replay_index))
                 self.hm_dir_btn.setVisible(False)
             dkey = ("demo", self.demo.name, self.demo_session_i) if view["kind"] == "demo" else \
                    ("record", id(self.recording), self.replay_index)
@@ -1982,13 +2138,13 @@ class MainWindow(QMainWindow):
         rows, cols = self.heat.rows, self.heat.cols
         codes = self.heat.codes
         if self.heat.codes is None:
-            self.hm_stats.setText("尚无数据 · 等待开始采集或打开演示")
+            self.hm_stats.setText(_tr("msg.a041fe6128e3"))
             self.hm_coord.setText("R— / C—")
             self.hm_value.setText("—")
-            self.hm_meta.setText("原码 — · 质量 —")
+            self.hm_meta.setText(_tr("msg.2f1b8df28ebc"))
             self.hm_ports.setText("—")
             self.hm_time.setText("—")
-            self.hm_pressure.setText("压力：未绑定曲线")
+            self.hm_pressure.setText(_tr("msg.c2a8705381df"))
             self.hm_range.setText("—")
             self.hm_quality.setText("—")
             return
@@ -2000,17 +2156,16 @@ class MainWindow(QMainWindow):
         good = code <= r16.MAX_CODE
         self.hm_coord.setText(f"R{r + 1:02} / C{c + 1:02}")
         self.hm_value.setText(r16.format_ohm(ohm) if good else "—")
-        self.hm_meta.setText(f"原码 {code} · 质量 {r16.QUALITY_LABEL[q]}")
+        self.hm_meta.setText(_tr("msg.af9252681cb4", _0=code, _1=r16.QUALITY_LABEL[q]))
         self.hm_time.setText(self._heat_time_text(b, view))
         self.hm_pressure.setText(self._current_pressure(code, ohm))
-        # port role from wiring information (never guessed from COM names)
+        # port role from wiring information (never guessed from COM names) | ZH: 来自接线信息的端口角色（从未从 COM 名称中猜出）
         info = view["info"] if view is not None else (b.info if b is not None else None)
         self.hm_ports.setText(self._port_text(info, r, c, view["direction"] if view else (b.session.direction if b and b.session else 1)))
         qc = self._qcounts
         self._refresh_heat_stats(b, view, codes, rows, cols, qc)
-        # marker when invalid
-        self.hm_caption.setText(f"{rows}×{cols} · 逻辑行优先 · "
-                                f"{'模拟' if (view is None and b is not None and b.source == 'sim') or (view and view['kind']=='demo') else ('实测' if view is None else '历史')}")
+        # marker when invalid | ZH: 标记无效时
+        self.hm_caption.setText(_tr("msg.6461ca0d710d", _0=rows, _1=cols, _2=_tr("msg.b63d8b5e42b9") if (view is None and b is not None and b.source == 'sim') or (view and view['kind']=='demo') else (_tr("msg.8669fc9247cd") if view is None else _tr("msg.be78b2058534"))))
 
     def _refresh_heat_stats(self, b, view, codes, rows, cols, qc):
         valid = int(qc[0])
@@ -2025,21 +2180,20 @@ class MainWindow(QMainWindow):
         if view is None and b is not None:
             fps = float(len(b.rate_times))
             gaps = b.gaps_total
-        self.hm_stats.setText(f"有效点 {valid}/{total} · 峰值 {r16.format_ohm(peak)} · 实收 {fps:.1f} 帧/s · 缺帧 {gaps}")
-        self.hm_range.setText(f"最小 {r16.format_ohm(lo)}\n最大 {r16.format_ohm(peak)}\n平均 {r16.format_ohm(avg)}")
-        labels = ("有效", "保留码", "饱和", "超量程", "无效")
+        self.hm_stats.setText(_tr("msg.4127b70954f8", _0=valid, _1=total, _2=r16.format_ohm(peak), _3=fps, _4=gaps))
+        self.hm_range.setText(_tr("msg.7776542d7a93", _0=r16.format_ohm(lo), _1=r16.format_ohm(peak), _2=r16.format_ohm(avg)))
+        labels = (_tr("msg.ad385d382a9a"), _tr("msg.6a453c4f2a68"), _tr("msg.a0ff816aaed7"), _tr("msg.e965d8d91936"), _tr("msg.eb645ab4619f"))
         self.hm_quality.setText(" · ".join(f"{labels[i]} {qc[i]}" for i in range(5) if i < len(labels)))
 
     def _heat_time_text(self, b, view):
         if view is not None:
             if view["kind"] == "demo":
                 s = self.demo.sessions[self.demo_session_i]
-                return f"演示样例 · t_us {s.t_us} · 单次快照（合成）"
+                return _tr("msg.3e97689853e1", _0=s.t_us)
             idx = self.recording.index[self.replay_index]
-            return (f"回放 {self.replay_t:.3f} s / {self.recording.duration_s():.3f} s · "
-                    f"seq {idx['seq']} · t_us {idx['us']}")
+            return (_tr("msg.5ccb039fa89a", _0=self.replay_t, _1=self.recording.duration_s(), _2=idx['seq'], _3=idx['us']))
         if b is not None and b.latest_codes is not None:
-            return (f"seq {b.latest_seq} · t_us {b.latest_us} · 主机 {fmt_age(time.monotonic() - b.latest_host)}")
+            return (_tr("msg.44cb1891316a", _0=b.latest_seq, _1=b.latest_us, _2=fmt_age(time.monotonic() - b.latest_host)))
         return "—"
 
     @staticmethod
@@ -2052,15 +2206,15 @@ class MainWindow(QMainWindow):
                 rp = bd.rows_pins[r]
                 cp = bd.cols_pins[c]
                 if direction == 2:
-                    return f"REV · 驱动 P{cp} → 接收 P{rp}（逻辑坐标不转置）"
-                return f"FWD · 驱动 P{rp} → 接收 P{cp}"
+                    return _tr("msg.0d07199955f5", _0=cp, _1=rp)
+                return _tr("msg.53d1b695269a", _0=rp, _1=cp)
             except Exception:
-                return "双向映射"
+                return _tr("msg.062bb2cabfbd")
         if getattr(info, "model", None) == 1:
-            return "L1 固定行列 · R16 · 占位端口 P?" if False else "L1 固定行发列收 · R16"
-        return "由设备与档案决定"
+            return _tr("msg.c71c82a28120") if False else _tr("msg.deb603603ac5")
+        return _tr("msg.1abbf1aa3608")
 
-    # ------------------------------------------------------------------ trend
+    # ------------------------------------------------------------------ trend | ZH:  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  趋势
     def _temp_series(self, b):
         out = []
         now = time.monotonic()
@@ -2071,23 +2225,23 @@ class MainWindow(QMainWindow):
             xs = [t - t0 for t, _, _ in hist]
             ys = [(v / 100.0 if (st == 0 and v is not None) else None) for _, v, st in hist]
             st = b.temps.get(sid)
-            nm = TEMP_KIND_NAME.get(st.kind if st else 0, f"源 {sid}")
+            nm = TEMP_KIND_NAME.get(st.kind if st else 0, _tr("msg.888da21e637a", _0=sid))
             out.append((f"{nm} #{sid}", xs, ys, None))
         return out
 
     def _refresh_trend(self, b):
         r, c = self.heat.sel_r, self.heat.sel_c
         if self.heat.codes is None:
-            self.tr_sel_label.setText("选中测点：—")
-            self.tr_plot.set_series([], "选点趋势", "Ω")
-            self.tr_info.setText("尚无数据。回到热图开始采集或打开演示。")
-            self.tr_temp_plot.set_series([], "温度趋势", "°C")
+            self.tr_sel_label.setText(_tr("msg.a5aed04f25c4"))
+            self.tr_plot.set_series([], _tr("msg.d261a2c42b5c"), "Ω")
+            self.tr_info.setText(_tr("msg.144e9f2f52a5"))
+            self.tr_temp_plot.set_series([], _tr("msg.402620e1284e"), "°C")
             return
-        self.tr_sel_label.setText(f"选中测点：R{r + 1:02} / C{c + 1:02} · {self.hm_value.text()}")
+        self.tr_sel_label.setText(_tr("msg.619eaa995201", _0=r + 1, _1=c + 1, _2=self.hm_value.text()))
         view = self._replay_view()
         if view is not None and view["kind"] == "demo":
-            self.tr_plot.set_series([], "演示样例为单帧快照，无连续时间序列", "Ω")
-            self.tr_info.setText("演示提供两个方向的单次矩阵；没有时间轴，因此不绘制伪造趋势。")
+            self.tr_plot.set_series([], _tr("msg.4517d2d11152"), "Ω")
+            self.tr_info.setText(_tr("msg.5234cf2dcdbd"))
         elif view is not None and view["kind"] == "record":
             rec = self.recording
             i = self.replay_index
@@ -2102,14 +2256,13 @@ class MainWindow(QMainWindow):
                 xs.append(float(rec.time_seconds()[j]))
                 ys.append(float(r16.R16_LUT[code]) if code <= r16.MAX_CODE else None)
             self.tr_plot.set_series([(f"R{r + 1}C{c + 1}", xs, ys, None)],
-                                    f"回放选点 · 最近 {len(xs)} 帧", "Ω")
-            self.tr_info.setText(f"回放时间轴：{self.replay_t:.3f} s / {rec.duration_s():.3f} s · "
-                                 f"录制时固件 v{(rec.manifest.get('board') or {}).get('app_version', '?')}")
+                                    _tr("msg.f5319e87e4fc", _0=len(xs)), "Ω")
+            self.tr_info.setText(_tr("msg.2886cd410140", _0=self.replay_t, _1=rec.duration_s(), _2=(rec.manifest.get('board') or {}).get('app_version', '?')))
         else:
             hist = list(b.recent) if b is not None else []
             if not hist:
-                self.tr_plot.set_series([], "选点趋势", "Ω")
-                self.tr_info.setText("尚无连续帧。开始采集后显示最近缓冲（约 600 帧）。")
+                self.tr_plot.set_series([], _tr("msg.d261a2c42b5c"), "Ω")
+                self.tr_info.setText(_tr("msg.3fbb0b80f465"))
             else:
                 idx = r * b.cols + c
                 first = hist[0][0]
@@ -2119,17 +2272,16 @@ class MainWindow(QMainWindow):
                     code = int(codes[idx])
                     ys.append(float(r16.R16_LUT[code]) if code <= r16.MAX_CODE else None)
                 self.tr_plot.set_series([(f"R{r + 1}C{c + 1}", xs, ys, None)],
-                                        f"选点趋势 · 最近 {len(xs)} 帧（板端时间）", "Ω")
-                self.tr_info.setText(f"最近 {len(xs)} 帧 · 跨度 {xs[-1] - xs[0]:.2f} s · "
-                                     f"最新 {self.hm_value.text()} · 缺帧 {b.gaps_total} · 仅显示缓冲窗口")
+                                        _tr("msg.79a88efb4a51", _0=len(xs)), "Ω")
+                self.tr_info.setText(_tr("msg.3a11dd9f982a", _0=len(xs), _1=xs[-1] - xs[0], _2=self.hm_value.text(), _3=b.gaps_total))
         if b is not None:
-            self.tr_temp_plot.set_series(self._temp_series(b), "本板温度趋势（独立采样时刻）", "°C")
+            self.tr_temp_plot.set_series(self._temp_series(b), _tr("msg.a58f23424be1"), "°C")
         else:
-            self.tr_temp_plot.set_series([], "温度趋势", "°C")
+            self.tr_temp_plot.set_series([], _tr("msg.402620e1284e"), "°C")
 
-    # ------------------------------------------------------------------ health
+    # ------------------------------------------------------------------ health | ZH:  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  健康
     def _replay_temp_sources(self):
-        """Temperature entries for the current replay time from the recording only."""
+        "ZH: 仅记录当前回放时间的温度条目。\n\nEN: Temperature entries for the current replay time from the recording only."
         rec = self.recording
         if rec is None:
             return []
@@ -2211,39 +2363,36 @@ class MainWindow(QMainWindow):
                                       and en.get("value_centi") is not None else None)
         out = []
         for sid, (xs, ys) in data.items():
-            nm = TEMP_KIND_NAME.get(kinds.get(sid), f"源 {sid}")
+            nm = TEMP_KIND_NAME.get(kinds.get(sid), _tr("msg.888da21e637a", _0=sid))
             out.append((f"{nm} #{sid}", xs, ys, None))
         return out
 
     def _refresh_health_history(self):
         rec = self.recording
         srcs = self._replay_temp_sources()
-        self.health_title.setText("设备健康 · 历史回放（录制时间轴）")
-        lines = [f"回放 {self.replay_t:.3f} / {rec.duration_s():.3f} s · "
-                 f"以下为录制时温度，不是在线设备读数"]
+        self.health_title.setText(_tr("msg.12ef1af0bf28"))
+        lines = [_tr("msg.4c034091e671", _0=self.replay_t, _1=rec.duration_s())]
         if not srcs:
-            lines.append("该记录没有温度事件。")
+            lines.append(_tr("msg.feb8a89bcef6"))
         for s0 in srcs:
-            nm = TEMP_KIND_NAME.get(s0.get("kind"), f"源 {s0.get('source_id')}")
+            nm = TEMP_KIND_NAME.get(s0.get("kind"), _tr("msg.888da21e637a", _0=s0.get('source_id')))
             st = s0.get("status", -1)
             if st == 0 and s0.get("value_centi") is not None:
-                lines.append(f"{nm}    {s0['value_centi'] / 100:.1f} °C    "
-                             f"样本 {(s0.get('age_us') or 0) / 1e6:.1f} s 前 · 有效")
+                lines.append(_tr("msg.569b142feaf1", _0=nm, _1=s0['value_centi'] / 100, _2=(s0.get('age_us') or 0) / 1e6))
             elif st == 6:
-                lines.append(f"{nm}    已过期（录制时样本年龄超出限值）")
+                lines.append(_tr("msg.d612f192dc9e", _0=nm))
             elif st == -1:
-                lines.append(f"{nm}    该回放时刻尚无温度样本")
+                lines.append(_tr("msg.b097797c732f", _0=nm))
             else:
                 lines.append(f"{nm}    {TEMP_STATUS_CN.get(st, str(st))}")
         if not any(s0.get("kind") == 2 for s0 in srcs):
-            lines.append("传感器温度    未配备")
+            lines.append(_tr("msg.f524b44bfaa8"))
         lines.append("")
-        lines.append("历史回放温度取自录制 temp 事件流，按录制时间轴查找；不回退到在线设备温度。")
+        lines.append(_tr("msg.277c95c08c3b"))
         self.health_body.setText("\n".join(lines))
-        self.health_plot.set_series(self._replay_temp_series(), "回放温度趋势（录制时间轴）", "°C")
-        self.hw_alert_label.setText("历史回放：仅展示录制值，不进行在线阈值判断。")
-        self.health_extra.setText(f"来源 历史回放 · 记录 {Path(rec.path).name} · "
-                                   f"顶部显示时间为回放时间轴")
+        self.health_plot.set_series(self._replay_temp_series(), _tr("msg.f7e9e336338c"), "°C")
+        self.hw_alert_label.setText(_tr("msg.b5fe3b7b7042"))
+        self.health_extra.setText(_tr("msg.2d5965ba67be", _0=Path(rec.path).name))
 
     def _health_html(self, rows):
         weak = (self.colors or {}).get("weak", "#888888")
@@ -2262,53 +2411,50 @@ class MainWindow(QMainWindow):
             self._refresh_health_history()
             return
         if b is None or b.info is None:
-            self.health_title.setText("设备健康")
-            self.health_body.setText("尚未选择设备。")
-            self.health_plot.set_series([], "温度趋势", "°C")
+            self.health_title.setText(_tr("msg.de62d2da5d06"))
+            self.health_body.setText(_tr("msg.ba1403455672"))
+            self.health_plot.set_series([], _tr("msg.402620e1284e"), "°C")
             return
         info = b.info
-        self.health_title.setText(f"设备健康 · {self.engine.board_display(b)} · {info.rows}×{info.cols}")
+        self.health_title.setText(_tr("msg.5596e21b14e3", _0=self.engine.board_display(b), _1=info.rows, _2=info.cols))
         rows = []
         offline = b.state in ("lost", "disconnected") or not b.ports
         if offline:
-            rows.append(("设备离线：温度读数已停止更新；下述“上次”仅为失联前的末次有效值，不是当前读数。", True))
+            rows.append((_tr("msg.f28ca65a2ca6"), True))
         if not info.temp_sources:
-            rows.append(("温度遥测：该固件未声明温度源（旧固件不支持，不发送 GET_TEMP）。", False))
+            rows.append((_tr("msg.66a5f0f356ee"), False))
         else:
             for d in info.temp_sources:
-                nm = TEMP_KIND_NAME.get(d.kind, f"源 {d.source_id}")
+                nm = TEMP_KIND_NAME.get(d.kind, _tr("msg.888da21e637a", _0=d.source_id))
                 st = b.temps.get(d.source_id)
                 if offline:
                     if st is not None and st.ever_valid and st.last_valid_value_centi is not None:
                         la = st.last_valid_age_us(now) or 0
-                        rows.append((f"{nm} 离线 · 上次 {st.last_valid_value_centi / 100:.1f} °C · "
-                                     f"{la / 1e6:.1f} 秒前", True))
+                        rows.append((_tr("msg.4ec8c8cb5b10", _0=nm, _1=st.last_valid_value_centi / 100, _2=la / 1e6), True))
                     else:
-                        rows.append((f"{nm} 离线（无历史有效值）", True))
+                        rows.append((_tr("msg.88580f960a61", _0=nm), True))
                     continue
                 if st is None or st.status == -1:
-                    rows.append((f"{nm}   等待读数（尚未收到 TEMP）", False))
+                    rows.append((_tr("msg.1f0ff3df2c4f", _0=nm), False))
                     continue
                 eff = st.effective_status(now)
                 if eff == 0:
-                    rows.append((f"{nm}    {st.value_centi / 100:.1f} °C    "
-                                 f"样本 {(st.age_us(now) or 0) / 1e6:.1f} s 前 · 有效", False))
+                    rows.append((_tr("msg.569b142feaf1", _0=nm, _1=st.value_centi / 100, _2=(st.age_us(now) or 0) / 1e6), False))
                 elif eff == 6:
                     if st.ever_valid and st.last_valid_value_centi is not None:
                         la = st.last_valid_age_us(now) or 0
-                        rows.append((f"{nm}已过期 · 上次 {st.last_valid_value_centi / 100:.1f} °C · "
-                                     f"{la / 1e6:.1f} 秒前", True))
+                        rows.append((_tr("msg.7c2c027517a2", _0=nm, _1=st.last_valid_value_centi / 100, _2=la / 1e6), True))
                     else:
-                        rows.append((f"{nm}已过期（无历史有效值）", True))
+                        rows.append((_tr("msg.74ee2d608dad", _0=nm), True))
                 else:
                     rows.append((f"{nm}    {TEMP_STATUS_CN.get(eff, str(eff))}", False))
             if not any(d.kind == 2 for d in info.temp_sources):
-                rows.append(("传感器温度    未配备", False))
+                rows.append((_tr("msg.f524b44bfaa8"), False))
         rows.append(("", False))
-        rows.append(("MCU 结温不是传感器本体温度；温度不改变采集状态，不参与自动压力补偿。", False))
+        rows.append((_tr("msg.2beb34aa3439"), False))
         self.health_body.setText(self._health_html(rows))
-        self.health_plot.set_series(self._temp_series(b), "温度趋势（采样时刻，非矩阵时间）", "°C")
-        # simple threshold hint with duration and hysteresis (advisory only)
+        self.health_plot.set_series(self._temp_series(b), _tr("msg.e34594eab647"), "°C")
+        # simple threshold hint with duration and hysteresis (advisory only) | ZH: 带有持续时间和迟滞的简单阈值提示（仅供参考）
         alert = ""
         if self.hw_alert_enable.isChecked():
             th = self.hw_threshold.value()
@@ -2324,58 +2470,51 @@ class MainWindow(QMainWindow):
                     if v >= th:
                         self._alert_since.setdefault(key, now)
                         if now - self._alert_since[key] >= dur:
-                            alert = f"温度提示：{TEMP_KIND_NAME.get(d.kind, '温度')} {v:.1f} °C ≥ {th:.1f} °C 已持续 {dur} s（仅提示，不停机）"
+                            alert = _tr("msg.ff96ce05e43c", _0=TEMP_KIND_NAME.get(d.kind, _tr("msg.d3bea9efb1b9")), _1=v, _2=th, _3=dur)
                     elif v < th - hyst:
                         self._alert_since.pop(key, None)
-        self.hw_alert_label.setText(alert or ("提示阈值已开启：仅本地文字提示，不自动停机，不自动补偿。" if self.hw_alert_enable.isChecked()
-                                               else "默认只记录；不开自动停机，不用结温自动做压力补偿。"))
-        self.health_extra.setText(f"温度查询：1 Hz · 端口 {'当前 owner' if b.session and b.session.active else '空闲优先 USB1'} · "
-                                   f"来源 {('模拟' if b.source == 'sim' else '串口')} · 周期取自 INFO 0x20 温度声明")
+        self.hw_alert_label.setText(alert or (_tr("msg.96db310c62d8") if self.hw_alert_enable.isChecked()
+                                               else _tr("msg.f2134caa39dc")))
+        self.health_extra.setText(_tr("msg.0949cc347e60", _0=_tr("msg.d9b464bcd013") if b.session and b.session.active else _tr("msg.fa5b43170c2b"), _1=_tr("msg.b63d8b5e42b9") if b.source == 'sim' else _tr("msg.edd09e15daa5")))
 
-    # ------------------------------------------------------------------ diagnostics
+    # ------------------------------------------------------------------ diagnostics | ZH: ------------------------------------------------------------------ 诊断
     def _diagnose_text(self, b):
-        lines = [f"ArrayReader {APP_VERSION}  ·  协议 V{PROTOCOL_VERSION}  ·  只读诊断（已脱敏）"]
+        lines = [_tr("msg.c0f3fd3a58fa", _0=APP_VERSION, _1=PROTOCOL_VERSION)]
         if b is None:
-            lines.append("没有设备。")
+            lines.append(_tr("msg.b4dbfaf99e21"))
             return "\n".join(lines)
         info = b.info
-        lines.append(f"设备 {self.engine.board_display(b)}  ·  UID …{b.uid_hex[-4:]}  ·  来源 {b.source}  ·  model {b.model}")
+        lines.append(_tr("msg.a737b8220892", _0=self.engine.board_display(b), _1=b.uid_hex[-4:], _2=b.source, _3=b.model))
         if info:
-            lines.append(f"固件 {info.app_version or '未知'}  ·  硬件修订 {info.hw_revision or '未知'}  ·  "
-                         f"minor {info.minor}  ·  {info.rows}×{info.cols}  ·  map_id {info.map_id}  ·  "
-                         f"fmt {info.fmt}  ·  caps 0x{info.caps:X}")
-            lines.append(f"max_acq {info.max_acq} mHz  ·  max_port {info.max_port} mHz  ·  "
-                         f"温度源 {[(d.source_id, d.kind, d.period_ms) for d in info.temp_sources]}")
+            lines.append(_tr("msg.2216c8fec651", _0=info.app_version or _tr("msg.d9c32a4c3dda"), _1=info.hw_revision or _tr("msg.d9c32a4c3dda"), _2=info.minor, _3=info.rows, _4=info.cols, _5=info.map_id, _6=info.fmt, _7=info.caps))
+            lines.append(_tr("msg.9079aaf774a9", _0=info.max_acq, _1=info.max_port, _2=[(d.source_id, d.kind, d.period_ms) for d in info.temp_sources]))
             if info.version_problem:
-                lines.append("版本字段问题：" + info.version_problem)
+                lines.append(_tr("msg.e0875b31939d") + info.version_problem)
             if info.temp_problem:
-                lines.append("温度声明问题：" + info.temp_problem)
+                lines.append(_tr("msg.0a97c0e3db5b") + info.temp_problem)
             if info.bidir_problem:
-                lines.append("双向扩展问题：" + info.bidir_problem)
+                lines.append(_tr("msg.954524a2a13e") + info.bidir_problem)
         if b.conflict:
-            lines.append("冲突：" + b.conflict)
+            lines.append(_tr("msg.4150629442bf") + b.conflict)
         if b.readonly_reason:
-            lines.append("只读：" + b.readonly_reason)
-        lines.append(f"状态 {b.state}  ·  最近停止原因 {b.last_stop_reason or '—'}  ·  错误 {b.last_error or '—'}")
+            lines.append(_tr("msg.081853a4d8c8") + b.readonly_reason)
+        lines.append(_tr("msg.ff544cd467d0", _0=b.state, _1=b.last_stop_reason or '—', _2=b.last_error or '—'))
         s = b.session
         if s is not None:
-            lines.append(f"会话 sid {s.sid} · boot {s.boot} · mode {s.mode} · "
-                         f"请求 {s.mhz_req} mHz · ACK {s.mhz_ack} mHz · 方向 {s.direction} · "
-                         f"frames {s.frames} · gaps {s.gaps} · dup {s.duplicates} · old {s.old}")
-        lines.append(f"累计：frames {b.frames_total} · gaps {b.gaps_total} · dup {b.duplicates_total} · "
-                     f"old {b.old_total} · bad_crc {sum(p.parser.bad_crc for p in self.engine.ports.values() if p.board_key == b.key)}")
-        lines.append(f"温度查询错误：{b.temp_error or '—'}")
+            lines.append(_tr("msg.8520bc654f46", _0=s.sid, _1=s.boot, _2=s.mode, _3=s.mhz_req, _4=s.mhz_ack, _5=s.direction, _6=s.frames, _7=s.gaps, _8=s.duplicates, _9=s.old))
+        lines.append(_tr("msg.f7c887d8a10b", _0=b.frames_total, _1=b.gaps_total, _2=b.duplicates_total, _3=b.old_total, _4=sum(p.parser.bad_crc for p in self.engine.ports.values() if p.board_key == b.key)))
+        lines.append(_tr("msg.0ae353659bcf", _0=b.temp_error or '—'))
         if b.status:
             lines.append("STATUS: " + json_dumps_simple(b.status))
         lines.append("")
-        lines.append("端口：")
+        lines.append(_tr("msg.5c09a0dfcb17"))
         for pid, p in self.engine.ports.items():
             if p.board_key == b.key:
                 lines.append(f"  {pid} · role {p.role} · {p.label} · tx {p.tx_frames} · rx {p.rx_frames} · "
                              f"crc {p.parser.bad_crc} · tx_bytes {p.tx_bytes} · rx_bytes {p.rx_bytes} · "
                              f"pending {(p.pending.req.tag if p.pending else '—')} · queue {len(p.queue)}")
         lines.append("")
-        lines.append("本报告不含完整 UID、本地路径、密钥或实验数据。")
+        lines.append(_tr("msg.a20251580444"))
         return "\n".join(lines)
 
     def _refresh_diag(self, b):
@@ -2396,39 +2535,36 @@ class MainWindow(QMainWindow):
 
     def _copy_diagnostics(self):
         QGuiApplication.clipboard().setText(self.diag_text.toPlainText())
-        self._log("INFO", "诊断", "已复制脱敏诊断文本（不含完整 UID / 本地路径 / 密钥）")
+        self._log("INFO", _tr("msg.e0b478941707"), _tr("msg.7c1522257de5"))
 
-    # ------------------------------------------------------------------ firmware center view
+    # ------------------------------------------------------------------ firmware center view | ZH: ------------------------------------------------------------------ 固件中心视图
     def _wiring_guidance(self, b):
         parts = []
         if b is None:
-            parts.append("没有设备：可以查看和下载固件（浏览签名的版本目录、缓存包）。要安装，请用数据线连接目标板，先确认板号。")
-            parts.append("板上亮灯但电脑未识别：检查供电、启动状态、数据线和系统驱动。充电线可能没有数据连接。")
-            parts.append("仅有 CH340 或 COM、无有效回复：电脑识别到了串口，尚未确认读出板。请核对串口、应用是否启动及端口占用。")
+            parts.append(_tr("msg.e9c4940393a6"))
+            parts.append(_tr("msg.e54f57ed2e25"))
+            parts.append(_tr("msg.c28017b0acef"))
         else:
             roles = set(b.ports.keys())
             info = b.info
             has_caps = False
             if roles == {1}:
-                parts.append("只连接了 USB1：若该板已验证的更新口是 USB1，保持这根线即可，无需再插串口。"
-                             "读取版本与查看目录不需要 START。")
+                parts.append(_tr("msg.17b7218c5f8f"))
             elif roles == {2}:
-                parts.append("只连接了 USB2 串口：若该板已验证串口更新能力，可用当前数据线更新；"
-                             "请关闭占用该串口的其他程序并保持供电。")
-                parts.append("当前是 USB2 调试串口；若本板只支持 USB1 更新：请先结束采集并保存记录，"
-                             "待软件显示“可以换线”后改接 USB1，再重新选板确认。已下载的包会保留。")
-                parts.append("串口应用参数默认 115200/8N1，不代表 ROM 下载参数。")
+                parts.append(_tr("msg.041d56ec9b3a"))
+                parts.append(_tr("msg.3585bcf0dad1"))
+                parts.append(_tr("msg.c7500d4b7f83"))
             elif roles == {1, 2}:
-                parts.append("同一板两口都在：已合并为一块设备。将只通过已核验的更新口操作，另一口暂时只读。保持现有线缆。")
+                parts.append(_tr("msg.56ad4ab413b1"))
             if b.conflict:
-                parts.append("⚠ " + b.conflict + "：只读，不得写入或启动。")
+                parts.append("⚠ " + b.conflict + _tr("msg.0158a3313d73"))
             if info is not None and info.model == 1:
-                parts.append("L1 / V1-mini：当前版本仅开放查看与下载。尚未验证板型身份、Bootloader 与断电恢复，真实写入关闭。")
-                parts.append("USB1 是原生 USB，USB2 是 CH340X；USB2 的应用串口设置不代表 ROM 下载参数。")
-            parts.append("接口角色由握手 INFO 的 role 决定，不能按 COM 号数量或名称推断。")
+                parts.append(_tr("msg.ebf1c877dd6b"))
+                parts.append(_tr("msg.bd7b52ae1eee"))
+            parts.append(_tr("msg.331c682416f9"))
             if b.state in ("capturing", "waiting_first", "stopping", "stop_unconfirmed"):
-                parts.append("当前正在采集或停止未确认：只有先停止并确认空闲，才可能进入需要换线的步骤。")
-        parts.append("更新操作按钮只有在兼容性判定通过且用户主动确认后才可能出现；接入、重连与检查更新不会弹窗、不会抢焦点。")
+                parts.append(_tr("msg.1b0abc44fb03"))
+        parts.append(_tr("msg.bc92b7c761ee"))
         return "<br>".join("<p>• " + p.replace("&", "&amp;").replace("<", "&lt;") + "</p>" for p in parts)
 
     def _refresh_fw_view(self, force=False):
@@ -2446,26 +2582,24 @@ class MainWindow(QMainWindow):
         self._last_fw_sig = sig
         self._force_fw_refresh = False
         if b is None:
-            self.fw_device_label.setText("固件中心 · 未选择设备（仍可浏览、缓存签名版本）")
+            self.fw_device_label.setText(_tr("msg.236c8b898c3a"))
         else:
             self.fw_device_label.setText(
-                f"固件中心 · {self.engine.board_display(b)}  ·  实读固件 {b.app_version or '未知'}  ·  "
-                f"硬件修订 {b.hw_revision or '未知'}  ·  {b.rows}×{b.cols}")
+                _tr("msg.9102a6db69ce", _0=self.engine.board_display(b), _1=b.app_version or _tr("msg.d9c32a4c3dda"), _2=b.hw_revision or _tr("msg.d9c32a4c3dda"), _3=b.rows, _4=b.cols))
         if not self.fw.source_url:
-            status = "未配置更新源：没有正式发布源。仅按本次 INFO 显示当前固件，不推断推荐版。"
+            status = _tr("msg.21512f3ca548")
         elif ctx.get("checking"):
-            status = "正在后台检查签名目录…（不阻塞采集与心跳）"
+            status = _tr("msg.1885344bcd47")
         elif ctx.get("error"):
-            status = f"检查失败：{ctx.get('error')} · {ctx.get('error_detail', '')}（保留上次已验证目录）"
+            status = _tr("msg.3e24260b58c5", _0=ctx.get('error'), _1=ctx.get('error_detail', ''))
         elif cat is not None:
-            status = (f"签名目录：source {cat.get('source_id')} · generation {cat.get('generation')} · "
-                      f"到期 {cat.get('expires_utc')} · {'本地缓存（未联网）' if ctx.get('cached') else '刚检查'}"
-                      + (" · 已过期" if ctx.get("expired") else ""))
+            status = (_tr("msg.6755458e2f89", _0=cat.get('source_id'), _1=cat.get('generation'), _2=cat.get('expires_utc'), _3=_tr("msg.3652b5ace356") if ctx.get('cached') else _tr("msg.26c8a8eaccb4"))
+                      + (_tr("msg.a2288d3b4cc3") if ctx.get("expired") else ""))
         else:
-            status = "有更新源但尚无已验证目录：等待检查；断网时不会发请求。"
+            status = _tr("msg.d00e1179209f")
         self.fw_status.setText(status)
-        # The table is populated even without a connected device: browsing and
-        # caching signed packages is allowed; installation stays disabled.
+        # The table is populated even without a connected device: browsing and | ZH: 即使没有连接的设备，该表也会被填充：浏览和
+        # caching signed packages is allowed; installation stays disabled. | ZH: 允许缓存签名包；安装保持禁用状态。
         self.fw_table.setRowCount(0)
         if cat is not None:
             choices = F.version_choices(dev, cat)
@@ -2479,44 +2613,44 @@ class MainWindow(QMainWindow):
                 self.fw_table.setItem(i, 0, QTableWidgetItem("v" + str(t.get("version"))))
                 self.fw_table.setItem(i, 1, QTableWidgetItem(str(t.get("channel"))))
                 if b is None:
-                    comp = "需连接目标板后判定"
+                    comp = _tr("msg.b9098d1ad684")
                 elif ch["compatible"]:
-                    comp = "兼容" + ("（当前）" if t.get("version") == b.app_version else "")
+                    comp = _tr("msg.1fdb19c4eaa5") + (_tr("msg.f6b458f623b1") if t.get("version") == b.app_version else "")
                 else:
-                    comp = "不兼容：" + "；".join(ch["reasons"])
+                    comp = _tr("msg.2ceb49d2e989") + "；".join(ch["reasons"])
                 self.fw_table.setItem(i, 2, QTableWidgetItem(comp))
                 st = []
                 dl = self.fw.download_state.get(str(t.get("version")), {})
                 dstate = dl.get("state")
                 if ch["revoked"]:
-                    st.append("已撤回")
+                    st.append(_tr("msg.c05f5feb66a0"))
                 if b is not None and t.get("version") == b.app_version:
-                    st.append("当前")
+                    st.append(_tr("msg.25e74dceac64"))
                 elif t.get("recommended"):
-                    st.append("推荐版")
+                    st.append(_tr("msg.a238ac8651c7"))
                 if ch["may_write"]:
-                    st.append("可模拟更新")
+                    st.append(_tr("msg.b0367937593c"))
                 elif ch["compatible"]:
-                    st.append("仅下载")
+                    st.append(_tr("msg.04897d198329"))
                 if dstate == "downloading":
-                    st.append("下载中…")
+                    st.append(_tr("msg.65188d08a262"))
                 elif dl.get("ok"):
-                    st.append("已缓存 · 已校验")
+                    st.append(_tr("msg.3b42fd05d0cc"))
                 elif dstate == "failed":
-                    st.append("下载失败")
+                    st.append(_tr("msg.e0dab22b1a28"))
                 self.fw_table.setItem(i, 3, QTableWidgetItem(" · ".join(st)))
-                btn = QPushButton("已缓存 ✓" if dl.get("ok") else
-                                  ("下载中…" if dstate == "downloading" else "下载并校验"))
-                # Browse/cache works without a connected device; installation stays disabled.
+                btn = QPushButton(_tr("msg.d1d9936544e0") if dl.get("ok") else
+                                  (_tr("msg.65188d08a262") if dstate == "downloading" else _tr("msg.19f1c08251e9")))
+                # Browse/cache works without a connected device; installation stays disabled. | ZH: 浏览/缓存无需连接设备即可工作；安装保持禁用状态。
                 btn.setEnabled(bool(t.get("asset")) and not ch["revoked"]
                                and dstate != "downloading" and not dl.get("ok"))
                 btn.clicked.connect(lambda checked=False, dd=dict(dev), tt=dict(t): self._fw_download(dd, tt))
                 self.fw_table.setCellWidget(i, 4, btn)
         self.fw_notes.setHtml(self._wiring_guidance(b))
 
-    # ------------------------------------------------------------------ playback / records
+    # ------------------------------------------------------------------ playback / records | ZH: ------------------------------------------------------------------ 回放/记录
     def _open_record_dialog(self):
-        p = QFileDialog.getExistingDirectory(self, "打开记录目录", str(Path.home()))
+        p = QFileDialog.getExistingDirectory(self, _tr("msg.3f59b9c141fc"), str(Path.home()))
         if p:
             self._load_recording(p)
 
@@ -2524,21 +2658,21 @@ class MainWindow(QMainWindow):
         try:
             rec = recmod.Recording(path)
             if rec.schema != recmod.SCHEMA:
-                self.rec_msg.setText("未知记录格式版本：只读提示，不自动升级。")
-                self._log("WARN", "记录", "未知记录格式版本：" + str(rec.schema))
+                self.rec_msg.setText(_tr("msg.2ea2b1890a0d"))
+                self._log("WARN", _tr("msg.9058a1c2c59e"), _tr("msg.f8c1336b8ff8") + str(rec.schema))
                 return False
             if rec.n == 0 or rec.rows == 0:
-                raise ValueError("记录为空或缺少矩阵信息")
+                raise ValueError(_tr("msg.39c249bb6629"))
         except Exception as exc:
-            self.rec_msg.setText("无法打开记录：" + str(exc))
-            self._log("ERROR", "记录", "无法打开记录：" + str(exc))
+            self.rec_msg.setText(_tr("msg.2b05f4b464f3") + str(exc))
+            self._log("ERROR", _tr("msg.9058a1c2c59e"), _tr("msg.2b05f4b464f3") + str(exc))
             return False
         self.demo = None
         self.recording = rec
         self.replay_t = 0.0
         self.replay_index = 0
         self.replay_playing = False
-        self.rec_play_btn.setText("播放")
+        self.rec_play_btn.setText(_tr("msg.21925350deba"))
         self.rec_play_btn.setEnabled(rec.duration_s() > 0)
         self.rec_slider.setEnabled(True)
         self.rec_slider.blockSignals(True)
@@ -2546,18 +2680,14 @@ class MainWindow(QMainWindow):
         self.rec_slider.setValue(0)
         self.rec_slider.blockSignals(False)
         self.rec_info.setText(
-            f"{Path(rec.path).name} · {rec.rows}×{rec.cols} · {rec.n} 帧 · {rec.duration_s():.3f} s · "
-            f"结束原因 {rec.manifest.get('end_reason') or '—'} · "
-            f"录制时固件 v{(rec.manifest.get('board') or {}).get('app_version', '未知')} · "
-            f"来源 {'模拟' if (rec.manifest.get('board') or {}).get('source') == 'sim' else '记录'}")
+            _tr("msg.c1870a5d0965", _0=Path(rec.path).name, _1=rec.rows, _2=rec.cols, _3=rec.n, _4=rec.duration_s(), _5=rec.manifest.get('end_reason') or '—', _6=(rec.manifest.get('board') or {}).get('app_version', _tr("msg.d9c32a4c3dda")), _7=_tr("msg.b63d8b5e42b9") if (rec.manifest.get('board') or {}).get('source') == 'sim' else _tr("msg.9058a1c2c59e")))
         if getattr(rec, "incomplete", False):
-            self.rec_msg.setText("⚠ 该记录未正常收尾（status=recording）：可能只有可恢复前缀，读取时逐帧校验 CRC；"
-                                 "播放/拖动时间轴按录制时间轴回放。")
+            self.rec_msg.setText(_tr("msg.dbd70db2548c"))
         else:
-            self.rec_msg.setText("已载入记录（离线）。播放/拖动时间轴可随机定位；温度随回放时间同步。")
+            self.rec_msg.setText(_tr("msg.4e29771dadf2"))
         self._heat_key = None
         self._set_page(PAGE_HEAT)
-        self._log("INFO", "记录", f"已打开记录 {rec.path}（{rec.n} 帧）")
+        self._log("INFO", _tr("msg.9058a1c2c59e"), _tr("msg.a4e941ec932c", _0=rec.path, _1=rec.n))
         return True
 
     def _set_replay_index(self, idx, from_slider=True):
@@ -2588,7 +2718,7 @@ class MainWindow(QMainWindow):
             return
         self.replay_playing = not self.replay_playing
         self.replay_last = time.monotonic()
-        self.rec_play_btn.setText("暂停" if self.replay_playing else "播放")
+        self.rec_play_btn.setText(_tr("msg.130448bce675") if self.replay_playing else _tr("msg.21925350deba"))
 
     def _refresh_recent_records(self):
         self.rec_list.clear()
@@ -2609,7 +2739,7 @@ class MainWindow(QMainWindow):
             it.setData(Qt.UserRole, str(p))
             self.rec_list.addItem(it)
         if not found:
-            it = QListWidgetItem("（尚无记录；可在采集中点“记录”或从演示文件开始）")
+            it = QListWidgetItem(_tr("msg.bd7171c8eb99"))
             it.setFlags(it.flags() & ~Qt.ItemIsSelectable)
             self.rec_list.addItem(it)
 
@@ -2620,7 +2750,7 @@ class MainWindow(QMainWindow):
 
     def _export_guard(self):
         if self.recording is None:
-            self.rec_msg.setText("请先打开一个记录，再导出。")
+            self.rec_msg.setText(_tr("msg.de973ea85c30"))
             return False
         return True
 
@@ -2628,33 +2758,33 @@ class MainWindow(QMainWindow):
         if not self._export_guard():
             return
         r, c = self.heat.sel_r, self.heat.sel_c
-        p, _ = QFileDialog.getSaveFileName(self, "导出选中点 CSV",
+        p, _ = QFileDialog.getSaveFileName(self, _tr("msg.c16e1978cc6f"),
                                            str(Path.home() / f"point_R{r + 1}C{c + 1}.csv"), "CSV (*.csv)")
         if p:
             recmod.export_point_csv(self.recording, r, c, p)
-            self.rec_msg.setText(f"已导出选中点 CSV：{p}")
+            self.rec_msg.setText(_tr("msg.cd98284b3471", _0=p))
             self.recording = recmod.Recording(self.recording.path)
 
     def _export_matrix_dialog(self):
         if not self._export_guard():
             return
-        p, _ = QFileDialog.getSaveFileName(self, "导出当前帧矩阵 CSV",
+        p, _ = QFileDialog.getSaveFileName(self, _tr("msg.a66965d195b1"),
                                            str(Path.home() / f"matrix_frame{self.replay_index}.csv"), "CSV (*.csv)")
         if p:
             recmod.export_matrix_csv(self.recording, self.replay_index, p)
-            self.rec_msg.setText(f"已导出当前帧矩阵 CSV：{p}")
+            self.rec_msg.setText(_tr("msg.4557ac7a1d6b", _0=p))
             self.recording = recmod.Recording(self.recording.path)
 
     def _export_temp_dialog(self):
         if not self._export_guard():
             return
-        p, _ = QFileDialog.getSaveFileName(self, "导出温度事件 CSV",
+        p, _ = QFileDialog.getSaveFileName(self, _tr("msg.c17d9e3a1e74"),
                                            str(Path.home() / "temperatures.csv"), "CSV (*.csv)")
         if p:
             recmod.export_temp_csv(self.recording, p)
-            self.rec_msg.setText(f"已导出温度 CSV：{p}")
+            self.rec_msg.setText(_tr("msg.e21381902dba", _0=p))
 
-    # ------------------------------------------------------------------ help
+    # ------------------------------------------------------------------ help | ZH:  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  帮助
     def _load_help_index(self):
         if self._help_loaded:
             return
@@ -2671,31 +2801,65 @@ class MainWindow(QMainWindow):
         if not entries:
             for p in sorted(man.glob("*.md")):
                 entries.append({"title": p.stem, "file": p.name, "contexts": [], "keywords": []})
+        lang = _i18n.current_language()
         self._help_entries = []
         for e in entries:
-            fp = man / e.get("file", "")
+            e = dict(e)
+            tr = (e.get("i18n") or {}).get(lang) or {}
+            e["_title"] = tr.get("title") or e.get("title") or Path(e.get("file", "")).stem
+            e["_summary"] = tr.get("summary") or e.get("summary", "")
+            e["_keywords"] = list(tr.get("keywords") or e.get("keywords") or [])
+            rel = tr.get("file") or e.get("file", "")
+            fp = man / rel
+            fallback = False
+            if not fp.exists() and lang != "zh-CN":
+                # ZH: 当前语言缺页 → 完整英文 → 原文（记录回退）。
+                # EN: Missing page: try full English, then the original text (recording the fallback).
+                fp = man / e.get("file", "")
+                fallback = True
             if not fp.exists():
                 continue
-            e = dict(e)
             e["_path"] = str(fp)
+            e["_fallback"] = fallback
             self._help_entries.append(e)
+        # ZH: 重建列表时先阻断 currentItemChanged，避免清表过程的临时信号改错当前 id。
+        # EN: Block currentItemChanged while rebuilding the list so transient clear signals cannot change the id.
+        saved_help_id = getattr(self, "_help_current_id", None)
+        self.help_list.blockSignals(True)
         self.help_list.clear()
         for e in self._help_entries:
-            it = QListWidgetItem(e.get("title", Path(e["file"]).stem))
+            it = QListWidgetItem(e.get("_title", Path(e["file"]).stem))
             it.setData(Qt.UserRole, e["_path"])
-            it.setToolTip(e.get("summary", ""))
+            it.setData(Qt.UserRole + 1, e.get("id"))
+            it.setData(Qt.UserRole + 2, " ".join(e.get("_keywords", [])))
+            it.setToolTip(e.get("_summary", ""))
             self.help_list.addItem(it)
-        if self._help_entries and self.help_list.currentRow() < 0:
-            self.help_list.setCurrentRow(0)
+        row = 0
+        for i, e in enumerate(self._help_entries):
+            if e.get("id") == saved_help_id:
+                row = i
+                break
+        if self._help_entries:
+            self.help_list.setCurrentRow(row)
+        self.help_list.blockSignals(False)
+        if self._help_entries:
+            self._help_selected(self.help_list.currentItem())
+        fallback = bool(self._help_entries and self._help_entries[row].get("_fallback"))
+        try:
+            self.help_footer.setText(_tr("ui.help.fallback_original") if fallback
+                                     else _tr("msg.9f6bd38be810"))
+        except Exception:
+            pass
 
     def _help_selected(self, cur, prev=None):
         if cur is None:
             return
         p = Path(cur.data(Qt.UserRole))
+        self._help_current_id = cur.data(Qt.UserRole + 1)
         try:
             text = p.read_text(encoding="utf-8-sig")
         except Exception as exc:
-            self.help_view.setPlainText("无法读取帮助：" + str(exc))
+            self.help_view.setPlainText(_tr("msg.9458ac05d9dc") + str(exc))
             return
         self.help_view.setMarkdown(text)
         self._help_current = p
@@ -2704,7 +2868,7 @@ class MainWindow(QMainWindow):
         t = text.strip().lower()
         for i in range(self.help_list.count()):
             it = self.help_list.item(i)
-            hay = it.text().lower()
+            hay = (it.text() + " " + str(it.data(Qt.UserRole + 2) or "")).lower()
             p = Path(it.data(Qt.UserRole))
             if t and not (t in hay or (p.exists() and t in p.read_text(encoding="utf-8-sig").lower())):
                 it.setHidden(True)
@@ -2750,16 +2914,16 @@ class MainWindow(QMainWindow):
     def _context_help(self):
         self._load_help_index()
         self.open_help_context()
-        self._log("INFO", "帮助", "F1：已打开当前页离线帮助")
+        self._log("INFO", _tr("msg.adf465ebf0e6"), _tr("msg.e206defdc8a5"))
 
-    # ------------------------------------------------------------------ close
+    # ------------------------------------------------------------------ close | ZH:  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  关闭
     def _open_current_fw_center(self):
         b = self._current_board()
         if b is not None:
             self._fw_for_board(b)
 
     def eventFilter(self, obj, ev):
-        """Single click on the lower (version) line of a device row opens its firmware center."""
+        "ZH: 单击设备行的下（版本）行可打开其固件中心。\n\nEN: Single click on the lower (version) line of a device row opens its firmware center."
         try:
             if obj is self.tree.viewport() and ev.type() == QEvent.MouseButtonRelease and ev.button() == Qt.LeftButton:
                 pos = ev.position().toPoint() if hasattr(ev, "position") else ev.pos()
@@ -2777,8 +2941,7 @@ class MainWindow(QMainWindow):
         return super().eventFilter(obj, ev)
 
     def _maybe_auto_fw_check(self):
-        """After valid INFO: if online is allowed and a source is configured, start one
-        merged background catalog check.  Never blocks UI, never auto-starts downloads."""
+        "ZH: 有效信息后：如果允许在线并且配置了源，则启动一个\n        合并后台目录检查。  永远不会阻止用户界面，永远不会自动开始下载。\n\nEN: After valid INFO: if online is allowed and a source is configured, start one\n        merged background catalog check.  Never blocks UI, never auto-starts downloads."
         try:
             fw = self.fw
             if not fw.source_url or not fw.online or fw.checking:
@@ -2818,7 +2981,7 @@ class MainWindow(QMainWindow):
             pass
         super().closeEvent(e)
 
-    # ------------------------------------------------------------------ serial device dialog
+    # ------------------------------------------------------------------ serial device dialog | ZH: ------------------------------------------------------------------ 串行设备对话框
     def _open_device_dialog(self):
         dlg = DeviceDialog(self)
         dlg.exec()
@@ -2828,11 +2991,11 @@ class MainWindow(QMainWindow):
             if dev:
                 ok, info = self.engine.connect_serial(dev, baud)
                 if ok:
-                    self._log("INFO", "串口", f"已打开用户选择的 {dev} @ {baud}，发送只读 GET_INFO")
+                    self._log("INFO", _tr("msg.edd09e15daa5"), _tr("msg.548c13594986", _0=dev, _1=baud))
                 else:
-                    self._log("ERROR", "串口", f"无法连接 {dev}: {info}")
+                    self._log("ERROR", _tr("msg.edd09e15daa5"), _tr("msg.df8c37a3db70", _0=dev, _1=info))
             else:
-                self._log("WARN", "串口", "未选择端口")
+                self._log("WARN", _tr("msg.edd09e15daa5"), _tr("msg.2a6d623d0c24"))
         dlg.deleteLater()
 
 
@@ -2844,22 +3007,57 @@ def json_dumps_simple(d):
 
 
 # ---------------------------------------------------------------------------
-# Dialogs: theme picker (live preview), command palette, serial port chooser
+# Dialogs: language choice, theme picker (live preview), command palette, serial port chooser | ZH: 对话框：语言选择、主题选择器（实时预览）、命令选项板、串行端口选择器
 # ---------------------------------------------------------------------------
+class LanguageDialog(QDialog):
+    """ZH: 设置中的语言选择；固定显示“简体中文 / English”，当前项带 ✓，键盘可选。
+    EN: Language selection from settings. Fixed labels 简体中文 / English; active item has ✓; keyboard usable."""
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.win = win
+        self.setWindowTitle(_tr("ui.language.title"))
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 12, 12, 12)
+        hint = QLabel(_tr("ui.language.hint"))
+        hint.setWordWrap(True)
+        lay.addWidget(hint)
+        self.list = QListWidget()
+        cur = 0
+        for i, code in enumerate(_i18n.SUPPORTED_LANGS):
+            name = _i18n.LANGUAGE_NAMES[code]
+            it = QListWidgetItem(name + ("    ✓" if code == _i18n.current_language() else ""))
+            it.setData(Qt.UserRole, code)
+            self.list.addItem(it)
+            if code == _i18n.current_language():
+                cur = i
+        self.list.setCurrentRow(cur)
+        self.list.itemActivated.connect(self.choose)
+        self.list.itemClicked.connect(self.choose)
+        lay.addWidget(self.list, 1)
+        self.resize(380, 220)
+        self.list.setFocus()
+
+    def choose(self, item):
+        if item is not None:
+            self.win.set_language(item.data(Qt.UserRole), True)
+            self.accept()
+
+
 class ThemePicker(QDialog):
     def __init__(self, win, current):
         super().__init__(win, Qt.Dialog | Qt.FramelessWindowHint)
         self.win = win
         self.current = current
         self.choice = None
-        self.setWindowTitle("颜色主题")
+        self.setWindowTitle(_tr("msg.493a43b98cf7"))
         self.setModal(True)
         names = theme_names(win.themes)
         order = [k for k in ("system", "graphite", "paper", "lavender", "ocean",
                              "contrast", "contrast-light") if k in names]
         self.names = {k: names[k] for k in order}
         self.edit = QLineEdit()
-        self.edit.setPlaceholderText("选择颜色主题 · ↑ ↓ 实时预览，Enter 确定，Esc 取消")
+        self.edit.setPlaceholderText(_tr("msg.07ad36e179a8"))
         self.items = QListWidget()
         self.items.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         lay = QVBoxLayout(self)
@@ -2923,9 +3121,9 @@ class CommandPalette(QDialog):
         super().__init__(win, Qt.Dialog | Qt.FramelessWindowHint)
         self.win = win
         self.choice = None
-        self.setWindowTitle("命令面板")
+        self.setWindowTitle(_tr("msg.5c28d848278b"))
         self.edit = QLineEdit()
-        self.edit.setPlaceholderText("输入命令名称或关键字（视图、主题、设备、演示、帮助…）")
+        self.edit.setPlaceholderText(_tr("msg.52dd1d9c01fd"))
         self.items = QListWidget()
         self.items.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         lay = QVBoxLayout(self)
@@ -2946,43 +3144,46 @@ class CommandPalette(QDialog):
         w = self.win
         cmds = []
         for i, n in enumerate(PAGE_NAMES):
-            cmds.append((f"视图 · {n}", lambda i=i: w._set_page(i)))
+            cmds.append((_tr("msg.216db2d90b09", _0=n), lambda i=i: w._set_page(i)))
         cmds += [
-            ("首选项 · 颜色主题  Ctrl+K Ctrl+T", w._open_theme_picker),
-            ("视图 · 切换侧栏  Ctrl+B", w._toggle_side),
-            ("视图 · 切换输出面板  Ctrl+J", w._toggle_log),
-            ("视图 · 恢复默认布局", lambda: (setattr(w, "_side_override", None),
+            (_tr("msg.985be15301f4"), w._open_theme_picker),
+            (_tr("ui.settings.language"), w._switch_language_dialog),
+            (_tr("ui.language.set_zh"), lambda: w.set_language("zh-CN")),
+            (_tr("ui.language.set_en"), lambda: w.set_language("en-US")),
+            (_tr("msg.901cb4d3c6c4"), w._toggle_side),
+            (_tr("msg.f804e4bf2cb2"), w._toggle_log),
+            (_tr("msg.583686f8a947"), lambda: (setattr(w, "_side_override", None),
                                          setattr(w, "_log_override", None), w._arrange())),
-            ("离线 · 离线体验（添加模拟设备）", w._experience_offline),
-            ("模拟 · 添加 L1（仅 USB1）", lambda: w._add_sim_preset("l1_usb1")),
-            ("模拟 · 添加 L1（仅 USB2）", lambda: w._add_sim_preset("l1_usb2")),
-            ("模拟 · 添加 L1（双口）", lambda: w._add_sim_preset("l1_dual")),
-            ("模拟 · 添加 L1 第二块 v1.3.0", lambda: w._add_sim_preset("l1_b")),
-            ("模拟 · 添加 L1 旧固件（无版本/温度）", lambda: w._add_sim_preset("l1_old")),
-            ("模拟 · 添加 SIM 2×3 双向", lambda: w._add_sim_preset("sim23")),
-            ("模拟 · 添加 SIM 24×40 双向", lambda: w._add_sim_preset("sim24")),
-            ("模拟 · 添加 SIM 32×32 交错", lambda: w._add_sim_preset("sim32")),
-            ("模拟 · 添加 SIM 100×100", lambda: w._add_sim_preset("sim100")),
-            ("演示 · V1 对话 12×12", lambda: w.open_demo_named("dialogue.bin")),
-            ("演示 · 2×3 双向", lambda: w.open_demo_named("sim_2x3_both.bin")),
-            ("演示 · 24×40 双向", lambda: w.open_demo_named("sim_24x40_both.bin")),
-            ("连接设备 · 手动选择串口…", w._open_device_dialog),
-            ("记录 · 打开记录目录…", w._open_record_dialog),
-            ("固件 · 进入固件中心", lambda: w._set_page(PAGE_FW)),
-            ("固件 · 保存并检查更新源", w._fw_save_and_check),
-            ("固件 · 导入离线签名目录…", w._fw_import_catalog),
-            ("诊断 · 读取当前板状态", w._request_status),
-            ("诊断 · 重新读取 INFO", w._request_info),
-            ("诊断 · 复制脱敏诊断信息", w._copy_diagnostics),
-            ("帮助 · 打开当前页帮助  F1", w._context_help),
-            ("帮助 · 搜索错误码", lambda: (w._set_page(PAGE_HELP), w.help_search.setText("错误"))),
-            ("帮助 · 固件与更新", lambda: w.open_help_context(page=PAGE_FW)),
-            ("帮助 · 温度与设备健康", lambda: w.open_help_context(page=PAGE_HEALTH)),
-            ("帮助 · 压力标定", lambda: w.open_help_context(page=PAGE_CAL)),
-            ("板卡 · 当前设备使用卡", lambda: w.open_help_context(device=w._current_board())),
+            (_tr("msg.2ec2c8ab677d"), w._experience_offline),
+            (_tr("msg.109b17c9b017"), lambda: w._add_sim_preset("l1_usb1")),
+            (_tr("msg.98f6675fc1d3"), lambda: w._add_sim_preset("l1_usb2")),
+            (_tr("msg.72a3b0e648ac"), lambda: w._add_sim_preset("l1_dual")),
+            (_tr("msg.41b480ee7189"), lambda: w._add_sim_preset("l1_b")),
+            (_tr("msg.a35ee09c91ab"), lambda: w._add_sim_preset("l1_old")),
+            (_tr("msg.40365160063b"), lambda: w._add_sim_preset("sim23")),
+            (_tr("msg.698c6d9a4895"), lambda: w._add_sim_preset("sim24")),
+            (_tr("msg.10ff9ae4cc08"), lambda: w._add_sim_preset("sim32")),
+            (_tr("msg.38f08b2fb0af"), lambda: w._add_sim_preset("sim100")),
+            (_tr("msg.cc14857e7e65"), lambda: w.open_demo_named("dialogue.bin")),
+            (_tr("msg.9312929bda75"), lambda: w.open_demo_named("sim_2x3_both.bin")),
+            (_tr("msg.2bccd63f1d3f"), lambda: w.open_demo_named("sim_24x40_both.bin")),
+            (_tr("msg.9bbbf8a2d0ae"), w._open_device_dialog),
+            (_tr("msg.f828193e2b12"), w._open_record_dialog),
+            (_tr("msg.6efefaeb50ec"), lambda: w._set_page(PAGE_FW)),
+            (_tr("msg.7210d02e5d33"), w._fw_save_and_check),
+            (_tr("msg.4a3fb0cbd338"), w._fw_import_catalog),
+            (_tr("msg.9225045734f9"), w._request_status),
+            (_tr("msg.ee2f74c24e36"), w._request_info),
+            (_tr("msg.d25f30613d36"), w._copy_diagnostics),
+            (_tr("msg.03c687a1d363"), w._context_help),
+            (_tr("msg.4489120d32b8"), lambda: (w._set_page(PAGE_HELP), w.help_search.setText(_tr("msg.b859c7be7501")))),
+            (_tr("msg.5b84cbedeb25"), lambda: w.open_help_context(page=PAGE_FW)),
+            (_tr("msg.b008efdd73e3"), lambda: w.open_help_context(page=PAGE_HEALTH)),
+            (_tr("msg.b871383bbe0f"), lambda: w.open_help_context(page=PAGE_CAL)),
+            (_tr("msg.ca6c0c0252e4"), lambda: w.open_help_context(device=w._current_board())),
         ]
         for b in list(w.engine.boards.values()):
-            cmds.append((f"设备 · 选择 {w.engine.board_display(b)}", lambda k=b.key: w._select_board(k)))
+            cmds.append((_tr("msg.a6001ab47674", _0=w.engine.board_display(b)), lambda k=b.key: w._select_board(k)))
         return cmds
 
     def filter(self, s):
@@ -3011,40 +3212,39 @@ class CommandPalette(QDialog):
 
 
 class DeviceDialog(QDialog):
-    """Manual serial port picker.  Only the chosen port is opened."""
+    "ZH: 手动串行端口选择器。  仅打开所选端口。\n\nEN: Manual serial port picker.  Only the chosen port is opened."
 
     def __init__(self, win):
         super().__init__(win)
         self.win = win
-        self.setWindowTitle("连接设备 · 选择串口")
+        self.setWindowTitle(_tr("msg.df6693fc7101"))
         self.resize(560, 360)
         lay = QVBoxLayout(self)
-        info = QLabel("只打开你在下面选中的端口；不会枚举探测所有 COM，不会改变 BOOT / NRST / RTS / DTR。\n"
-                      "通用 CH340 串口首次使用需由用户确认。")
+        info = QLabel(_tr("msg.55b5012f5cee"))
         info.setWordWrap(True)
         lay.addWidget(info)
         self.list = QListWidget()
         lay.addWidget(self.list, 1)
         row = QHBoxLayout()
-        row.addWidget(QLabel("波特率"))
+        row.addWidget(QLabel(_tr("msg.917c91b6a360")))
         self.baud = QComboBox()
         for v in (115200, 230400, 460800, 921600):
             self.baud.addItem(str(v), v)
         row.addWidget(self.baud)
-        row.addWidget(QLabel("或手动输入"))
+        row.addWidget(QLabel(_tr("msg.a29e7d2a5d0e")))
         self.manual = QLineEdit()
-        self.manual.setPlaceholderText("例如 COM7")
+        self.manual.setPlaceholderText(_tr("msg.870657714d98"))
         row.addWidget(self.manual)
-        b_refresh = QPushButton("刷新列表")
+        b_refresh = QPushButton(_tr("msg.bd82e40e45a0"))
         b_refresh.clicked.connect(self.refresh)
         row.addWidget(b_refresh)
         lay.addLayout(row)
         row2 = QHBoxLayout()
         row2.addStretch(1)
-        b_cancel = QPushButton("取消")
+        b_cancel = QPushButton(_tr("msg.4d0b4688c787"))
         b_cancel.clicked.connect(self.reject)
         row2.addWidget(b_cancel)
-        b_ok = QPushButton("连接所选串口")
+        b_ok = QPushButton(_tr("msg.fb86edf720cb"))
         b_ok.setObjectName("primary")
         b_ok.clicked.connect(self.accept)
         row2.addWidget(b_ok)
@@ -3056,8 +3256,7 @@ class DeviceDialog(QDialog):
         self.list.clear()
         ports = list_serial_ports()
         if not ports:
-            it = QListWidgetItem("没有发现串口。可能未接入或缺少 CH340X 驱动；"
-                                 "无驱动时仍可使用离线体验与回放。")
+            it = QListWidgetItem(_tr("msg.c9e8adf7b101"))
             it.setFlags(it.flags() & ~Qt.ItemIsSelectable)
             self.list.addItem(it)
         for p in ports:

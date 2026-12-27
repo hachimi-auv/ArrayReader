@@ -2,6 +2,7 @@
   "schema": 1,
   "id": "contrast-light",
   "name": "高对比度 · 白",
+  "name_en": "High Contrast · White",
   "kind": "hc-light",
   "colors": {
     "bg": "#FFFFFF",

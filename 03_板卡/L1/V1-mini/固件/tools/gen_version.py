@@ -1,9 +1,16 @@
-"""从单一版本源 version.json 生成 C 头、发布清单和构建记录中的版本字段。
+"""ZH: 从单一版本源 version.json 生成 C 头及发布清单、构建记录中的版本字段。
 
 用法:
   python -B tools/gen_version.py            # 仅校验/重生成 src/core/fw_version.h
   python -B tools/gen_version.py --check    # 头文件与 version.json 不一致时退出 1
+EN: Generate the C header (and the version fields used by release manifests/build records)
+from the single version source version.json.
+
+Usage:
+  python -B tools/gen_version.py            # verify/regenerate src/core/fw_version.h only
+  python -B tools/gen_version.py --check    # exit 1 when the header differs from version.json
 """
+
 from __future__ import annotations
 import argparse
 import json
@@ -35,7 +42,7 @@ def render_header(v):
     app = v["app_version"].replace("\\", "\\\\").replace('"', '\\"')
     hw = v["hardware_revision"].replace("\\", "\\\\").replace('"', '\\"')
     lines = [
-        "/* 自动生成，请改 version.json 后运行 python -B tools/gen_version.py。 */",
+        "/* ZH: 自动生成；请改 version.json 后运行 python -B tools/gen_version.py。 EN: Auto-generated; edit version.json then run python -B tools/gen_version.py. */",
         "#ifndef L1_FW_VERSION_H",
         "#define L1_FW_VERSION_H",
         "",

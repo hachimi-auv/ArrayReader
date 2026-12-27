@@ -1,6 +1,4 @@
-"""H02 host-side UI tests: mode list follows real INFO mode_table/per role and
-statusbar distinguishes request / ACK / valid frames / UI draw; limit wording.
-"""
+"ZH: H02 主机端 UI 测试：模式列表遵循真实 INFO mode_table/per role 和\n状态栏区分请求/ACK/有效帧/UI绘制；限制措辞。\n\nEN: H02 host-side UI tests: mode list follows real INFO mode_table/per role and\nstatusbar distinguishes request / ACK / valid frames / UI draw; limit wording."
 from __future__ import annotations
 import json, os, sys, time, traceback
 from pathlib import Path
@@ -74,7 +72,7 @@ def h02_capability_modes():
     h = H()
     try:
         vb = S.make_l1(uid=bytes([71]) * 12, roles=(1, 2))
-        vb.mode_table = ((1, 500000), (2, 500000))   # same B/P2 advertisement as the C simulator
+        vb.mode_table = ((1, 500000), (2, 500000))   # same B/P2 advertisement as the C simulator | ZH: 与 C 模拟器相同的 B/P2 广告
         b = h.add(vb)
         st = states(h.w)
         note("h02_c_like_L1_modes_follow_info",
@@ -85,26 +83,26 @@ def h02_capability_modes():
         note("h02_idle_mode_follows_selection",
              "B" in h.w.sb_items["mode"].text() and "待采集" in h.w.sb_items["mode"].text(),
              mode_text=h.w.sb_items["mode"].text(), request=h.w.sb_items["request"].text())
-        # explicit selection of a disabled item must not be possible via model flag
+        # explicit selection of a disabled item must not be possible via model flag | ZH: 不能通过模型标志显式选择禁用项目
         idxf = h.w.mode_combo.findData(3)
         note("h02_F_disabled_in_combo",
              not h.w.mode_combo.model().item(idxf).isEnabled(),
              f_enabled=h.w.mode_combo.model().item(idxf).isEnabled())
 
-        # switch device to legacy L1 (no mode_table -> only P2 per engine fallback)
+        # switch device to legacy L1 (no mode_table -> only P2 per engine fallback) | ZH: 将设备切换到旧版 L1（无 mode_table -> 每个引擎后备仅 P2）
         vb2 = S.make_l1(uid=bytes([72]) * 12, roles=(1,))
         b2 = h.add(vb2); st2 = states(h.w)
         note("h02_switch_device_legacy_only_P2",
              st2["P2"]["enabled"] and not st2["B"]["enabled"] and not st2["F"]["enabled"]
              and h.w._allowed_modes(b2) == (2,),
              modes=st2, allowed=h.w._allowed_modes(b2), current=h.w.mode_combo.currentData())
-        # switch back: B & P2 enabled again; F disabled
+        # switch back: B & P2 enabled again; F disabled | ZH: 切换回来：B & P2 再次启用； F 禁用
         h.w._select_board(b.key); h.sync(); st3 = states(h.w)
         note("h02_switch_device_back",
              st3["B"]["enabled"] and st3["P2"]["enabled"] and not st3["F"]["enabled"],
              modes=st3, current=h.w.mode_combo.currentData())
 
-        # remove USB1 of C-like board: control port falls back to role2; same mode declaration
+        # remove USB1 of C-like board: control port falls back to role2; same mode declaration | ZH: 去掉C类板的USB1：控制口回落到角色2；相同模式声明
         h.e.disconnect_port(b.ports[1]); h.sync()
         ps = h.e._board_control_port(b)
         note("h02_switch_port_after_disconnect",
@@ -112,8 +110,8 @@ def h02_capability_modes():
              control_role=getattr(ps, "role", None), allowed=h.w._allowed_modes(b),
              ports=list(b.ports))
 
-        # reconnect the same simulated device: both ports/INFO again; UI option list must
-        # survive the disconnect and be rebuilt from the new port generation.
+        # reconnect the same simulated device: both ports/INFO again; UI option list must | ZH: 重新连接同一个模拟设备：再次连接两个端口/INFO； UI 选项列表必须
+        # survive the disconnect and be rebuilt from the new port generation. | ZH: 在脱节中幸存下来，并从新一代港口进行重建。
         h.e.add_simulator(vb)
         assert h.wait(lambda: len(b.ports) == 2, 3), b.ports
         h.sync()
@@ -134,7 +132,7 @@ def h02_bidir_direction_modes():
     try:
         vb = S.make_bidir("2x3")
         b = h.add(vb)
-        # the bidir draft announces only P2 for FWD and REV in its limits
+        # the bidir draft announces only P2 for FWD and REV in its limits | ZH: bidir 草案仅宣布 FWD 和 REV 的限制为 P2
         d1 = h.w._allowed_modes(b)
         h.w.dir_combo.setCurrentIndex(h.w.dir_combo.findData(2)); h.sync()
         d2 = h.w._allowed_modes(b)
@@ -143,7 +141,7 @@ def h02_bidir_direction_modes():
              and h.w.mode_combo.model().item(h.w.mode_combo.findData(2)).isEnabled()
              and not h.w.mode_combo.model().item(h.w.mode_combo.findData(1)).isEnabled(),
              fwd=d1, rev=d2, current_dir=h.w.dir_combo.currentData())
-        # simulated future capability: FWD allows B, REV allows P2 only.
+        # simulated future capability: FWD allows B, REV allows P2 only. | ZH: 模拟未来能力：FWD 允许 B，REV 只允许 P2。
         info = b.info
         newbi = dataclasses.replace(info.bidir, limits=((1, 1, 10000), (2, 2, 10000)))
         ni = dataclasses.replace(info, bidir=newbi)
@@ -168,7 +166,7 @@ def h02_bidir_direction_modes():
 def h02_status_fields_and_limit():
     h = H()
     try:
-        vb = S.make_l1(uid=bytes([73]) * 12, roles=(2,))  # USB2 only: declared max 10 Hz
+        vb = S.make_l1(uid=bytes([73]) * 12, roles=(2,))  # USB2 only: declared max 10 Hz | ZH: 仅限 USB2：声明最大 10 Hz
         b = h.add(vb)
         ok, msg = h.e.start_capture(b.key, mode=2, single=False, mhz=500000)
         note("h02_overlimit_says_declared_not_measured",
@@ -180,7 +178,7 @@ def h02_status_fields_and_limit():
         ok3, msg3 = h.e.start_capture(b.key, mode=2, single=False, mhz=10000)
         assert ok3, msg3
         assert h.wait(lambda: b.state == "capturing" and b.session is not None, 3)
-        # allow a few DATA frames for the valid-frame field
+        # allow a few DATA frames for the valid-frame field | ZH: 允许有效帧字段包含一些数据帧
         assert h.wait(lambda: len(b.rate_times) > 0, 2)
         h.sync()
         texts = {k: h.w.sb_items[k].text() for k in ("mode", "request", "rate", "recv", "draw")}
@@ -201,9 +199,10 @@ def h02_status_fields_and_limit():
 
 def h02_source_wording():
     src = (SRC / "arrayreader" / "engine.py").read_text(encoding="utf-8")
-    note("h02_no_measured_limit_wording",
-         "实测上限" not in src and "该端口当前声明上限" in src,
-         present=("该端口当前声明上限" in src), old_present=("实测上限" in src))
+    zh = __import__("json").loads((SRC / "arrayreader" / "i18n_data" / "zh-CN.json").read_text(encoding="utf-8"))["messages"]
+    present = any("该端口当前声明上限" in v for v in zh.values())
+    old_present = "实测上限" in src
+    note("h02_no_measured_limit_wording", (not old_present) and present, present=present, old_present=old_present)
 
 
 def main():

@@ -1,10 +1,13 @@
-"""Resistance -> pressure calibration curves: CSV/XLSX import, validation,
-piecewise-linear and monotone PCHIP interpolation.
+"""ZH: 电阻 → 压力标定曲线：CSV/XLSX 导入、校验、分段线性与单调 PCHIP 插值。
+只有原始 R16 码是测量值。压力值是带曲线版本的派生结果；超出标定范围必须标注“未标定”。
 
+EN: Resistance -> pressure calibration curves: CSV/XLSX import, validation,
+piecewise-linear and monotone PCHIP interpolation.
 Only raw R16 codes are measurements.  A pressure value is a derived result
 with a curve version and must be labelled "未标定" outside the calibrated range.
 """
 from __future__ import annotations
+from .i18n import tr as _tr
 
 import csv
 import io
@@ -28,8 +31,8 @@ class Curve:
     source: str
     unit_r: str = "ohm"
     unit_p: str = "kPa"
-    direction: str = "未标注"
-    points: list = field(default_factory=list)   # [(resistance_ohm, pressure_kpa)]
+    direction: str = _tr("msg.86f9195e25e4")
+    points: list = field(default_factory=list)   # [(resistance_ohm, pressure_kpa)] | ZH: [（电阻_欧姆，压力_kpa）]
     created: str = ""
     notes: str = ""
 
@@ -50,12 +53,11 @@ class Curve:
         return (min(ps), max(ps)) if ps else (0.0, 0.0)
 
     def summary(self) -> str:
-        return (f"{self.sensor_id} / {self.version} · {self.n} 点 · "
-                f"{self.unit_p} · {self.direction}")
+        return (_tr("msg.34af40e709eb", _0=self.sensor_id, _1=self.version, _2=self.n, _3=self.unit_p, _4=self.direction))
 
 
 def _unit_scale(text: str):
-    """Infer resistance/pressure scale and canonical unit from header text."""
+    "ZH: 从标题文本推断阻力/压力刻度和规范单位。\n\nEN: Infer resistance/pressure scale and canonical unit from header text."
     low = text.lower().replace(" ", "")
     if "mω" in low or "mohm" in low or "m_ohm" in low or "兆欧" in low:
         return 1_000_000.0, "MΩ"
@@ -82,11 +84,11 @@ def _pressure_scale(text: str):
 def _normalise_direction(v: str) -> str:
     s = str(v or "").strip().lower()
     if s in ("load", "loading", "加载", "升压", "加压"):
-        return "加载"
+        return _tr("msg.3363f3729bf0")
     if s in ("unload", "unloading", "卸载", "卸压", "降压"):
-        return "卸载"
+        return _tr("msg.200cf1550d76")
     if s in ("", "none", "n/a", "-", "—"):
-        return "未标注"
+        return _tr("msg.86f9195e25e4")
     return str(v).strip()
 
 
@@ -99,14 +101,14 @@ class CalibrationImport:
 
 
 def read_table(path) -> list:
-    """Return rows as lists (strings or numbers) from CSV/XLSX."""
+    "ZH: 从 CSV/XLSX 以列表（字符串或数字）形式返回行。\n\nEN: Return rows as lists (strings or numbers) from CSV/XLSX."
     path = Path(path)
     suf = path.suffix.lower()
     if suf in (".xlsx", ".xlsm"):
         try:
             import openpyxl
         except ImportError:
-            raise CalibrationError("未安装 xlsx 读取组件 (openpyxl)")
+            raise CalibrationError(_tr("msg.33e573fa4acb"))
         wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
         ws = wb.active
         rows = [[c for c in row] for row in ws.iter_rows(values_only=True)]
@@ -120,8 +122,8 @@ def read_table(path) -> list:
         except UnicodeDecodeError:
             continue
     else:
-        raise CalibrationError("无法识别文本编码")
-    # detect delimiter from first non-empty line
+        raise CalibrationError(_tr("msg.fec04d112ee5"))
+    # detect delimiter from first non-empty line | ZH: 从第一个非空行检测分隔符
     first = next((l for l in text.splitlines() if l.strip()), "")
     if "\t" in first:
         delim = "\t"
@@ -135,14 +137,11 @@ def read_table(path) -> list:
 def parse_calibration(path, *, resistance_col=None, pressure_col=None,
                      direction=None, sensor_id: str | None = None,
                      version: str | None = None) -> CalibrationImport:
-    """Parse CSV/XLSX.  Header must name the units; unknown units are rejected.
-
-    direction: optionally select a loading/unloading subset by name.
-    """
+    "ZH: 解析 CSV/XLSX。  标题必须命名单位；未知单位被拒绝。\n\n    方向：可选择按名称选择加载/卸载子集。\n\nEN: Parse CSV/XLSX.  Header must name the units; unknown units are rejected.\n\n    direction: optionally select a loading/unloading subset by name."
     path = Path(path)
     rows = read_table(path)
     if not rows:
-        raise CalibrationError("表格为空")
+        raise CalibrationError(_tr("msg.c12fa40f90b1"))
     header = [str(c).strip() if c is not None else "" for c in rows[0]]
     lower = [h.lower() for h in header]
     ri = pressure_col_i = direction_i = None
@@ -167,15 +166,15 @@ def parse_calibration(path, *, resistance_col=None, pressure_col=None,
             direction_i = i
             break
     if ri is None or pressure_col_i is None:
-        raise CalibrationError("找不到电阻列和/或压力列；表头需含单位，如 resistance_ohm, pressure_kpa")
+        raise CalibrationError(_tr("msg.4ce797a5b2d4"))
     r_head = header[ri]
     p_head = header[pressure_col_i]
     rs, ru = _unit_scale(r_head)
     ps, pu = _pressure_scale(p_head)
     if rs is None:
-        raise CalibrationError(f"电阻单位不明确：{r_head!r}（需含 Ω/kΩ/MΩ）")
+        raise CalibrationError(_tr("msg.f097c7a8a71b", _0=r_head))
     if ps is None:
-        raise CalibrationError(f"压力单位不明确：{p_head!r}（需含 Pa/kPa/MPa/bar）")
+        raise CalibrationError(_tr("msg.49ed68a3cd08", _0=p_head))
     pts = []
     seen = {}
     dups = 0
@@ -186,10 +185,10 @@ def parse_calibration(path, *, resistance_col=None, pressure_col=None,
             rv = float(str(row[ri]).replace("，", "").replace(" ", ""))
             pv = float(str(row[pressure_col_i]).replace("，", "").replace(" ", ""))
         except Exception:
-            raise CalibrationError(f"第 {line_no} 行不是数值")
+            raise CalibrationError(_tr("msg.74ae7ae01de6", _0=line_no))
         if not (math.isfinite(rv) and math.isfinite(pv)) or rv <= 0:
-            raise CalibrationError(f"第 {line_no} 行电阻/压力非法（电阻必须 > 0）")
-        dirtext = "未标注"
+            raise CalibrationError(_tr("msg.168ad9a51a5a", _0=line_no))
+        dirtext = _tr("msg.86f9195e25e4")
         if direction_i is not None:
             dirtext = _normalise_direction(row[direction_i] if direction_i < len(row) else "")
         if direction is not None and dirtext != _normalise_direction(direction):
@@ -198,35 +197,35 @@ def parse_calibration(path, *, resistance_col=None, pressure_col=None,
         p_kpa = pv * ps
         key = round(r_ohm, 9)
         if key in seen and abs(seen[key] - p_kpa) > 1e-12:
-            raise CalibrationError(f"重复电阻值对应不同压力：第 {line_no} 行 {r_ohm:g} Ω")
+            raise CalibrationError(_tr("msg.02c30c13ee2e", _0=line_no, _1=r_ohm))
         if key in seen:
             dups += 1
             continue
         seen[key] = p_kpa
         pts.append((r_ohm, p_kpa))
     if len(pts) < 2:
-        raise CalibrationError("有效数据不足（至少 2 个不同电阻点）")
-    # order by conductance G=1/R ascending and verify pressure monotonic
+        raise CalibrationError(_tr("msg.abfbf24ef6a6"))
+    # order by conductance G=1/R ascending and verify pressure monotonic | ZH: 按电导 G=1/R 升序排序并验证压力单调
     pts.sort(key=lambda x: 1.0 / x[0])
     gs = [1.0 / p[0] for p in pts]
     ps_ = [p[1] for p in pts]
     for i in range(1, len(ps_)):
         if ps_[i] == ps_[i - 1]:
-            raise CalibrationError("压力值重复，无法构成单调曲线")
+            raise CalibrationError(_tr("msg.5e59f5a80456"))
     inc = all(ps_[i] > ps_[i - 1] for i in range(1, len(ps_)))
     dec = all(ps_[i] < ps_[i - 1] for i in range(1, len(ps_)))
     if not (inc or dec):
-        raise CalibrationError("压力随电导不单调，无法插值")
+        raise CalibrationError(_tr("msg.8c9d960f42ad"))
     if direction is None and direction_i is not None:
         ds = {_normalise_direction(r[direction_i]) for r in rows[1:]
               if direction_i < len(r) and len(r) > pressure_col_i and str(r[ri]).strip()}
         if len([d for d in ds if d != "未标注"]) > 1:
-            raise CalibrationError("同一文件包含加载和卸载两个方向，请明确选择 direction 后重试")
-    curves_direction = _normalise_direction(direction) if direction else "未标注"
+            raise CalibrationError(_tr("msg.f9fe5d540be2"))
+    curves_direction = _normalise_direction(direction) if direction else _tr("msg.86f9195e25e4")
     if direction is None and direction_i is not None:
         vals = {_normalise_direction(r[direction_i]) for r in rows[1:]
                 if direction_i < len(r) and len(r) > pressure_col_i and str(r[ri]).strip()}
-        vals.discard("未标注")
+        vals.discard(_tr("msg.86f9195e25e4"))
         if len(vals) == 1:
             curves_direction = next(iter(vals))
     curve = Curve(sensor_id=sensor_id or path.stem,
@@ -234,14 +233,14 @@ def parse_calibration(path, *, resistance_col=None, pressure_col=None,
                   source=str(path), unit_r=ru, unit_p=pu,
                   direction=curves_direction, points=pts)
     return CalibrationImport(curve, header, len(pts),
-                             warnings=(["忽略重复点 %d 个" % dups] if dups else []))
+                             warnings=([_tr("msg.2c803e442b82") % dups] if dups else []))
 
 
 def _pchip_slopes(x, y):
     n = len(x)
     h = np.diff(x)
     if np.any(h <= 0):
-        raise CalibrationError("插值节点必须严格递增")
+        raise CalibrationError(_tr("msg.7a04c60e5b8d"))
     d = np.diff(y) / h
     m = np.zeros(n)
     if n == 2:
@@ -267,7 +266,7 @@ def _pchip_slopes(x, y):
 
 
 def pchip_value(xs, ys, q):
-    """Scalar monotone cubic Hermite interpolation."""
+    "ZH: 标量单调三次 Hermite 插值。\n\nEN: Scalar monotone cubic Hermite interpolation."
     xs = np.asarray(xs, dtype=float)
     ys = np.asarray(ys, dtype=float)
     if q < xs[0] or q > xs[-1]:
@@ -291,21 +290,21 @@ def linear_value(xs, ys, q):
 
 
 def pressure_for_resistance(curve: Curve, r_ohm: float, method: str = "pchip"):
-    """Return (kPa|None, reason).  Uses G=1/R versus P for monotone interpolation."""
+    "ZH: 返回（kPa|无，原因）。  使用 G=1/R 与 P 进行单调插值。\n\nEN: Return (kPa|None, reason).  Uses G=1/R versus P for monotone interpolation."
     if r_ohm is None or not isinstance(r_ohm, (float, int)) or not math.isfinite(r_ohm) or r_ohm <= 0:
-        return None, "电阻无效"
+        return None, _tr("msg.81542c18cf84")
     g = 1.0 / r_ohm
     pts = sorted(curve.points, key=lambda p: 1.0 / p[0])
     xs = np.array([1.0 / p[0] for p in pts], dtype=float)
     ys = np.array([p[1] for p in pts], dtype=float)
     if g < xs[0] * (1 - 1e-12) or g > xs[-1] * (1 + 1e-12):
-        return None, "未标定（超出曲线覆盖范围）"
+        return None, _tr("msg.9c3491ef22d5")
     if method == "linear":
         v = linear_value(xs, ys, g)
     else:
         v = pchip_value(xs, ys, g)
     if v is None:
-        return None, "未标定"
+        return None, _tr("msg.24176352a2cb")
     return float(v), ""
 
 
@@ -328,6 +327,6 @@ def curve_to_dict(curve: Curve) -> dict:
 
 def curve_from_dict(d: dict) -> Curve:
     return Curve(d["sensor_id"], d["version"], d.get("source", ""), d.get("unit_r", "ohm"),
-                 d.get("unit_p", "kPa"), d.get("direction", "未标注"),
+                 d.get("unit_p", "kPa"), d.get("direction", _tr("msg.86f9195e25e4")),
                  [(float(a), float(b)) for a, b in d.get("points", [])],
                  d.get("created", ""), d.get("notes", ""))

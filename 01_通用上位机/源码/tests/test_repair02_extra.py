@@ -1,5 +1,4 @@
-"""Round-2 extra checks: half-packet expiry, slow-disk writer thread, two-board
-heartbeat, and demo/replay background-stop guard (source only, no hardware)."""
+"ZH: 第 2 轮额外检查：半包过期、慢速磁盘写入线程、两块板\n心跳和演示/重播后台停止保护（仅源，无硬件）。\n\nEN: Round-2 extra checks: half-packet expiry, slow-disk writer thread, two-board\nheartbeat, and demo/replay background-stop guard (source only, no hardware)."
 from __future__ import annotations
 
 import json
@@ -51,12 +50,12 @@ def halfpkt():
         e._feed_bytes(p, partial, now)
         assert p.parser.pending_bytes() > 0
         before = p.parser.expired
-        e.tick(now + 0.5)   # stale partial must be expired by the engine scheduler
+        e.tick(now + 0.5)   # stale partial must be expired by the engine scheduler | ZH: 过时的部分必须由引擎调度程序过期
         after = p.parser.expired
         assert after > before, (before, after)
         assert p.parser.pending_bytes() == 0
         rx = p.rx_frames
-        good = P.Frame(0x7e, 0, 777, 0, b"abc").pack()   # unknown but CRC-valid frame
+        good = P.Frame(0x7e, 0, 777, 0, b"abc").pack()   # unknown but CRC-valid frame | ZH: 未知但 CRC 有效的帧
         e._feed_bytes(p, good, now + 0.6)
         assert p.rx_frames == rx + 1
         res["halfpacket"] = {"passed": True, "expired_delta": after - before,
@@ -77,7 +76,7 @@ def slowdisk():
         recdir = Path(td.name) / "slowrec"
         ok, _ = e.start_recording(k, recdir); assert ok
         rw = b.recorder
-        rw.write_delay_s = 0.02   # simulated slow disk: writer thread ~50 items/s
+        rw.write_delay_s = 0.02   # simulated slow disk: writer thread ~50 items/s | ZH: 模拟慢速磁盘：写入器线程 ~50 项/秒
         p = e.ports[b.ports[1]]
         ping0 = p.cmd_counts.get(P.PING, 0)
         t0 = time.monotonic()
@@ -180,7 +179,7 @@ def replay_background_stop():
         t = w.main_btn.text()
         assert "只读" in t, t
         w.main_btn.click(); pump(0.15)
-        assert port.cmd_counts.get(P.START, 0) == starts0  # no START from demo
+        assert port.cmd_counts.get(P.START, 0) == starts0  # no START from demo | ZH: 没有从演示开始
         res["replay_background_stop"] = {"passed": True, "background_button": stopped_btn,
                                           "after_demo_readonly_button": t,
                                           "new_starts": port.cmd_counts.get(P.START, 0) - starts0}

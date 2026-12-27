@@ -17,8 +17,10 @@ void DMA1_Stream0_IRQHandler(void)
     scan_dma_stream0_isr();
 }
 
-/* Last-resort safe state: stop timer/DMA triggers and give PB15 back to GPIO high.
- * IWDG is left running and will reset the MCU (which re-enters board_early_safe_state). */
+/* ZH: 最后兜底安全态：停 TIM1/DMA 触发，把 PB15 交还 GPIO 并置高。
+ *     IWDG 继续运行并将在约 250 ms 后复位 MCU（随后重新进入 board_early_safe_state）。
+ * EN: Last-resort safe state: stop timer/DMA triggers and give PB15 back to GPIO high.
+ *     IWDG is left running and will reset the MCU (which re-enters board_early_safe_state). */
 void HardFault_Handler(void)
 {
     TIM1->CR2 &= ~TIM_CR2_MMS2;

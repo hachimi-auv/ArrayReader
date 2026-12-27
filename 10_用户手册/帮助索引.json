@@ -26,7 +26,37 @@
     "回放",
     "导出"
    ],
-   "summary": "安装、界面、采集、热图、标定、回放、固件中心"
+   "summary": "安装、界面、采集、热图、标定、回放、固件中心",
+   "i18n": {
+    "zh-CN": {
+     "title": "软件使用说明",
+     "summary": "安装、界面、采集、热图、标定、回放、固件中心",
+     "keywords": [
+      "安装",
+      "首次",
+      "快捷键",
+      "主题",
+      "记录",
+      "回放",
+      "导出"
+     ],
+     "file": "01_软件使用说明.md"
+    },
+    "en-US": {
+     "title": "ArrayReader Software Guide",
+     "summary": "Installation, interface, acquisition, heatmap, calibration, playback and firmware center",
+     "keywords": [
+      "installation",
+      "first start",
+      "shortcuts",
+      "themes",
+      "records",
+      "playback",
+      "export"
+     ],
+     "file": "en-US/software.md"
+    }
+   }
   },
   {
    "id": "l1",
@@ -43,7 +73,35 @@
     "FPC",
     "接线"
    ],
-   "summary": "L1 板卡接线与使用（B 端维护）"
+   "summary": "L1 板卡接线与使用（B 端维护）",
+   "i18n": {
+    "zh-CN": {
+     "title": "L1 / V1-mini 使用卡",
+     "summary": "L1 板卡接线与使用（B 端维护）",
+     "keywords": [
+      "L1",
+      "V1-mini",
+      "USB1",
+      "USB2",
+      "FPC",
+      "接线"
+     ],
+     "file": "02_L1_V1-mini_快速使用.md"
+    },
+    "en-US": {
+     "title": "L1 / V1-mini Quick Start Card",
+     "summary": "L1 board wiring and use (maintained by B)",
+     "keywords": [
+      "L1",
+      "V1-mini",
+      "USB1",
+      "USB2",
+      "FPC",
+      "wiring"
+     ],
+     "file": "en-US/l1.md"
+    }
+   }
   },
   {
    "id": "wiring",
@@ -61,7 +119,35 @@
     "换线",
     "更新"
    ],
-   "summary": "单口更新接线向导与现场提示"
+   "summary": "单口更新接线向导与现场提示",
+   "i18n": {
+    "zh-CN": {
+     "title": "更新接线与现场提示",
+     "summary": "单口更新接线向导与现场提示",
+     "keywords": [
+      "单线",
+      "USB1",
+      "USB2",
+      "双口",
+      "换线",
+      "更新"
+     ],
+     "file": "03_更新接线与现场提示.md"
+    },
+    "en-US": {
+     "title": "Firmware Update Wiring and Field Notes",
+     "summary": "Single-port update wiring guide and field notes",
+     "keywords": [
+      "single cable",
+      "USB1",
+      "USB2",
+      "dual port",
+      "re-cable",
+      "update"
+     ],
+     "file": "en-US/wiring.md"
+    }
+   }
   },
   {
    "id": "template",
@@ -75,7 +161,27 @@
     "新板",
     "模板"
    ],
-   "summary": "新板使用卡模板"
+   "summary": "新板使用卡模板",
+   "i18n": {
+    "zh-CN": {
+     "title": "新板手册模板",
+     "summary": "新板使用卡模板",
+     "keywords": [
+      "新板",
+      "模板"
+     ],
+     "file": "04_新板手册模板.md"
+    },
+    "en-US": {
+     "title": "New Board Manual Template",
+     "summary": "Template for a new board quick start card",
+     "keywords": [
+      "new board",
+      "template"
+     ],
+     "file": "en-US/template.md"
+    }
+   }
   },
   {
    "id": "versions",
@@ -92,7 +198,33 @@
     "撤回",
     "下载"
    ],
-   "summary": "版本来源、小字文案、目录字段与通道"
+   "summary": "版本来源、小字文案、目录字段与通道",
+   "i18n": {
+    "zh-CN": {
+     "title": "固件版本说明",
+     "summary": "版本来源、小字文案、目录字段与通道",
+     "keywords": [
+      "版本号",
+      "小字",
+      "SemVer",
+      "撤回",
+      "下载"
+     ],
+     "file": "05_固件版本说明.md"
+    },
+    "en-US": {
+     "title": "Firmware Version Guide",
+     "summary": "Version sources, inline text, catalog fields and channels",
+     "keywords": [
+      "version",
+      "inline text",
+      "SemVer",
+      "withdrawn",
+      "download"
+     ],
+     "file": "en-US/versions.md"
+    }
+   }
   },
   {
    "id": "maintainer",
@@ -108,7 +240,33 @@
     "package",
     "发布"
    ],
-   "summary": "维护者工具和发布流程"
+   "summary": "维护者工具和发布流程",
+   "i18n": {
+    "zh-CN": {
+     "title": "维护者发布指南",
+     "summary": "维护者工具和发布流程",
+     "keywords": [
+      "维护者",
+      "签名",
+      "catalog",
+      "package",
+      "发布"
+     ],
+     "file": "06_维护者发布指南.md"
+    },
+    "en-US": {
+     "title": "Maintainer Release Guide",
+     "summary": "Maintainer tools and release workflow",
+     "keywords": [
+      "maintainer",
+      "signature",
+      "catalog",
+      "package",
+      "release"
+     ],
+     "file": "en-US/maintainer.md"
+    }
+   }
   },
   {
    "id": "errors",
@@ -126,7 +284,35 @@
     "排查",
     "诊断"
    ],
-   "summary": "ACK 结果码、状态词、错误文案和排查"
+   "summary": "ACK 结果码、状态词、错误文案和排查",
+   "i18n": {
+    "zh-CN": {
+     "title": "错误码与排查",
+     "summary": "ACK 结果码、状态词、错误文案和排查",
+     "keywords": [
+      "错误",
+      "ACK",
+      "BUSY",
+      "RATE_LIMIT",
+      "排查",
+      "诊断"
+     ],
+     "file": "07_错误码与排查.md"
+    },
+    "en-US": {
+     "title": "Error Codes and Troubleshooting",
+     "summary": "ACK result codes, status words, error texts and troubleshooting",
+     "keywords": [
+      "error",
+      "ACK",
+      "BUSY",
+      "RATE_LIMIT",
+      "troubleshooting",
+      "diagnostics"
+     ],
+     "file": "en-US/errors.md"
+    }
+   }
   },
   {
    "id": "matrix",
@@ -142,7 +328,31 @@
     "未测",
     "系统"
    ],
-   "summary": "支持范围与未测项"
+   "summary": "支持范围与未测项",
+   "i18n": {
+    "zh-CN": {
+     "title": "支持矩阵",
+     "summary": "支持范围与未测项",
+     "keywords": [
+      "支持",
+      "范围",
+      "未测",
+      "系统"
+     ],
+     "file": "08_支持矩阵.md"
+    },
+    "en-US": {
+     "title": "Support Matrix",
+     "summary": "Supported scope and untested items",
+     "keywords": [
+      "support",
+      "scope",
+      "untested",
+      "system"
+     ],
+     "file": "en-US/matrix.md"
+    }
+   }
   },
   {
    "id": "feedback",
@@ -157,7 +367,29 @@
     "模板",
     "脱敏"
    ],
-   "summary": "问题反馈模板"
+   "summary": "问题反馈模板",
+   "i18n": {
+    "zh-CN": {
+     "title": "问题反馈模板",
+     "summary": "问题反馈模板",
+     "keywords": [
+      "反馈",
+      "模板",
+      "脱敏"
+     ],
+     "file": "09_问题反馈模板.md"
+    },
+    "en-US": {
+     "title": "Issue Report Template",
+     "summary": "Issue report template",
+     "keywords": [
+      "feedback",
+      "template",
+      "redaction"
+     ],
+     "file": "en-US/feedback.md"
+    }
+   }
   },
   {
    "id": "changelog",
@@ -171,7 +403,29 @@
     "更新",
     "新增"
    ],
-   "summary": "ArrayReader 1.0.0 更新日志"
+   "summary": "ArrayReader 1.0.0 更新日志",
+   "i18n": {
+    "zh-CN": {
+     "title": "更新日志",
+     "summary": "ArrayReader 1.0.0 更新日志",
+     "keywords": [
+      "1.0.0",
+      "更新",
+      "新增"
+     ],
+     "file": "10_更新日志.md"
+    },
+    "en-US": {
+     "title": "Changelog",
+     "summary": "ArrayReader 1.0.0 changelog",
+     "keywords": [
+      "1.0.0",
+      "update",
+      "new"
+     ],
+     "file": "en-US/changelog.md"
+    }
+   }
   }
  ]
 }

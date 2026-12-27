@@ -1,4 +1,5 @@
-/* USB2 = U33 CH340X = USART1 PA9(TX)/PA10(RX), AF7, 115200 8N1, no flow control. */
+/* ZH: USB2 = U33 CH340X = USART1，PA9(TX)/PA10(RX)，AF7，115200 8N1，无流控。
+ * EN: USB2 = U33 CH340X = USART1 PA9(TX)/PA10(RX), AF7, 115200 8N1, no flow control. */
 #include "serial.h"
 #include "stm32h7xx_hal.h"
 #include <string.h>
@@ -20,7 +21,7 @@ int uart1_init(void)
     memset(&g, 0, sizeof(g));
     g.Pin = GPIO_PIN_9 | GPIO_PIN_10;
     g.Mode = GPIO_MODE_AF_PP;
-    g.Pull = GPIO_PULLUP;          /* RX idles high; TX is push-pull */
+    g.Pull = GPIO_PULLUP;          /* ZH: RX空闲高，TX推挽。 EN: RX idles high; TX is push-pull. */
     g.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
     g.Alternate = GPIO_AF7_USART1;
     HAL_GPIO_Init(GPIOA, &g);

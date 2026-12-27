@@ -1,9 +1,6 @@
-"""Offline self-check (--self-check): no serial enumeration, no hardware I/O.
-
-Writes a UTF-8 JSON report to AppLocalDataLocation and returns 0 only when all
-checks pass.  Runs headless (QT_QPA_PLATFORM=offscreen).
-"""
+"ZH: 离线自检（--self-check）：无串行枚举，无硬件I/O。\n\n将 UTF-8 JSON 报告写入 AppLocalDataLocation，并且仅当所有内容都返回 0\n检查通过。  无头运行（QT_QPA_PLATFORM =屏幕外）。\n\nEN: Offline self-check (--self-check): no serial enumeration, no hardware I/O.\n\nWrites a UTF-8 JSON report to AppLocalDataLocation and returns 0 only when all\nchecks pass.  Runs headless (QT_QPA_PLATFORM=offscreen)."
 from __future__ import annotations
+from .i18n import tr as _tr
 
 import json
 import os
@@ -68,7 +65,7 @@ def run_selfcheck(report_path=None) -> int:
         out.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
         return 1
 
-    # ---- resources
+    # ---- resources | ZH:  -  -  资源
     def c_resources():
         from . import resources
         themes = resources.load_themes()
@@ -80,7 +77,7 @@ def run_selfcheck(report_path=None) -> int:
         return {"themes": sorted(themes), "manual_md": len(man)}
     add("resources & themes", c_resources)
 
-    # ---- R16 codec
+    # ---- R16 codec | ZH: ---- R16 编解码器
     def c_r16():
         from . import r16
         assert r16.encode_ohms(5_000_000) == 61200
@@ -97,7 +94,7 @@ def run_selfcheck(report_path=None) -> int:
         return "65001 valid codes, boundary & quality checks"
     add("R16 codec", c_r16)
 
-    # ---- protocol vectors
+    # ---- protocol vectors | ZH: ---- 协议向量
     def c_protocol():
         from . import protocol as P
         assert P.crc16(b"123456789") == 0x29B1
@@ -112,7 +109,7 @@ def run_selfcheck(report_path=None) -> int:
         return f"{len(d)} frames decoded from dialogue.bin"
     add("protocol & shared vectors", c_protocol)
 
-    # ---- semver
+    # ---- semver | ZH: ---- 塞弗
     def c_semver():
         from .semver import compare, parse_semver
         assert compare("1.10.0", "1.9.9") == 1
@@ -122,7 +119,7 @@ def run_selfcheck(report_path=None) -> int:
         return "SemVer precedence"
     add("semver", c_semver)
 
-    # ---- demos and bidirectional mapping
+    # ---- demos and bidirectional mapping | ZH: ---- 演示和双向映射
     def c_demo():
         from . import demo
         d = demo.load_demo(demo.demo_paths()[2])
@@ -133,7 +130,7 @@ def run_selfcheck(report_path=None) -> int:
         return info
     add("bidirectional demo mapping", c_demo)
 
-    # ---- calibration
+    # ---- calibration | ZH:  -  -  校准
     def c_calibration():
         from . import calibration as C
         with tempfile.TemporaryDirectory() as td:
@@ -144,7 +141,7 @@ def run_selfcheck(report_path=None) -> int:
             v, why = C.pressure_for_resistance(imp.curve, 2000.0, "pchip")
             assert v is not None and abs(v - 30) < 1e-6
             v2, why2 = C.pressure_for_resistance(imp.curve, 900.0, "pchip")
-            assert v2 is None and "未标定" in why2
+            assert v2 is None and bool(why2)
             bad = Path(td) / "bad.csv"
             bad.write_text("resistance_ohm,pressure_kpa\n1000,10\n2000,8\n4000,80\n", encoding="utf-8")
             try:
@@ -152,10 +149,10 @@ def run_selfcheck(report_path=None) -> int:
                 raise AssertionError("non-monotonic curve accepted")
             except C.CalibrationError:
                 pass
-        return "import/validate/PCHIP/未标定"
+        return _tr("msg.7616062e1741")
     add("calibration", c_calibration)
 
-    # ---- simulator -> engine -> record -> replay -> exports
+    # ---- simulator -> engine -> record -> replay -> exports | ZH: ---- 模拟器 -> 引擎 -> 记录 -> 重放 -> 导出
     def c_engine():
         from . import recorder as R, simulator as S
         from .engine import Engine
@@ -212,7 +209,7 @@ def run_selfcheck(report_path=None) -> int:
             td.cleanup()
     add("sim handshake -> START -> DATA -> record -> replay/export", c_engine)
 
-    # ---- heatmap widget paints without GL
+    # ---- heatmap widget paints without GL | ZH: ---- 热图小部件无需 GL 进行绘制
     def c_heatmap():
         from PySide6.QtWidgets import QApplication
         from .ui.widgets import HeatmapWidget
@@ -232,7 +229,7 @@ def run_selfcheck(report_path=None) -> int:
         return {"size": [img.width(), img.height()]}
     add("heatmap widget (CPU paint)", c_heatmap)
 
-    # ---- signed catalog & compatibility decision (ephemeral test key)
+    # ---- signed catalog & compatibility decision (ephemeral test key) | ZH: ---- 签署的目录和兼容性决定（临时测试密钥）
     def c_firmware():
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
         from . import firmware as F, firmware_pack as FP
@@ -250,7 +247,7 @@ def run_selfcheck(report_path=None) -> int:
                "map_id": 1, "protocol_major": 1, "host_version": APP_VERSION, "boot": 123,
                "app_version": "1.2.0", "version_state": "valid", "source": "sim"}
         dec = F.evaluate_version(dev, {"have_source": True, "checking": False, "catalog": obj})
-        assert dec.state == "download_only" and "仅下载" in dec.text, dec
+        assert dec.state == "download_only" and bool(dec.text), dec
         tampered = json.loads(json.dumps(env))
         tampered["payload_b64"] = tampered["payload_b64"][:-4] + "AAAA"
         try:
@@ -260,7 +257,7 @@ def run_selfcheck(report_path=None) -> int:
         return dec.text
     add("firmware trust + version decision", c_firmware)
 
-    # ---- UI smoke: build window, theme cycle, no hardware
+    # ---- UI smoke: build window, theme cycle, no hardware | ZH: ---- UI 烟雾：构建窗口、主题循环、无硬件
     def c_window():
         from PySide6.QtCore import QSettings, QTemporaryDir
         from PySide6.QtWidgets import QApplication

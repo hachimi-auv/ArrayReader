@@ -1,4 +1,5 @@
-/* USB1 CDC app glue: RX ring from interrupt, TX completion flag, link state. */
+/* ZH: USB1 CDC 应用胶水：中断填 RX 环、TX 完成标志、链路状态。
+ * EN: USB1 CDC app glue: RX ring from interrupt, TX completion flag, link state. */
 #include "usb_app.h"
 #include "usbd_def.h"
 #include <string.h>
@@ -15,7 +16,7 @@ void usb_app_rx_push(const uint8_t *buf, uint32_t len)
     uint32_t i;
     for (i = 0; i < len; ++i) {
         uint16_t next = (uint16_t)((s_usb_head + 1u) % USB_RX_RING);
-        if (next == s_usb_tail) break;   /* ring full: drop tail byte */
+        if (next == s_usb_tail) break;   /* ZH: 环满：丢弃尾部字节。 EN: ring full: drop tail byte. */
         s_usb_rx[s_usb_head] = buf[i];
         s_usb_head = next;
     }
@@ -63,4 +64,4 @@ int usb_app_tx_take_done(void)
     return 0;
 }
 void usb_app_tx_clear_done(void) { s_usb_tx_done = 0u; }
-void usb_app_poll(void) { /* state is polled through usb_app_link_ready(); kept for future */ }
+void usb_app_poll(void) { /* ZH: 状态经 usb_app_link_ready() 读取；保留接口供将来。 EN: state is polled through usb_app_link_ready(); kept for future. */ }

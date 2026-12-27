@@ -1,6 +1,9 @@
-/* Host-driven simulation of the L1 V1-mini firmware core (same core C code as target).
- * Reads simple commands from stdin; writes emitted frames ("TX role isdata len hex")
- * and events. It is a TEST HARNESS, not firmware: identity and clock are explicit.
+/* ZH: 主机驱动的 L1 V1-mini 固件核心模拟（与目标共用同一份核心 C 代码）。
+ *     从 stdin 读简单命令；写出已发射帧（"TX role isdata len hex"）和事件。
+ *     这是 TEST HARNESS，不是固件：身份和时钟均由命令显式给出。
+ * EN: Host-driven simulation of the L1 V1-mini firmware core (same core C code as target).
+ *     Reads simple commands from stdin; writes emitted frames ("TX role isdata len hex")
+ *     and events. It is a TEST HARNESS, not firmware: identity and clock are explicit.
  */
 #include <stdio.h>
 #include <stdlib.h>

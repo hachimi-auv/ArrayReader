@@ -1,5 +1,6 @@
-"""Custom-painted heatmap and line plots (CPU raster, no OpenGL needed)."""
+"ZH: 定制绘制的热图和线图（CPU 光栅，无需 OpenGL）。\n\nEN: Custom-painted heatmap and line plots (CPU raster, no OpenGL needed)."
 from __future__ import annotations
+from ..i18n import tr as _tr
 
 import math
 from collections import deque
@@ -51,14 +52,14 @@ class HeatmapWidget(QWidget):
         self.hi = None
         self._img = None
         self._img_key = None
-        self.empty_text = "尚无矩阵数据\n开始采集，或打开离线演示"
+        self.empty_text = _tr("msg.04863e99bfa1")
         self.demo_badge = ""
         self.valid_count = 0
         self.bad_count = 0
         self.stamp = 0.0
         self.hover = None
 
-    # ------------------------------------------------------------------ data
+    # ------------------------------------------------------------------ data | ZH:  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  数据
     def set_data(self, codes, rows: int, cols: int, stamp=None):
         if codes is None or rows * cols == 0:
             self.codes = None
@@ -131,7 +132,7 @@ class HeatmapWidget(QWidget):
             return None
         return int(self.codes[self.sel_r, self.sel_c])
 
-    # ------------------------------------------------------------------ input
+    # ------------------------------------------------------------------ input | ZH:  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  输入
     def mousePressEvent(self, e):
         if self.codes is None or not self.area.contains(e.position()):
             return
@@ -147,7 +148,7 @@ class HeatmapWidget(QWidget):
         else:
             super().keyPressEvent(e)
 
-    # ------------------------------------------------------------------ paint
+    # ------------------------------------------------------------------ paint | ZH:  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  画
     def _build_image(self):
         key = (self.codes.tobytes()[:64], self.rows, self.cols, self.scale,
                round(self.lo or 0, 3), round(self.hi or 0, 3), self.codes.tobytes().__hash__())
@@ -208,7 +209,7 @@ class HeatmapWidget(QWidget):
         q.setRenderHint(QPainter.SmoothPixmapTransform, False)
         q.drawImage(self.area, img)
 
-        # sparse grid only for modest matrices (keeps drawing cheap on 100x100)
+        # sparse grid only for modest matrices (keeps drawing cheap on 100x100) | ZH: 稀疏网格仅适用于适度的矩阵（在 100x100 上绘制成本较低）
         if self.rows <= 32 and self.cols <= 32 and cell >= 8:
             pen = QPen(QColor(c.get("border", "#888888")))
             pen.setWidth(1)
@@ -221,7 +222,7 @@ class HeatmapWidget(QWidget):
                 x = x0 + j * cell
                 q.drawLine(QPointF(x, y0), QPointF(x, y0 + ah))
 
-        # labels
+        # labels | ZH: 标签
         q.setPen(QColor(c.get("weak", "#777777")))
         f = QFont(q.font())
         f.setPointSize(8)
@@ -233,7 +234,7 @@ class HeatmapWidget(QWidget):
         for j in range(0, self.cols, step_c):
             q.drawText(QRectF(x0 + j * cell, 4, max(30.0, cell), 18), Qt.AlignCenter, str(j + 1))
 
-        # invalid cells markers
+        # invalid cells markers | ZH: 无效细胞标记
         if self.bad_count:
             q.setPen(QPen(QColor("#ffdddd"), 1))
             for i in range(self.rows):
@@ -243,7 +244,7 @@ class HeatmapWidget(QWidget):
                             q.drawText(QRectF(x0 + j * cell, y0 + i * cell, cell, cell),
                                        Qt.AlignCenter, "×")
 
-        # selection outline
+        # selection outline | ZH: 选拔大纲
         sx = x0 + self.sel_c * cell
         sy = y0 + self.sel_r * cell
         sel = QRectF(sx, sy, cell, cell)
@@ -252,7 +253,7 @@ class HeatmapWidget(QWidget):
         q.setPen(QPen(QColor("#ffffff"), 1))
         q.drawRect(sel)
 
-        # color bar independent of app theme
+        # color bar independent of app theme | ZH: 颜色条独立于应用程序主题
         gx = self.area.right() + 18
         gh = min(self.area.height(), 320.0)
         gy = y0 + (ah - gh) / 2
@@ -264,9 +265,9 @@ class HeatmapWidget(QWidget):
         q.drawText(QRectF(gx + 14, gy - 24, 66, 16), Qt.AlignLeft, "Ω" if self.scale == "linear" else "Ω · log")
         q.drawText(QRectF(gx + 14, gy - 6, 66, 18), Qt.AlignLeft, r16.format_ohm(self.hi))
         q.drawText(QRectF(gx + 14, gy + gh - 16, 66, 18), Qt.AlignLeft, r16.format_ohm(self.lo))
-        q.drawText(QRectF(gx, gy + gh + 8, 70, 18), Qt.AlignLeft, f"坏点 {self.bad_count}")
+        q.drawText(QRectF(gx, gy + gh + 8, 70, 18), Qt.AlignLeft, _tr("msg.b2a77fafd7ba", _0=self.bad_count))
 
-        # current cell small hint while hovering if any
+        # current cell small hint while hovering if any | ZH: 悬停时当前单元格的小提示（如果有）
         if self.hover and 0 <= self.hover[0] < self.rows and 0 <= self.hover[1] < self.cols:
             hr, hc = self.hover
             if (hr, hc) != (self.sel_r, self.sel_c):
@@ -284,7 +285,7 @@ class HeatmapWidget(QWidget):
 
 
 class LinePlot(QWidget):
-    """Small multi-series time plot with axes and min/max labels (CPU painter)."""
+    "ZH: 带有轴和最小/最大标签的小型多系列时间图（CPU Painter）。\n\nEN: Small multi-series time plot with axes and min/max labels (CPU painter)."
 
     def __init__(self):
         super().__init__()
@@ -294,10 +295,10 @@ class LinePlot(QWidget):
         self.colors = {}
         self.title = ""
         self.unit = ""
-        self.empty = "暂无数据"
+        self.empty = _tr("msg.b246458f20c8")
 
     def set_series(self, series, title="", unit=""):
-        # series: list of (label, xs, ys, color or None)
+        # series: list of (label, xs, ys, color or None) | ZH: 系列：列表（标签、xs、ys、颜色或无）
         self.series = list(series)
         self.title = title
         self.unit = unit
@@ -350,7 +351,7 @@ class LinePlot(QWidget):
             if not xs:
                 continue
             col = s[3] if len(s) > 3 and s[3] else pal[i % len(pal)]
-            # x range common based on first series / all
+            # x range common based on first series / all | ZH: x 系列通用基于第一个系列/所有
             xlo = min(float(x) for x in xs)
             xhi = max(float(x) for x in xs)
             if xhi <= xlo:

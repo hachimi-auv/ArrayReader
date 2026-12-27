@@ -1,7 +1,11 @@
-/* L1 V1-mini STM32H743VIT6 application entry.
- * 上电流程：最早把 PB15 置高/PE 行清低/PD8 低 -> 时钟 -> 时基与 GPIO ->
- * ADC1/TIM1/DMA 扫描自检 -> ADC3 温度初始化 -> USART1 + USB CDC -> core 会话。
- * 一切扫描都只能由合法 START 通过 fw_core 的 scan_start hook 启动。 */
+/* ZH: L1 V1-mini STM32H743VIT6 应用入口。
+ *     上电流程：最早把 PB15 置高 / PE 行清低 / PD8 低 -> 时钟 -> 时基与 GPIO ->
+ *     ADC1/TIM1/DMA 扫描自检 -> ADC3 温度初始化 -> USART1 + USB CDC -> core 会话。
+ *     一切扫描都只能由合法 START 通过 fw_core 的 scan_prepare(准备) + scan_start(提交) hook 启动。
+ * EN: L1 V1-mini STM32H743VIT6 application entry.
+ *     Boot order: earliest PB15 high / PE rows low / PD8 low -> clocks -> timebase and GPIO ->
+ *     ADC1/TIM1/DMA scan self-test -> ADC3 temperature init -> USART1 + USB CDC -> core session.
+ *     Scanning may start only from a valid START through fw_core's scan_prepare (arm) + scan_start (commit) hooks. */
 #include "stm32h7xx_hal.h"
 #include "board_pins.h"
 #include "timebase.h"
@@ -18,7 +22,7 @@
 fw_core_t g_core;
 
 /* ------------------------------------------------------------------------- */
-/* TX queues: control frames get strict priority over DATA, both per port.   */
+/* ZH: 每端口 TX 队列：控制帧严格优先于 DATA。 EN: TX queues: control frames get strict priority over DATA, both per port. */
 /* ------------------------------------------------------------------------- */
 #define TX_CTRL_SLOTS 8u
 #define TX_DATA_SLOTS 16u
@@ -31,7 +35,7 @@ typedef struct tx_queue {
 } tx_queue_t;
 
 static tx_queue_t g_txq[3];
-static uint8_t  g_tx_inflight[3];       /* 0 none, 1 control, 2 data */
+static uint8_t  g_tx_inflight[3];       /* ZH: 0 无，1 控制，2 数据。 EN: 0 none, 1 control, 2 data. */
 static uint8_t  g_tx_buf[3][TX_FRAME_MAX];
 static uint16_t g_tx_len[3];
 static uint8_t  g_usb_ready_prev;
@@ -99,7 +103,8 @@ static uint32_t hook_discard_data(void *ctx, uint8_t role)
     return n;
 }
 
-/* Called from main loop. Fires completion -> next frame (ctrl before data). */
+/* ZH: 由主循环调用：完成回调后发下一帧（控制先于数据）。
+ * EN: Called from main loop. Fires completion -> next frame (ctrl before data). */
 static void tx_service(void)
 {
     uint8_t role;
@@ -119,7 +124,7 @@ static void tx_service(void)
             if (q->ccount) { s = &q->ctrl[q->chead]; kind = 1u; }
             else if (q->dcount) { s = &q->data[q->dhead]; kind = 2u; }
             if (!s) continue;
-            if (s->len > TX_FRAME_MAX) { /* impossible */ continue; }
+            if (s->len > TX_FRAME_MAX) { /* ZH: 不应发生。 EN: impossible. */ continue; }
             memcpy(g_tx_buf[role], s->data, s->len);
             g_tx_len[role] = s->len;
             if (role == 1u) {
@@ -140,7 +145,7 @@ static void tx_service(void)
 }
 
 /* ------------------------------------------------------------------------- */
-/* per-port protocol parser                                                  */
+/* ZH: 每端口协议解析器。 EN: per-port protocol parser. */
 /* ------------------------------------------------------------------------- */
 static proto_parser_t g_parser[3];
 static uint32_t g_crc_seen[3];
@@ -195,7 +200,7 @@ static void drain_rx(uint32_t now_us)
 }
 
 /* ------------------------------------------------------------------------- */
-/* USB link state (configured and not suspended/reset)                       */
+/* ZH: USB 链路状态：已配置且未挂起/复位。 EN: USB link state (configured and not suspended/reset). */
 /* ------------------------------------------------------------------------- */
 static void usb_link_update(uint32_t now_us)
 {
@@ -205,7 +210,7 @@ static void usb_link_update(uint32_t now_us)
 
     if (!ready) {
         uint8_t had_inflight_data = (g_tx_inflight[1] == 2u) ? 1u : 0u;
-        fw_core_link(&g_core, 1u, 0, now_us);  /* stops session if this was owner */
+        fw_core_link(&g_core, 1u, 0, now_us);  /* ZH: 若这是 owner 则停会话。 EN: stops session if this was owner. */
         g_tx_inflight[1] = 0u;
         txq_reset(1u);
         usb_app_tx_clear_done();
@@ -219,7 +224,7 @@ static void usb_link_update(uint32_t now_us)
 }
 
 /* ------------------------------------------------------------------------- */
-/* power: PVD below 2.85 V -> fault / no new session                         */
+/* ZH: 电源：PVD <2.85 V -> 故障，不开新会话。 EN: power: PVD below 2.85 V -> fault / no new session. */
 /* ------------------------------------------------------------------------- */
 static volatile uint8_t g_pvd_fault;
 
@@ -229,7 +234,7 @@ void PVD_AVD_IRQHandler(void) { HAL_PWR_PVD_IRQHandler(); }
 static void pvd_init(void)
 {
     PWR_PVDTypeDef pvd;
-    pvd.PVDLevel = PWR_PVDLEVEL_6;      /* 2.85 V */
+    pvd.PVDLevel = PWR_PVDLEVEL_6;      /* ZH: 2.85 V。 EN: 2.85 V. */
     pvd.Mode = PWR_PVD_MODE_IT_FALLING;
     HAL_PWR_ConfigPVD(&pvd);
     HAL_PWR_EnablePVD();
@@ -247,15 +252,15 @@ static void pvd_poll(uint32_t now_us)
 }
 
 /* ------------------------------------------------------------------------- */
-/* watchdog                                                                  */
+/* ZH: 看门狗。 EN: watchdog. */
 /* ------------------------------------------------------------------------- */
 static IWDG_HandleTypeDef g_iwdg;
 
 static int watchdog_init(void)
 {
     g_iwdg.Instance = IWDG1;
-    g_iwdg.Init.Prescaler = IWDG_PRESCALER_32;   /* LSI ~32kHz /32 = ~1kHz */
-    g_iwdg.Init.Reload = 250;                    /* ~250 ms */
+    g_iwdg.Init.Prescaler = IWDG_PRESCALER_32;   /* ZH: LSI ~32 kHz /32 = ~1 kHz。 EN: LSI ~32 kHz /32 = ~1 kHz. */
+    g_iwdg.Init.Reload = 250;                    /* ZH: ~250 ms。 EN: ~250 ms. */
     g_iwdg.Init.Window = IWDG_WINDOW_DISABLE;
     return HAL_IWDG_Init(&g_iwdg) == HAL_OK;
 }
@@ -295,7 +300,7 @@ int main(void)
 
     if (HAL_Init() != HAL_OK) fatal_safe();
     if (clock_init() != 0) fatal_safe();
-    SCB_EnableICache();     /* D-Cache stays disabled: all DMA buffers are non-cached by construction. */
+    SCB_EnableICache();     /* ZH: 只开 I-Cache；D-Cache 保持关闭，DMA 缓冲按设计不在缓存域。 EN: D-Cache stays disabled: all DMA buffers are non-cached by construction. */
 
     timebase_init();
     board_gpio_init();
@@ -303,7 +308,7 @@ int main(void)
 
     pvd_init();
 
-    ok_rev = board_rev_supported();     /* F02: only Rev Y/V have a qualified ADC clock plan */
+    ok_rev = board_rev_supported();     /* ZH: F02：只有 Rev Y/V 有已鉴定 ADC 时钟方案。 EN: F02: only Rev Y/V have a qualified ADC clock plan. */
     ok_scan = scan_init();
     ok_temp = temp_service_init();
 
@@ -312,7 +317,7 @@ int main(void)
     memcpy(cfg.uid, uid, 12);
     cfg.boot = make_boot_id(uid);
     rng_sid = board_rand32();
-    cfg.first_sid = (uint16_t)(rng_sid % 65535u + 1u);  /* nonzero */
+    cfg.first_sid = (uint16_t)(rng_sid % 65535u + 1u);  /* ZH: 非零。 EN: nonzero. */
     memset(&hooks, 0, sizeof(hooks));
     hooks.emit = hook_emit;
     hooks.scan_prepare = hook_scan_prepare;
@@ -342,11 +347,11 @@ int main(void)
 
         usb_link_update(now);
         drain_rx(now);
-        scan_service(now);      /* F03/F04: checks ADC/DMA errors before any slot is submitted */
+        scan_service(now);      /* ZH: F03/F04：提交任何槽前先查 ADC/DMA 错。 EN: F03/F04: checks ADC/DMA errors before any slot is submitted. */
         fw_core_tick(&g_core, now);
         pvd_poll(now);
         tx_service();
-        /* F05: ADC3 only when idle, or in a long post-frame idle gap (10 Hz and below). */
+        /* ZH: F05：仅空闲或长帧后空闲窗（10 Hz及以下）才采 ADC3。 EN: F05: ADC3 only when idle, or in a long post-frame idle gap (10 Hz and below). */
         temp_service_poll(now, fw_core_owner_is_active(&g_core)
                                 ? scan_temp_window_available(20000u) : 1);
         (void)HAL_IWDG_Refresh(&g_iwdg);

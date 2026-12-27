@@ -2,6 +2,7 @@
   "schema": 1,
   "id": "lavender",
   "name": "浅色 · HRS 浅紫",
+  "name_en": "Light · HRS Lavender",
   "kind": "light",
   "colors": {
     "bg": "#F2F2F2",

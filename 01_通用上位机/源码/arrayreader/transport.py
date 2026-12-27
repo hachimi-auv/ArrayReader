@@ -1,4 +1,4 @@
-"""Byte transports.  Serial ports only open when the user explicitly chooses one."""
+"ZH: 字节传输。  仅当用户明确选择串行端口时才打开串行端口。\n\nEN: Byte transports.  Serial ports only open when the user explicitly chooses one."
 from __future__ import annotations
 
 import time
@@ -25,7 +25,7 @@ class Transport:
 
 
 class SimTransport(Transport):
-    """In-process loopback to a VirtualBoard port.  No OS port is touched."""
+    "ZH: 进程内环回 VirtualBoard 端口。  没有触及操作系统端口。\n\nEN: In-process loopback to a VirtualBoard port.  No OS port is touched."
     kind = "sim"
 
     def __init__(self, board, port_index: int):
@@ -59,7 +59,7 @@ class SerialTransport(Transport):
         self._ser = None
 
     def open(self):
-        import serial  # pyserial
+        import serial  # pyserial | ZH: pyserial 串口库
         self._ser = serial.Serial(self.device, self.baudrate, timeout=0, write_timeout=1,
                                   bytesize=serial.EIGHTBITS, parity=serial.PARITY_NONE,
                                   stopbits=serial.STOPBITS_ONE)
@@ -82,8 +82,8 @@ class SerialTransport(Transport):
             if n:
                 return self._ser.read(n)
         except Exception:
-            # Do not swallow a removed-device error: close the transport and let
-            # the engine discard the port, session and stale state immediately.
+            # Do not swallow a removed-device error: close the transport and let | ZH: 不要吞下移除设备错误：关闭传输并让
+            # the engine discard the port, session and stale state immediately. | ZH: 引擎立即丢弃端口、会话和陈旧状态。
             self.close()
             raise
         return b""
@@ -101,7 +101,7 @@ class SerialTransport(Transport):
 
 
 def list_serial_ports():
-    """Return descriptors only; never opens any port.  Missing pyserial -> []."""
+    "ZH: 仅返回描述符；从不打开任何端口。  缺少 pyserial -> []。\n\nEN: Return descriptors only; never opens any port.  Missing pyserial -> []."
     try:
         from serial.tools import list_ports
         out = []
