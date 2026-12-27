@@ -8,7 +8,7 @@ Firmware is reported in optional TLVs in INFO: tag 1 = application firmware SemV
 The versions and hardware revisions of the two ports must be consistent; missing, duplicate, overlong, control characters, wrong encoding or illegal SemVer will always display "Unknown" or "Conflict".
 Don’t fill it in with history or guesswork. The V1.0 boss without a version field displays "firmware version unknown · Unable to determine", and R16 can still be read.
 
-Current candidate sample firmware: L1 Simulation 1.2.0 / V1-mini; SIM for offline draft simulation only. Program version ArrayReader 1.2.0.
+Current candidate sample firmware: L1 Simulation 1.2.0 / V1-mini; SIM for offline draft simulation only. Program version ArrayReader 1.2.1.
 Software version, protocol minor, Bootloader version and selected firmware package are not interchangeable.
 
 ## Channels and comparisons

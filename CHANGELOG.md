@@ -2,6 +2,28 @@
 
 English · [简体中文](CHANGELOG.zh-CN.md)
 
+## 1.2.1 · 2026-12-27
+
+Windows x64 UI and simulation fix release (Feedback-fix 01) on top of 1.2.0. The desktop app uses 1.2.1; the L1 V1-mini firmware remains the independently versioned 1.0.1 candidate. The published 1.2.0, 1.1.0 and earlier releases and assets are unchanged; protocol 1.0, the recording format and update logic are unchanged.
+
+### Fixed
+
+- **Simulated pressure**: the wave phase now advances by real elapsed time since START instead of frame index, retaining the 500 Hz reference step (2 ms = 0.035). 500 Hz and 10 Hz produce identical DATA payloads at 200 ms and 300 ms after START; adjacent 10 Hz frames show a larger resistance/pressure change (mean resistance change 53.604 Ω vs 1705.236 Ω, about 31.81×).
+- **Left rail**: all 11 rail/extension/settings buttons carry icon names and are recoloured from the theme text colour, so icons are light on dark themes and dark on light themes in all six themes.
+- **Controls and typography**: unified Segoe UI / Microsoft YaHei UI 13 px; top action buttons measured at 28 px and combo/edit/spin controls at 24 px in offscreen tests; input borders derived from theme border/weak blending with accent hover/focus; solid neutral disabled state; dashed borders and the blue tree focus outline removed; flat compact styling with a 2 px radius.
+- **Installer**: `UsePreviousTasks=no`; the desktop-shortcut task stays `unchecked` and is not inherited; `changelanguage` remains upgrade-only and unchecked. Covered by installer static checks (19/19), not exercised in the real installer wizard.
+
+### Verification
+
+- Feedback-fix 01 regression: 3/3. Update/extension contract suite: 65/65 (software 29, component 22, update service 12, firmware 2) plus 6 additional checks (valid component cache, old-sequence replay retention, real-time wave rate, version 1.2.1, versioned Beta filename, built-in catalogue).
+- Update/extension source suites: software 16/16, components 7/7, integration 4/4, 02 core 5/5, 02 UI 12/12, 03 rework 8/8, 04 rework 4/4. Retained regressions: bilingual core 13/13, state 6/6, rework 23/23, validator 16/16, paths 13/13, themes 12/12, binding 6/6, branding 21/21.
+- Static checks: 1239/1239 bilingual resource keys (960 used, 10 help-page pairs), 260/260 docstrings and 560/560 comment blocks; installer 19/19. 60 s simulated dual-board recording (500 Hz + 10 Hz): 30,171 + 603 frames across 12 theme/language rounds, zero gaps and bad CRCs. Offscreen geometry: 288/288 combinations. Self-check 10/10 in each language.
+- Package 1.2.1: installer 51,880,018 bytes (SHA-256 `5e2539c616eca5f9d8c699c42079a51a08ba2e538bb0064e804b78deca87d27d`), portable ZIP 75,351,475 bytes (SHA-256 `bcb1ac0c7d3f8b65f159ecd4293bd11336771ea450a089a6b6d98e1f9f0f0832`), package EXE 6,659,882 bytes (SHA-256 `9dd75adb21b65b5b9679da26ac1764c6d862d22a68994864194a9e3e0ef0b8b6`). The EXE reports `ArrayReader 1.2.1 (2026-12-27) protocol 1.0`; ZIP has 337 entries, all CRC-checked; installer ProductVersion 1.2.1 and NotSigned.
+
+### Not verified
+
+Real L1 hardware, USB/UART transport, hot-plug, measurement accuracy and long-term stability; actual installer install/upgrade/uninstall or visually checking the additional-tasks page; real mixed-DPI displays; macOS/Linux/arm64; real HTTPS catalogue/certificate/redirect handling, production update sources/signing, an online update from an installed copy to 1.2.1, and component updates on hardware; multi-hour/day runs. Known open issues: H03, H04 (host), F06, F07 (firmware).
+
 ## 1.2.0 · 2026-12-27
 
 Windows x64 feature release with software update and board-extension centres, SMIL branding, and the accepted update/extension rework. The desktop app uses 1.2.0; the L1 V1-mini firmware remains the independently versioned 1.0.1 candidate. The published 1.1.0 release and assets are unchanged.

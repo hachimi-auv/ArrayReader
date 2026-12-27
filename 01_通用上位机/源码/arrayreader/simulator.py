@@ -22,6 +22,10 @@ MODEL_L1 = 1
 MODEL_SIM = 0xFF01
 SIM_UID_24X40 = b"BIDIR-TEST" + struct.pack("<H", 64)
 SIM_UID_2X3 = b"BIDIR-TEST" + struct.pack("<H", 5)
+# ZH: 波场保持参考采样率 500 Hz 下的每帧相位步进，但按经过时间推进；采样率变化不会改变物理变化速率。
+# EN: Keep the historical per-frame phase step at a 500 Hz reference, but advance by elapsed time so the physical rate is independent of sample rate.
+WAVE_REFERENCE_INTERVAL_US = 2000.0
+WAVE_PHASE_STEP = 0.035
 
 
 def _uid_from_text(text: str) -> bytes:
@@ -32,7 +36,7 @@ def synth_ohms(rows: int, cols: int, index: int) -> np.ndarray:
     "ZH: 用于实时模拟的合成移动阻力场（不是测量）。\n\nEN: Synthetic moving resistance field for live simulation (not a measurement)."
     yy = np.linspace(0.0, 1.0, rows, dtype=np.float64)[:, None]
     xx = np.linspace(0.0, 1.0, cols, dtype=np.float64)[None, :]
-    phase = index * 0.035
+    phase = index * WAVE_PHASE_STEP
     base = 9000.0 + 2800.0 * np.sin(2.1 * xx + phase) * np.cos(1.8 * yy - phase * 0.7)
     bump = 5200.0 * np.exp(-(((xx - (0.35 + 0.12 * math.sin(phase))) ** 2) / 0.012
                             + ((yy - (0.55 + 0.08 * math.cos(phase * 0.6))) ** 2) / 0.02))
@@ -128,6 +132,7 @@ class VirtualBoard:
         self.start_count = 0
         self.single_frames_left = 0
         self.sample_index = 0
+        self._wave_origin_us = 0
         self._caches = [OrderedDict() for _ in self.ports]
         self.retired_start = [dict() for _ in self.ports]
         self._pending_ack_sid = 0
@@ -358,6 +363,7 @@ class VirtualBoard:
         self.state = "single" if single else "continuous"
         self.data_seq = 0
         self.sample_index = 0
+        self._wave_origin_us = now
         self.last_ping_us = now
         self.start_count += 1
         self._pending_ack_sid = self.sid
@@ -462,7 +468,7 @@ class VirtualBoard:
             # after a huge stall, skip ahead instead of flooding | ZH: 经过一个巨大的失速后，向前跳过而不是淹没
             self.next_data_us = now + interval
 
-    def _matrix(self, index: int) -> np.ndarray:
+    def _matrix(self, index: float) -> np.ndarray:
         if self.pattern == "24x40":
             return self._fixture_codes.copy()
         if self.pattern == "2x3":
@@ -473,7 +479,10 @@ class VirtualBoard:
     def _emit_data(self, at_us: int):
         pi = self.owner_index
         vp = self.ports[pi]
-        codes = self._matrix(self.sample_index)
+        # ZH: 相位索引由本次会话起点后的经过时间换算；低采样率单帧间隔更大，帧间变化量也更大。
+        # EN: The phase index is elapsed time since session start; lower sample rates have larger frame intervals and therefore larger frame-to-frame changes.
+        phase_index = max(0.0, (at_us - self._wave_origin_us) / WAVE_REFERENCE_INTERVAL_US)
+        codes = self._matrix(phase_index)
         self.sample_index += 1
         payload = codes.astype("<u2").tobytes()
         fr = Frame(DATA, self.sid, self.data_seq, at_us & 0xFFFFFFFF, payload)
@@ -510,6 +519,7 @@ class VirtualBoard:
         self.fault = 0
         self.data_seq = 0
         self.sample_index = 0
+        self._wave_origin_us = 0
         for c in self._caches:
             c.clear()
         for d in self.retired_start:

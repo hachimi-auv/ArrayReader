@@ -1,4 +1,4 @@
-# Support matrix (Update/Extensions 05 · ArrayReader 1.2.0)
+# Support matrix (Feedback-fix 01 · ArrayReader 1.2.1)
 
 [Instructions for use](software.md) · [L1 use card](l1.md) · [Error code](errors.md)
 

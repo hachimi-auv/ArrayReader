@@ -1,4 +1,4 @@
-# ArrayReader 1.2.0 · 源码与复现
+# ArrayReader 1.2.1 · 源码与复现
 
 English: [README.en.md](README.en.md)
 

@@ -66,62 +66,94 @@ def shade(x):
     return QColor(*(round(a.getRgb()[i] + (b.getRgb()[i] - a.getRgb()[i]) * (f - k)) for i in range(3)))
 
 
+def _mix_hex(a, b, t):
+    # ZH: 按比例混合两个主题颜色，用于派生输入框边框，保证六主题都有可辨识边界。 
+    # EN: Blend two theme colours for derived input borders so all six themes keep a discernible edge.
+    def _rgb(value):
+        text = str(value or "").lstrip("#")
+        if len(text) == 3:
+            text = "".join(ch * 2 for ch in text)
+        if len(text) != 6:
+            return None
+        try:
+            return tuple(int(text[i:i + 2], 16) for i in (0, 2, 4))
+        except Exception:
+            return None
+    ra, rb = _rgb(a), _rgb(b)
+    if ra is None or rb is None:
+        return a
+    return "#%02x%02x%02x" % tuple(round(ra[i] + (rb[i] - ra[i]) * t) for i in range(3))
+
+
 def stylesheet(c):
+    # ZH: 统一控件字号/内边距/边框，禁用态用中性底色和实线边框代替虚线；输入框边框由主题色派生以保持可辨识。
+    # EN: Unify font sizes, padding and borders; disabled controls use neutral fills and solid borders instead of dashed outlines; input borders are derived from theme colours for clear visibility.
+    c = dict(c)
+    c["inputBorder"] = _mix_hex(c.get("border", "#8A8A8A"), c.get("weak", "#888888"), 0.45)
     return """
-    QWidget {background:%(bg)s;color:%(text)s;font-family:"Microsoft YaHei UI","Segoe UI";font-size:10pt;}
+    QWidget {background:%(bg)s;color:%(text)s;font-family:"Segoe UI","Microsoft YaHei UI","Segoe UI Emoji";font-size:13px;}
     QFrame#work,QFrame#details,QFrame#log,QPlainTextEdit,QDialog,QListWidget,QTextBrowser,QTableWidget{background:%(panel)s;}
     QLabel,QCheckBox,QRadioButton {background:transparent;}
     QFrame#top{background:%(top)s;border-bottom:1px solid %(border)s;}
     QFrame#rail{background:%(nav)s;border-right:1px solid %(border)s;}
-    QPushButton{border:1px solid transparent;padding:4px 7px;border-radius:3px;}
-    QPushButton:hover,QTreeWidget::item:hover,QListWidget::item:hover{background:%(selected)s;color:%(text)s;}
-    QPushButton:focus,QLineEdit:focus,QComboBox:focus,QSpinBox:focus,QDoubleSpinBox:focus{border:1px solid %(accent)s;}
-    QPushButton#railButton{border:0;border-left:2px solid transparent;border-radius:0;padding:0;}
-    QPushButton#railButton:checked{border-color:%(accent)s;background:%(selected)s;}
-    QPushButton#paletteButton{border:1px solid %(border)s;background:%(panel)s;color:%(text)s;padding:3px 10px;}
+    QPushButton,QToolButton{background:%(panel)s;color:%(text)s;border:1px solid %(border)s;padding:3px 8px;border-radius:2px;min-height:20px;}
+    QPushButton:hover,QToolButton:hover,QTreeWidget::item:hover,QListWidget::item:hover{background:%(selected)s;color:%(text)s;border-color:%(inputBorder)s;}
+    QPushButton:pressed,QToolButton:pressed{background:%(selected)s;}
+    QPushButton:focus,QToolButton:focus,QLineEdit:focus,QComboBox:focus,QSpinBox:focus,QDoubleSpinBox:focus{border:1px solid %(accent)s;}
+    QPushButton#logoButton{border:0;background:transparent;padding:0 4px;min-height:0;}
+    QPushButton#railButton{border:0;border-left:2px solid transparent;border-radius:0;padding:0;min-height:0;background:transparent;}
+    QPushButton#railButton:hover{background:%(selected)s;border-color:transparent;}
+    QPushButton#railButton:checked{border-left-color:%(accent)s;background:%(selected)s;}
+    QPushButton#paletteButton{border:1px solid %(border)s;background:%(panel)s;color:%(text)s;padding:3px 8px;}
     QPushButton#paletteButton:hover{border-color:%(accent)s;}
-    QPushButton#mainAction{background:%(accent)s;color:%(onAccent)s;font-weight:600;padding:6px 13px;}
-    QPushButton#mainAction:hover{border:1px solid %(onAccent)s;}
-    QPushButton#danger{background:%(error)s;color:%(onAccent)s;font-weight:600;padding:6px 13px;}
-    QPushButton#primary{background:%(accent)s;color:%(onAccent)s;padding:5px 11px;}
-    QPushButton#tab{border:0;border-top:2px solid transparent;border-right:1px solid %(border)s;border-radius:0;padding:7px 16px;}
+    QPushButton#mainAction{background:%(accent)s;color:%(onAccent)s;border:1px solid %(accent)s;font-weight:600;padding:3px 10px;}
+    QPushButton#mainAction:hover{border:1px solid %(onAccent)s;background:%(accent)s;}
+    QPushButton#danger{background:%(error)s;color:%(onAccent)s;border:1px solid %(error)s;font-weight:600;padding:3px 10px;}
+    QPushButton#danger:hover{border:1px solid %(onAccent)s;background:%(error)s;}
+    QPushButton#primary{background:%(accent)s;color:%(onAccent)s;border:1px solid %(accent)s;padding:3px 9px;}
+    QPushButton#primary:hover{border:1px solid %(onAccent)s;background:%(accent)s;}
+    QPushButton#tab{border:0;border-top:2px solid transparent;border-right:1px solid %(border)s;border-radius:0;padding:6px 14px;background:transparent;}
     QPushButton#tab:checked{background:%(panel)s;border-top-color:%(accent)s;}
-    QPushButton#link{border:0;color:%(accent)s;padding:1px 2px;text-align:left;}
+    QPushButton#link{border:0;background:transparent;color:%(accent)s;padding:1px 2px;text-align:left;min-height:0;}
+    QPushButton#link:hover{background:transparent;text-decoration:underline;}
     QTreeWidget,QListWidget,QPlainTextEdit,QTextBrowser,QScrollArea,QTableWidget {border:0;outline:0;}
-    QTreeWidget::item {padding:5px 1px;}
+    QTreeWidget::item {padding:4px 1px;}
     QTreeWidget::item:selected,QListWidget::item:selected{background:%(selected)s;color:%(text)s;}
-    QListWidget::item {padding:7px;}
-    QTreeWidget:focus {border:1px solid %(accent)s;}
-    QLineEdit,QComboBox,QSpinBox,QDoubleSpinBox{padding:4px 6px;border:1px solid %(border)s;border-radius:3px;background:%(panel)s;}
-    QComboBox QAbstractItemView{selection-background-color:%(selected)s;selection-color:%(text)s;}
+    QListWidget::item {padding:6px;}
+    QLineEdit,QComboBox,QSpinBox,QDoubleSpinBox{padding:2px 6px;min-height:20px;border:1px solid %(inputBorder)s;border-radius:2px;background:%(panel)s;color:%(text)s;}
+    QLineEdit:hover,QComboBox:hover,QSpinBox:hover,QDoubleSpinBox:hover{border-color:%(accent)s;}
+    QComboBox QAbstractItemView{background:%(panel)s;border:1px solid %(inputBorder)s;selection-background-color:%(selected)s;selection-color:%(text)s;outline:0;}
     QSplitter::handle {background:%(border)s;}
     QSplitter::handle:hover {background:%(accent)s;}
     QFrame#details {border-left:1px solid %(border)s;}
     QFrame#log{border-top:1px solid %(border)s;}
-    QFrame#card{border:1px solid %(border)s;border-radius:5px;background:%(panel)s;}
-    QLabel#heading{font-weight:600;font-size:11pt;}
-    QLabel#small{color:%(weak)s;font-size:9pt;}
-    QLabel#tiny{color:%(weak)s;font-size:8pt;}
-    QLabel#figure{font-family:Consolas;font-weight:600;font-size:18pt;}
-    QLabel#figureSmall{font-family:Consolas;font-weight:600;font-size:13pt;}
-    QLabel#badge{color:%(text)s;background:%(selected)s;border:1px solid %(border)s;border-radius:4px;padding:3px 7px;}
-    QPushButton:disabled, QPushButton#mainAction:disabled, QPushButton#danger:disabled, QPushButton#primary:disabled, QPushButton#paletteButton:disabled, QPushButton#tab:disabled, QPushButton#link:disabled { background:%(selected)s; color:%(weak)s; border:1px dashed %(weak)s; }
-    QPushButton#railButton:disabled { background:%(nav)s; color:%(weak)s; border:0; border-left:2px dashed %(weak)s; }
-    QComboBox:disabled, QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled { background:%(selected)s; color:%(weak)s; border:1px dashed %(weak)s; }
+    QFrame#card{border:1px solid %(border)s;border-radius:4px;background:%(panel)s;}
+    QLabel#heading{font-weight:600;font-size:15px;}
+    QLabel#small{color:%(weak)s;font-size:12px;}
+    QLabel#tiny{color:%(weak)s;font-size:11px;}
+    QLabel#figure{font-family:Consolas,"Cascadia Mono","Microsoft YaHei UI";font-weight:600;font-size:24px;}
+    QLabel#figureSmall{font-family:Consolas,"Cascadia Mono","Microsoft YaHei UI";font-weight:600;font-size:17px;}
+    QLabel#badge{color:%(text)s;background:%(selected)s;border:1px solid %(border)s;border-radius:3px;padding:2px 6px;}
+    QPushButton:disabled,QToolButton:disabled, QPushButton#mainAction:disabled, QPushButton#danger:disabled, QPushButton#primary:disabled, QPushButton#paletteButton:disabled { background:%(panel)s; color:%(weak)s; border:1px solid %(border)s; }
+    QPushButton#railButton:disabled { background:%(nav)s; color:%(weak)s; border:0; border-left:2px solid transparent; }
+    QPushButton#link:disabled { background:transparent; color:%(weak)s; border:0; }
+    QPushButton#tab:disabled { background:transparent; color:%(weak)s; border:0; border-right:1px solid %(border)s; }
+    QPushButton#logoButton:disabled { background:transparent; border:0; }
+    QComboBox:disabled, QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled { background:%(panel)s; color:%(weak)s; border:1px solid %(border)s; }
     QComboBox:disabled::drop-down { border:0; }
     QCheckBox:disabled, QRadioButton:disabled, QLabel:disabled { color:%(weak)s; }
     QTreeWidget:disabled, QListWidget:disabled { color:%(weak)s; }
-    QLabel#badgeWarn{color:%(warn)s;background:%(selected)s;border:1px solid %(border)s;border-radius:4px;padding:3px 7px;}
-    QLabel#badgeErr{color:%(error)s;background:%(selected)s;border:1px solid %(border)s;border-radius:4px;padding:3px 7px;}
-    QLabel#badgeOk{color:%(ok)s;background:%(selected)s;border:1px solid %(border)s;border-radius:4px;padding:3px 7px;}
+    QLabel#badgeWarn{color:%(warn)s;background:%(selected)s;border:1px solid %(border)s;border-radius:3px;padding:2px 6px;}
+    QLabel#badgeErr{color:%(error)s;background:%(selected)s;border:1px solid %(border)s;border-radius:3px;padding:2px 6px;}
+    QLabel#badgeOk{color:%(ok)s;background:%(selected)s;border:1px solid %(border)s;border-radius:3px;padding:2px 6px;}
     QFrame#status{background:%(status)s;border-top:1px solid %(border)s;}
-    QFrame#status QLabel,QFrame#status QPushButton{font-size:9pt;color:%(onStatus)s;padding:2px 5px;}
+    QFrame#status QLabel,QFrame#status QPushButton{font-size:12px;color:%(onStatus)s;padding:2px 5px;min-height:0;}
     QFrame#status QPushButton{background:transparent;border:0;}
     QFrame#status QPushButton:hover{color:%(text)s;background:%(selected)s;}
-    QPlainTextEdit {font-family:Consolas,"Microsoft YaHei UI";font-size:9pt;}
+    QPlainTextEdit {font-family:Consolas,"Cascadia Mono","Microsoft YaHei UI";font-size:12px;}
     QTableWidget {gridline-color:%(border)s;selection-background-color:%(selected)s;selection-color:%(text)s;}
     QHeaderView::section{background:%(top)s;color:%(weak)s;border:0;border-right:1px solid %(border)s;padding:4px;}
-    QToolTip{color:%(text)s;background:%(panel)s;border:1px solid %(border)s;}
+    QToolTip{color:%(text)s;background:%(panel)s;border:1px solid %(inputBorder)s;}
     QDialog{border:1px solid %(border)s;}
     QScrollBar:vertical{background:%(bg)s;width:10px;margin:0;}
     QScrollBar::handle:vertical{background:%(border)s;min-height:24px;border-radius:4px;}

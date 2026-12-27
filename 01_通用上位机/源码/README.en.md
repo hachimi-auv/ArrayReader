@@ -1,4 +1,4 @@
-# ArrayReader 1.2.0 · Source and reproduction
+# ArrayReader 1.2.1 · Source and reproduction
 
 Chinese: [README.md](README.md)
 

@@ -8,24 +8,31 @@
 
 ## 下载
 
-当前发布为 **ArrayReader 1.2.0**（Windows x64，2026-12-27）。旧 1.1.0 发布保持原样。见[全部发布](https://github.com/hachimi-auv/ArrayReader/releases)或[最新发布](https://github.com/hachimi-auv/ArrayReader/releases/latest)。
+当前发布为 **ArrayReader 1.2.1**（Windows x64，2026-12-27）。旧 1.2.0 发布保持原样。见[全部发布](https://github.com/hachimi-auv/ArrayReader/releases)或[最新发布](https://github.com/hachimi-auv/ArrayReader/releases/latest)。
 
 | 下载 | 说明 | 字节数 |
 |---|---|---:|
-| [ArrayReader-1.2.0-win-x64-setup.exe](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.2.0/ArrayReader-1.2.0-win-x64-setup.exe) | Windows x64 安装包（简体中文 / English 向导）；多数用户建议选这个 | 51,883,593 |
-| [ArrayReader-1.2.0-win-x64.zip](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.2.0/ArrayReader-1.2.0-win-x64.zip) | Windows x64 便携包。请完整解压，保持 `_internal` 与 `ArrayReader.exe` 同级 | 75,348,997 |
-| [SHA256SUMS.txt](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.2.0/SHA256SUMS.txt) | 安装器、ZIP、包内 EXE 及附带的中英文发布说明、运行说明的校验值 | 735 |
+| [ArrayReader-1.2.1-win-x64-setup.exe](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.2.1/ArrayReader-1.2.1-win-x64-setup.exe) | Windows x64 安装包（简体中文 / English 向导）；多数用户建议选这个 | 51,880,018 |
+| [ArrayReader-1.2.1-win-x64.zip](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.2.1/ArrayReader-1.2.1-win-x64.zip) | Windows x64 便携包。请完整解压，保持 `_internal` 与 `ArrayReader.exe` 同级 | 75,351,475 |
+| [SHA256SUMS.txt](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.2.1/SHA256SUMS.txt) | 安装器、ZIP、包内 EXE 及附带的中英文发布说明、运行说明的校验值 | 735 |
 | [fw-L1-V1-mini-v1.0.1 发布](https://github.com/hachimi-auv/ArrayReader/releases/tag/fw-L1-V1-mini-v1.0.1) | L1 V1-mini 固件 1.0.1 候选：`firmware.bin`（56,128 字节）与 `firmware.hex`（157,963 字节） | — |
 
 同页还附中英文发布说明与运行说明，附件名为 `RELEASE_NOTES.*.md` 与 `RUNNING_GUIDE.*.md`（ASCII 名称）。
 
 主要下载的 SHA-256：
 
-- 安装器：`e91318313ab7d451f024e349accdf48e4cb3eddf2af3e57085e2c4a9fa8e8670`
-- 便携 ZIP：`6c4f0311da4e8098843d1e9be7ccbaef1d8fac4a539ba26f3d602abb8358af7b`
-- 包内 `ArrayReader.exe`：`c27de92ad3391af6158a5a971a0cafe4a75845a2203a9b7a8e3e4517258d2ad8`
+- 安装器：`5e2539c616eca5f9d8c699c42079a51a08ba2e538bb0064e804b78deca87d27d`
+- 便携 ZIP：`bcb1ac0c7d3f8b65f159ecd4293bd11336771ea450a089a6b6d98e1f9f0f0832`
+- 包内 `ArrayReader.exe`：`9dd75adb21b65b5b9679da26ac1764c6d862d22a68994864194a9e3e0ef0b8b6`
 
 这些包没有代码签名，Windows 可能显示 SmartScreen 提示，请先核对 SHA-256 再运行。安装器已编译，但未在干净机器上实际安装、升级或卸载。若不想用安装器，可用便携包。
+
+## 1.2.1 的修复
+
+- 仿真压力改为按 START 后的真实经过时间推进，不再按帧序号，因此 500 Hz 与 10 Hz 在同一绝对时刻的采样相位及电阻/压力一致。保留 500 Hz 参考步进（2 ms = 0.035）后，10 Hz 相邻帧变化更大（本机检查中，相邻帧平均电阻差约为 500 Hz 相邻帧的 31.81 倍）。
+- 左侧栏 11 个按钮全部登记图标名并按主题文字色重绘，深色主题用浅色图标、浅色主题用深色图标，六主题下保持一致。
+- 统一 Segoe UI / Microsoft YaHei UI 13 px 字体、28 px 顶栏操作按钮与 24 px 下拉框/输入框/数字框（离屏实测）；输入框边框由主题颜色派生，悬停/聚焦使用强调色；禁用态改为中性实线边框，并移除树控件的蓝色焦点外框。
+- 安装器不再继承上次的附加任务选择（`UsePreviousTasks=no`），桌面快捷方式任务保持默认不勾选。协议 1.0、记录格式、固件更新状态机与组件/软件更新逻辑不变；没有新固件。
 
 ## 能用来做什么
 
@@ -41,7 +48,7 @@
 
 ## 快速开始
 
-1. 从上面下载安装器或便携 ZIP。便携 ZIP 请完整解压出 `ArrayReader-1.2.0-win-x64` 文件夹，不要只取出裸 EXE。
+1. 从上面下载安装器或便携 ZIP。便携 ZIP 请完整解压出 `ArrayReader-1.2.1-win-x64` 文件夹，不要只取出裸 EXE。
 2. 运行 `ArrayReader.exe`。首次启动在欢迎页选择简体中文或 English；之后可在“设置 → 语言”或 Ctrl+Shift+P → “语言 / Language”切换。
 3. 没有硬件时，可用演示 / 模拟配置：程序能显示生成的矩阵，并可离线记录、回放。
 4. 使用 L1 V1-mini 板时，先读 [L1 V1-mini 快速使用卡](10_用户手册/02_L1_V1-mini_快速使用.md)（[English](10_用户手册/en-US/l1.md)）。选择固件前核对板型标识和硬件修订版。
@@ -55,15 +62,15 @@ L1 V1-mini 为 12 × 12 读出板：12 根行线、12 根列线、24 个端口�
 
 ## 已验证与未验证
 
-1.2.0 本地源码级离线测试已验证：
+1.2.1 本地源码级离线测试已验证：
 
-- 更新/扩展契约样本 **65/65**（软件 29、组件 22、更新服务 12、固件 2），另有 2 项有效缓存/旧序号检查；更新扩展源码专项：软件 16/16、组件 7/7、集成 4/4、前轮核心 5/5、界面 12/12、返修 8/8 与 4/4；左侧导航 33/33、命令面板 8/8。
-- 保留双语回归：核心 13/13、状态 6/6、返修 23/23、校验 16/16；1239 对词条与 10 对帮助页；250 个文档字符串与 556 个注释块；安装器静态检查 18 项；中英自检各 10/10。
-- 双板模拟连续录盘 60 秒（500 Hz + 10 Hz），12 轮更新、主题与语言操作：30136 + 602 帧，零缺口、零坏 CRC、计数一致。
-- 1.2.0 包：重新解压的 `ArrayReader.exe` 报告 `ArrayReader 1.2.0 (2026-12-27) protocol 1.0`；中英自检各 10/10；ZIP 337 个条目 CRC 全通过且均以 `ArrayReader-1.2.0-win-x64/` 开头；安装器 ProductVersion 为 1.2.0，未签名。
+- 反馈修复01 回归 **3/3**（仿真时间速率、六主题左栏图标与控件尺寸、安装器任务默认）；C 契约样本 **65/65**（软件 29、组件 22、更新服务 12、固件 2），另有 6 项有效缓存、旧序号保留、仿真真实时间速率、版本 1.2.1、带版 Beta 文件名与内置清单抽查；更新扩展源码专项：软件 16/16、组件 7/7、集成 4/4、02 核心 5/5、02 界面 12/12、03 返修 8/8、04 返修 4/4。
+- 保留回归：双语核心 13/13、状态 6/6、返修 23/23、校验 16/16、路径 13/13、主题 12/12、绑定 6/6、标识 21/21；1239 对词条与 10 对帮助页；260 个文档字符串与 560 个注释块；安装器静态检查 19 项；中英自检各 10/10。
+- 双板模拟连续录盘 60 秒（500 Hz + 10 Hz），12 轮更新、主题与语言操作：30171 + 603 帧，零缺口、零坏 CRC；离屏几何矩阵 288 个组合全部通过（6 主题 × 2 语言 × 3 尺寸 × 4 缩放因子 × 2 个测试文件）。
+- 1.2.1 包：重新解压的 `ArrayReader.exe` 报告 `ArrayReader 1.2.1 (2026-12-27) protocol 1.0`，大小 6,659,882 字节（SHA-256 `9dd75adb21b65b5b9679da26ac1764c6d862d22a68994864194a9e3e0ef0b8b6`）；中英自检各 10/10；ZIP 337 个条目 CRC 全通过且均以 `ArrayReader-1.2.1-win-x64/` 开头；安装器 ProductVersion 为 1.2.1，未签名。
 - 固件 1.0.1：核心 328 项、扫描 76 项通过；67 帧轨迹（30 条主机请求、37 条应答、37 个用例）；双语注释改动前后 BIN/HEX 相同。构建成功不等于实板验证。
 
-未验证：真实 L1 板卡、USB/UART 传输、物理热插拔、测量精度或长期稳定性；实际运行安装器、升级、卸载和 SmartScreen 行为；真实显示器上的混合 DPI；macOS/Linux/arm64；真实 HTTPS 目录/证书/重定向、生产更新源或生产签名；实板组件更新。已知未关闭问题：H03、H04（上位机），F06、F07（固件）。
+未验证：真实 L1 板卡、USB/UART 传输、物理热插拔、测量精度或长期稳定性；实际运行安装器、升级、卸载和 SmartScreen 行为；在真实安装向导中目视核对“选择附加任务”页；真实显示器上的混合 DPI；macOS/Linux/arm64；真实 HTTPS 目录/证书/重定向、生产更新源或生产签名；实板组件更新；已安装副本经线上目录升级到 1.2.1。已知未关闭问题：H03、H04（上位机），F06、F07（固件）。
 
 **固件注意：** 1.0.1 是离线验证候选。板端写入路径关闭（`hardware_writes=false`，未声明更新能力）。不要对工作中的板卡强刷裸 BIN/HEX 或改动 BOOT 选项；维护者必须按本板专用 SWD 流程操作。使用前请读[固件 README](03_板卡/L1/V1-mini/固件/README.md)（[English](03_板卡/L1/V1-mini/固件/README.en.md)）。
 

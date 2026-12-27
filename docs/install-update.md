@@ -2,16 +2,22 @@
 
 English · [简体中文](install-update.zh-CN.md)
 
-> Current release: **ArrayReader 1.2.0** (Windows x64, 2026-12-27). The installer and portable ZIP are on GitHub Releases. Source checks and package self-check passed; the installer has not been run on a clean machine and real hardware is not validated. The previous 1.1.0 release and assets are unchanged.
+> Current release: **ArrayReader 1.2.1** (Windows x64, 2026-12-27). The installer and portable ZIP are on GitHub Releases. Source checks and package self-check passed; the installer has not been run on a clean machine and real hardware is not validated. The previous 1.2.0 release and assets are unchanged.
 
 ## Download and install
 
-- **Installer (recommended):** [ArrayReader-1.2.0-win-x64-setup.exe](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.2.0/ArrayReader-1.2.0-win-x64-setup.exe), 51,883,593 bytes, SHA-256 `e91318313ab7d451f024e349accdf48e4cb3eddf2af3e57085e2c4a9fa8e8670`. The Inno Setup 6 wizard offers 简体中文 / English and installs per-user.
-- **Portable ZIP:** [ArrayReader-1.2.0-win-x64.zip](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.2.0/ArrayReader-1.2.0-win-x64.zip), 75,348,997 bytes, SHA-256 `6c4f0311da4e8098843d1e9be7ccbaef1d8fac4a539ba26f3d602abb8358af7b`. Extract the whole `ArrayReader-1.2.0-win-x64` folder and keep `_internal` next to `ArrayReader.exe`.
-- **Checksums:** [SHA256SUMS.txt](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.2.0/SHA256SUMS.txt). The `ArrayReader.exe` inside the package is 6,658,514 bytes with SHA-256 `c27de92ad3391af6158a5a971a0cafe4a75845a2203a9b7a8e3e4517258d2ad8`.
-- **All releases:** [github.com/hachimi-auv/ArrayReader/releases](https://github.com/hachimi-auv/ArrayReader/releases). 1.2.0 supersedes 1.1.0; 1.1.0 and the old 1.0.0 ZIP remain available as historical releases.
+- **Installer (recommended):** [ArrayReader-1.2.1-win-x64-setup.exe](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.2.1/ArrayReader-1.2.1-win-x64-setup.exe), 51,880,018 bytes, SHA-256 `5e2539c616eca5f9d8c699c42079a51a08ba2e538bb0064e804b78deca87d27d`. The Inno Setup 6 wizard offers 简体中文 / English and installs per-user.
+- **Portable ZIP:** [ArrayReader-1.2.1-win-x64.zip](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.2.1/ArrayReader-1.2.1-win-x64.zip), 75,351,475 bytes, SHA-256 `bcb1ac0c7d3f8b65f159ecd4293bd11336771ea450a089a6b6d98e1f9f0f0832`. Extract the whole `ArrayReader-1.2.1-win-x64` folder and keep `_internal` next to `ArrayReader.exe`.
+- **Checksums:** [SHA256SUMS.txt](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.2.1/SHA256SUMS.txt). The `ArrayReader.exe` inside the package is 6,659,882 bytes with SHA-256 `9dd75adb21b65b5b9679da26ac1764c6d862d22a68994864194a9e3e0ef0b8b6`.
+- **All releases:** [github.com/hachimi-auv/ArrayReader/releases](https://github.com/hachimi-auv/ArrayReader/releases). 1.2.1 supersedes 1.2.0; 1.2.0, 1.1.0 and the old 1.0.0 ZIP remain available as historical releases.
 
-The packages are not code-signed, so Windows may show a SmartScreen prompt. Check the SHA-256 before running (PowerShell: `Get-FileHash .\ArrayReader-1.2.0-win-x64-setup.exe -Algorithm SHA256`). The installer was compiled but an actual install, upgrade and uninstall have not yet been verified; the portable ZIP is the fallback.
+The packages are not code-signed, so Windows may show a SmartScreen prompt. Check the SHA-256 before running (PowerShell: `Get-FileHash .\ArrayReader-1.2.1-win-x64-setup.exe -Algorithm SHA256`). The installer was compiled but an actual install, upgrade and uninstall have not yet been verified; the portable ZIP is the fallback.
+
+## Changes in 1.2.1
+
+- Simulated pressure advances by real elapsed time since START instead of frame index, so 500 Hz and 10 Hz agree at the same absolute time and lower sample rates show larger adjacent-frame changes.
+- All 11 left-rail buttons are recoloured from the theme text colour; typography, button/input heights and input borders are unified (Segoe UI / Microsoft YaHei UI 13 px; 28 px top buttons and 24 px combos/inputs in offscreen measurements).
+- The installer does not inherit previous task selections and leaves the desktop-shortcut task unchecked by default; protocol 1.0, recording format and update logic are unchanged; no new firmware is included.
 
 ## First start and language
 

@@ -113,7 +113,7 @@ def make_valid_candidate(root: Path):
     exe = root / "ArrayReader.exe"; exe.parent.mkdir(parents=True); exe.write_bytes(b"MZ fixture")
     r = root / "_internal" / "resources"
     r.mkdir(parents=True, exist_ok=True)
-    (r / "build_info.json").write_text(json.dumps({"schema": 1, "product": "ArrayReader", "version": "1.2.0"}), encoding="utf-8")
+    (r / "build_info.json").write_text(json.dumps({"schema": 1, "product": "ArrayReader", "version": "1.2.1"}), encoding="utf-8")
     (r / "i18n").mkdir(parents=True)
     (r / "i18n" / "zh-CN.json").write_text(json.dumps({"schema": 1, "messages": {"a": "甲"}}, ensure_ascii=False), encoding="utf-8")
     (r / "i18n" / "en-US.json").write_text(json.dumps({"schema": 1, "messages": {"a": "A"}}, ensure_ascii=False), encoding="utf-8")
@@ -142,19 +142,19 @@ def a02():
     import validate_build_input as V
     with tempfile.TemporaryDirectory() as td0:
         td = Path(td0); cand = make_valid_candidate(td / "cand")
-        good = V.validate("1.2.0", cand)
+        good = V.validate("1.2.1", cand)
         note("a02_valid_fake_candidate_accepted", good["ok"], checks=good["checks"])
         # each required piece missing rejects | ZH: 必需件每缺一件都应拒绝。
         for nm, rel in (("exe", "ArrayReader.exe"), ("i18n", "_internal/resources/i18n/en-US.json"),
                         ("theme", "_internal/resources/themes/ocean.json"), ("help", "_internal/resources/manual/en-US/software.md")):
             c2 = td / ("cut_" + nm); shutil.copytree(cand, c2); (c2 / rel).unlink()
-            rr = V.validate("1.2.0", c2)
+            rr = V.validate("1.2.1", c2)
             note("a02_missing_%s_rejected" % nm, not rr["ok"], errors=rr["errors"][:2])
         # missing bilingual catalog (old legacy candidate) must be rejected; use real historical dist read-only. | ZH: 缺双语词表的旧候选必须拒绝；仅只读检查历史 dist。
         old = SRC / "dist" / "ArrayReader"
         if old.is_dir():
             before = (old / "ArrayReader.exe").stat().st_mtime_ns
-            rr = V.validate("1.2.0", old); after = (old / "ArrayReader.exe").stat().st_mtime_ns
+            rr = V.validate("1.2.1", old); after = (old / "ArrayReader.exe").stat().st_mtime_ns
             note("a02_legacy_dist_rejected_readonly", (not rr["ok"]) and before == after, errors=rr["errors"][:3], untouched=before == after)
         ps = (SRC / "build.ps1").read_text(encoding="utf-8-sig")
         paras = ("[Parameter(Mandatory=$true)][string]$Version" in ps and "[Parameter(Mandatory=$true)][string]$InputDir" in ps and "[Parameter(Mandatory=$true)][string]$OutputDir" in ps)

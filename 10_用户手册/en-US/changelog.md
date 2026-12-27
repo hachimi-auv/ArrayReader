@@ -1,5 +1,24 @@
 # ArrayReader update log
 
+
+## 1.2.1 · Feedback-fix 01 · 2026-12-27
+
+UI and simulation fixes (offline verification version; firmware is versioned independently). This release addresses issues reported after installing 1.2.0 and uses the new version number 1.2.1 so the published 1.2.0 assets are not overwritten.
+
+### Fixes
+
+- Simulated pressure now advances at a real-time rate: the 500 Hz reference phase step is preserved so different sample rates have the same phase at the same absolute time; lower sample rates show larger pressure differences between adjacent frames instead of depending on the frame index.
+- Left-rail icons are recoloured from the theme text colour and stay visible in all six themes (light icons on dark themes).
+- Top start/stop, record, theme, help and search buttons share the same height and padding; disabled controls use neutral fills and solid borders instead of dashed outlines.
+- Combo boxes and numeric inputs use clearer borders with accent hover/focus; buttons, inputs and combos share consistent fonts and padding for a flatter, compact VS Code-like style.
+- Installer additional tasks no longer inherit the previous selection (`UsePreviousTasks=no`), so the desktop-shortcut task is unchecked by default on every install/upgrade; the upgrade-only language-switch task also stays unchecked.
+
+### Boundaries
+
+- No real-board, real USB/UART, real mixed-DPI, macOS hardware or network-distribution validation; the installer was compiled and statically checked but install/upgrade/uninstall were not exercised; not code-signed.
+- Firmware remains independently versioned; H03/H04 were not separately retested.
+
+
 ## 1.2.0 · Update/Extensions 05 · 2026-12-27
 
 Update/Extensions with pre-release small fixes (offline verification version; firmware is versioned independently). This version uses a new number above the published 1.1.0 so published assets are not overwritten and installed copies/update checks can recognize the new version.

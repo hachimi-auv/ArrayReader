@@ -1,6 +1,6 @@
 # Array reading software ArrayReader · Instructions for use
 
-Applicable programs: ArrayReader 1.2.0 (Update/Extensions 05 release, Windows x64)
+Applicable programs: ArrayReader 1.2.1 (Feedback-fix 01 · UI and simulation fixes, Windows x64)
 Applicable hardware: L1/V1-mini 12×12 (physical capabilities are subject to the board manual and current firmware); offline simulation SIM board
 
 Related reading: [L1 / V1-mini using card](l1.md) · [Firmware update and single-line prompt](wiring.md) · [Firmware version description](versions.md) · [Error code and troubleshooting](errors.md) · [Support matrix](matrix.md)

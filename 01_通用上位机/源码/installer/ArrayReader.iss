@@ -42,7 +42,9 @@ LanguageDetectionMethod=uilanguage
 UninstallDisplayIcon={app}\ArrayReader.exe
 UsePreviousAppDir=yes
 UsePreviousGroup=yes
-UsePreviousTasks=yes
+; ZH: 不继承上次安装的附加任务选择 → 桌面快捷方式每次默认不勾选，避免升级时被旧记录误勾选。
+; EN: Do not inherit previous task selections -> the desktop shortcut starts unchecked on every install instead of being restored from old state.
+UsePreviousTasks=no
 
 [Languages]
 ; ZH: 使用 Inno Setup 自带的标准语言文件；自定义文案见下方 [CustomMessages]。

@@ -2,16 +2,22 @@
 
 [English](install-update.md) · 简体中文
 
-> 当前发布：**ArrayReader 1.2.0**（Windows x64，2026-12-27）。安装器与便携 ZIP 在 GitHub Releases 上。源码检查与包自检已通过；安装器未在干净机器实际安装，真实硬件未验证。旧 1.1.0 发布及附件保持不变。
+> 当前发布：**ArrayReader 1.2.1**（Windows x64，2026-12-27）。安装器与便携 ZIP 在 GitHub Releases 上。源码检查与包自检已通过；安装器未在干净机器实际安装，真实硬件未验证。旧 1.2.0 发布及附件保持不变。
 
 ## 下载与安装
 
-- **安装器（推荐）：**[ArrayReader-1.2.0-win-x64-setup.exe](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.2.0/ArrayReader-1.2.0-win-x64-setup.exe)，51,883,593 字节，SHA-256 `e91318313ab7d451f024e349accdf48e4cb3eddf2af3e57085e2c4a9fa8e8670`。Inno Setup 6 向导提供简体中文 / English，按用户安装。
-- **便携 ZIP：**[ArrayReader-1.2.0-win-x64.zip](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.2.0/ArrayReader-1.2.0-win-x64.zip)，75,348,997 字节，SHA-256 `6c4f0311da4e8098843d1e9be7ccbaef1d8fac4a539ba26f3d602abb8358af7b`。请完整解压 `ArrayReader-1.2.0-win-x64` 文件夹，保持 `_internal` 与 `ArrayReader.exe` 同级。
-- **校验值：**[SHA256SUMS.txt](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.2.0/SHA256SUMS.txt)。包内 `ArrayReader.exe` 为 6,658,514 字节，SHA-256 `c27de92ad3391af6158a5a971a0cafe4a75845a2203a9b7a8e3e4517258d2ad8`。
-- **全部发布：**[github.com/hachimi-auv/ArrayReader/releases](https://github.com/hachimi-auv/ArrayReader/releases)。1.2.0 取代 1.1.0；旧 1.1.0 与 1.0.0 ZIP 作为历史版本仍可查阅。
+- **安装器（推荐）：**[ArrayReader-1.2.1-win-x64-setup.exe](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.2.1/ArrayReader-1.2.1-win-x64-setup.exe)，51,880,018 字节，SHA-256 `5e2539c616eca5f9d8c699c42079a51a08ba2e538bb0064e804b78deca87d27d`。Inno Setup 6 向导提供简体中文 / English，按用户安装。
+- **便携 ZIP：**[ArrayReader-1.2.1-win-x64.zip](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.2.1/ArrayReader-1.2.1-win-x64.zip)，75,351,475 字节，SHA-256 `bcb1ac0c7d3f8b65f159ecd4293bd11336771ea450a089a6b6d98e1f9f0f0832`。请完整解压 `ArrayReader-1.2.1-win-x64` 文件夹，保持 `_internal` 与 `ArrayReader.exe` 同级。
+- **校验值：**[SHA256SUMS.txt](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.2.1/SHA256SUMS.txt)。包内 `ArrayReader.exe` 为 6,659,882 字节，SHA-256 `9dd75adb21b65b5b9679da26ac1764c6d862d22a68994864194a9e3e0ef0b8b6`。
+- **全部发布：**[github.com/hachimi-auv/ArrayReader/releases](https://github.com/hachimi-auv/ArrayReader/releases)。1.2.1 取代 1.2.0；旧 1.2.0、1.1.0 与 1.0.0 ZIP 作为历史版本仍可查阅。
 
-这些包没有代码签名，Windows 可能显示 SmartScreen 提示。运行前核对 SHA-256（PowerShell：`Get-FileHash .\ArrayReader-1.2.0-win-x64-setup.exe -Algorithm SHA256`）。安装器已编译，但实际安装、升级、卸载尚未验证；便携 ZIP 可作为替代。
+这些包没有代码签名，Windows 可能显示 SmartScreen 提示。运行前核对 SHA-256（PowerShell：`Get-FileHash .\ArrayReader-1.2.1-win-x64-setup.exe -Algorithm SHA256`）。安装器已编译，但实际安装、升级、卸载尚未验证；便携 ZIP 可作为替代。
+
+## 1.2.1 的修复
+
+- 仿真压力按 START 后的真实经过时间推进，不再按帧序号，因此 500 Hz 与 10 Hz 在同一绝对时刻一致，较低采样率的相邻帧变化更大。
+- 左侧栏 11 个按钮按主题文字色重绘；字体、按钮/输入框高度与输入框边框统一（Segoe UI / Microsoft YaHei UI 13 px；离屏实测顶栏按钮 28 px、下拉框/输入框 24 px）。
+- 安装器不继承上次的附加任务选择，桌面快捷方式任务默认不勾选；协议 1.0、记录格式和更新逻辑未变；没有新固件。
 
 ## 首次启动和语言选择
 

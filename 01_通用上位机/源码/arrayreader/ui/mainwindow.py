@@ -250,7 +250,7 @@ class MainWindow(QMainWindow):
         if ico:
             b.setProperty("icon_name", ico)
             b.setIcon(icon(ico, self.colors.get("text", "#222222")))
-            b.setIconSize(QSize(18, 18))
+            b.setIconSize(QSize(16, 16))
         if callback is not None:
             b.clicked.connect(lambda checked=False: callback())
         if parent is not None:
@@ -359,6 +359,7 @@ class MainWindow(QMainWindow):
         top.setContentsMargins(8, 5, 8, 5)
         top.setSpacing(5)
         self.logo_btn = QPushButton(" ArrayReader")
+        self.logo_btn.setObjectName("logoButton")
         self.logo_btn.setFlat(True)
         self.logo_btn.setToolTip(_tr("msg.7b4e49131017"))
         self.logo_btn.setAccessibleName(_tr("msg.7b4e49131017"))
@@ -408,6 +409,7 @@ class MainWindow(QMainWindow):
             b.setObjectName("railButton")
             b.setCheckable(True)
             b.setFixedSize(44, 42)
+            b.setProperty("icon_name", ic)
             b.setIcon(icon(ic, self.colors.get("text", "#222222")))
             b.setIconSize(QSize(21, 21))
             b.setToolTip(tip)
@@ -419,6 +421,7 @@ class MainWindow(QMainWindow):
         self.rail_extensions.setObjectName("railButton")
         self.rail_extensions.setCheckable(True)
         self.rail_extensions.setFixedSize(44, 42)
+        self.rail_extensions.setProperty("icon_name", "extensions")
         self.rail_extensions.setIcon(icon("extensions", self.colors.get("text", "#222222")))
         self.rail_extensions.setIconSize(QSize(21, 21))
         self.rail_extensions.setToolTip(_tr("ui.extensions.title"))
@@ -429,6 +432,7 @@ class MainWindow(QMainWindow):
         self.rail_settings = QPushButton()
         self.rail_settings.setObjectName("railButton")
         self.rail_settings.setFixedSize(44, 42)
+        self.rail_settings.setProperty("icon_name", "settings")
         self.rail_settings.setIcon(icon("settings", self.colors.get("text", "#222222")))
         self.rail_settings.setIconSize(QSize(20, 20))
         self.rail_settings.setToolTip(_tr("msg.07ea2267ad15"))

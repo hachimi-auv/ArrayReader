@@ -30,6 +30,7 @@ cases = {
   "upgrade_task_override": "FrozenUpgrade and WizardIsTaskSelected('changelanguage')" in post and "language_override.txt" in post,
   "write_failure_warns_not_throws": "if not Result then" in code and "LanguageWriteFailed" in iss and "MsgBox(" in code,
   "override_task_unchecked_and_only_upgrade": bool(re.search(r'Name: "changelanguage".*Flags: unchecked; Check: IsUpgrade', iss)),
+  "desktop_task_unchecked_not_inherited": has("UsePreviousTasks=no") and bool(re.search(r'Name: "desktopicon".*Flags: unchecked', iss)),
   "launch_no_lang_argument": "ArrayReader.exe --lang" not in iss and "--lang" not in "\n".join(x for x in sec.get("Icons", []) if not x.strip().startswith(";")),
   "languages_json": langs.get("schema")==1 and {x["code"] for x in langs["languages"]}=={"zh-CN","en-US"},
   "uninstall_standard_messages": "AppId=" in iss and "UninstallDisplayIcon=" in iss,
