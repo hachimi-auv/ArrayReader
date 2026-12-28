@@ -1,6 +1,6 @@
 # Array reading software ArrayReader · Instructions for use
 
-Applicable programs: ArrayReader 1.2.2 (Software update entry · pre-release small fixes, Windows x64)
+Applicable programs: ArrayReader 1.3.0 (UI optimization · new workbench and installer wizard, Windows x64)
 Applicable hardware: L1/V1-mini 12×12 (physical capabilities are subject to the board manual and current firmware); offline simulation SIM board
 
 Related reading: [L1 / V1-mini using card](l1.md) · [Firmware update and single-line prompt](wiring.md) · [Firmware version description](versions.md) · [Error code and troubleshooting](errors.md) · [Support matrix](matrix.md)
@@ -29,16 +29,26 @@ Even if there is no driver or serial port, you can still use offline experience,
 - Local data: ArrayLab/ArrayReader/ under AppLocalDataLocation, including firmware/ (signature directory cache, verified firmware package cache) and selfcheck_report.json.
 - Recording: Directory selected by the user; defaults to ArrayReader_record/ in the user's home directory.
 
+**Installer build (Windows setup; applies to later builds that include UI optimization 01)**
+
+- Double-click `ArrayReader-<version>-win-x64-setup.exe` to start the native system wizard. It installs for the current user only into `%LOCALAPPDATA%\Programs\ArrayReader` and needs no administrator rights. Language selection keeps the system preselect and manual Simplified Chinese / English choice; it is asked once, and the wizard and the app use that language on first start. Change the app language later in the Command Palette (Ctrl+Shift+P).
+- A fresh install shows a compact brand welcome page; upgrade/repair detects an existing ArrayReader in the chosen folder and goes straight to the relevant options with no extra welcome stop. The Welcome and Select Location pages explain current-user scope and the setup/app language relationship.
+- The install location can be edited or browsed. Long paths scroll inside the path field and wrap in the Ready summary; an invalid or unwritable path lets you go back and correct or browse another folder.
+- The desktop shortcut is always unchecked by default. “Also change the app language to English” (the Chinese wizard shows Simplified Chinese) appears only when the destination already contains an install and is unchecked by default; leaving it unchecked keeps the current app language. Returning to change the destination clears any previous check and refreshes the summary. A fresh app uses the setup language on first start; an upgrade keeps themes, workspace, recordings and network settings, and the installer never grants network permission.
+- The Ready summary shows only the product/target version, mode (fresh or update/repair), final install location, shortcuts and app-language handling; it never shows an unknown current language or version. Installing uses native progress and cancel; the Finished page states fresh install or update/repair completion and offers the Launch ArrayReader checkbox, and the app is also reachable from the Start menu if not launched now.
+- Shortcuts carry no `--lang`; `/SILENT` is never blocked by new interaction. A fresh install writes `install_language.txt`; an upgrade writes `language_override.txt` only with the explicit check; theme/workspace/records/network settings are not modified by the installer.
+- Source-stage note: wizard source, brand artwork and an offline design preview were delivered, but this round did not call ISCC, compile the installer or perform a real install/upgrade. The native wizard will be that of a later packaging build containing these source changes; the offline design preview is not an installation test.
+
 ## 2 Window and shortcut keys
 
 | Region | Content |
 |---|---|
-| Top Bar | ArrayReader, Source Logo, Current Board, **Start/Stop (with Target)**, Records, Topics, F1 Help, Command Search |
-| Left activity bar | Start, Heat Map, Trend, Calibration, Logging, Health, Diagnostics, Firmware Center, Help |
-| Device sidebar | Device tree (the first line of each board is the alias/model and status, the second line is the firmware version in small print), collection settings, offline entrance |
-| Central workspace | Current page (default resistance heat map) |
-| Output below | Log: all/only warnings and errors, copy, clear, export, collapse |
-| Bottom bar | Current board, protocol minor, mode and acknowledgment rate, valid frames/s, drawing Hz, missing frames, recording status, temperature entry, topic name |
+| Top Bar | ArrayReader brand and flexible/icon-capable command search; on the right the source badge, current target (full or recognizable tail), **Start/Stop (with target)**, adjacent separate Stop All menu (stoppable targets and count listed first), record, theme, help icon (F1), and More when needed (Theme, Help and Record move into More first when space is short); firmware status keeps a short version entry |
+| Left activity bar | Frequency-ordered: heat map, trend, records, health, calibration, Start, extensions, diagnostics, firmware, help; Settings stays at the bottom; short heights collect secondary entries under More Views |
+| Device sidebar | Device tree (alias/model and status on the first line, firmware version in small print on the second), offline tour, add simulation, connect device, open recording, examples menu, acquisition settings |
+| Central workspace | An operable editor tab strip on top; the current page (default resistance heat map) below it; the tab strip covers only the central area, not the output panel |
+| Output below | Output panel: all/warnings-and-errors filter, copy, export, clear, collapse; when collapsed it keeps an output bar, unread count and Show Output Panel (Ctrl+J) |
+| Bottom bar | Left: permanent software-update entry, current board, source, state (including data age/anomalies), recording; right: protocol minor, mode and request/ACK, valid frames/s, drawing Hz, missing frames, temperature entry, theme name (secondary details fold away on narrow screens) |
 
 | Shortcut keys | Function |
 |---|---|
@@ -46,12 +56,22 @@ Even if there is no driver or serial port, you can still use offline experience,
 | Ctrl+K then Ctrl+T | Color theme: ↑↓ Live preview, Enter to save, Esc to cancel |
 | Ctrl+, | Color theme |
 | Ctrl+B / Ctrl+J | Show and hide device sidebar / output panel |
+| Ctrl+Tab / Ctrl+Shift+Tab | One cycle lives while Ctrl is held and ends on Ctrl release or focus loss: a complete shortcut toggles between the recent two pages, holding Ctrl and pressing Tab repeatedly traverses more pages; reverse is supported |
+| Ctrl+PageUp / Ctrl+PageDown | Cycle tabs in visual order (including pinned views) |
+| Ctrl+W | Close the active ordinary tab; pinned views stay open; editable text fields keep Ctrl+W for text editing |
+| Ctrl+Shift+T | Reopen the most recently closed view and activate it |
 | F1 | Help for the current page; right-click on the sidebar to open the current board usage card |
-| Arrow keys | Heat map selection (click the heat map first to give it keyboard focus) |
-| Esc | Closes the top-level dialog box; does not stop collection implicitly |
+| Arrow keys | Heat map cell selection (click the heat map first to focus it); with the tab strip focused, switch adjacent tabs (Home/End jump to first/last) |
+| Shift+F10 or Menu key | Open the tab context menu when the tab strip is focused |
+| Esc | Closes the topmost dialog/menu; never stops acquisition implicitly |
 
-The window scales according to the actual available workspace: narrow screens automatically collapse the sidebar and shorten button text; when the height is insufficient, the output panel collapses (can still be opened with Ctrl+J).
-The top "Stop · Board Name" is always visible in the collection. After disconnecting the secondary screen, the window continues to have an operable position on the existing screen.
+**Workspace tabs**　The first activation of a view from the activity bar, Command Palette, welcome page, inspector or Help opens a tab; activating the same view again only focuses it. Tabs store stable view IDs; switching tabs never changes the selected board, restarts acquisition or resends commands. Drag a tab to reorder it (a drop line is shown); middle-click closes an ordinary tab; right-click acts on the clicked tab with Close Target View, Close Other Views (pinned stay open), Close Views to the Right (pinned stay open), Pin/Unpin and Reopen Closed View. Pinned views stay in the left cluster and bulk close skips them; Unpin is in the pinned tab menu. The active and hovered tabs expose a close glyph with its slot always reserved. When tabs overflow, the strip stays on one row, scrolls horizontally with the wheel or arrow buttons, keeps the active tab in view, and the right-end “…” menu lists every open view plus views not yet open. Closing the active tab returns to the most recently used remaining view; closing the last tab shows a recoverable empty workspace while the top-bar target and Stop remain available. Capture, recording, playback, upgrade tasks and unsaved input survive tab closing.
+
+The rounded workbench exposes about 4 px window-background gaps between the rail, sidebar and central card. Expanded, the rail and device tree form one rounded region with a shared straight edge; collapsed, the rail is a standalone rounded strip and the central card shifts left. Rail buttons have an actual 44×43 hit area, 44 px center pitch, 23 px icons, a 32×32 rounded hover background and an accent icon plus thin vertical bar when selected; frequent entries sit at the top while Settings stays at the bottom. When the sidebar is collapsed, a Devices button at the left of the tab bar restores it with the mouse (Ctrl+B also remains). Tabs use rounded contours: about 7 px top corners and 5 px outward flare arcs at the lower sides merging into the content; normal themes have no full-width accent top line while high contrast keeps explicit borders. A fresh-install welcome page shows two real groups: Start actions (tour, open recording, connect, add simulated device, offline examples) and actual recent records.
+
+Stop All is separate from Stop Current: opening its menu snapshots the stable device keys plus capture-session/start identities, lists stoppable targets and count first, and re-validates the complete set before acting. If a new board appears, a same-count board swap, reconnect, new session, lost target or state change occurs, the action is cancelled with the before/after lists and a re-confirm notice; newly appeared targets never receive STOP. Stopping/unconfirmed entries are report-only and never counted as stoppable targets. When the snapshot matches, each target stops through the existing engine with requested/failed/unconfirmed results, without touching idle boards, independent recordings, replay or user settings.
+
+The window scales according to the actual available workspace: below 1050 pixels wide or 600 pixels high the sidebar and inspector collapse, and the output panel folds at short heights (the output bar and Ctrl+B / Ctrl+J still restore them). Open the inspector with Details in the heat-map summary row; it scrolls vertically inside its panel. At compact widths the source badge and search button use shorter labels, and the top version entry shows only the version while tooltips and the status bar keep the full meaning. The top “Stop · Board Name” stays visible while capturing. After a secondary screen is disconnected, the window keeps an operable position on an existing screen. “View · Restore Default Layout” in the Command Palette resets the sidebar, output, inspector, splitters and pin state without closing open views; you can also explicitly restore the tab layout saved from the previous session (UI state only; it never sends commands automatically).
 
 **Color theme** The default is "Follow the system", and there are graphite, paper white, HRS light purple, deep sea, high contrast black and high contrast white.
 Switching only changes the interface color, but does not change the resistance color scale, point selection, session, count or device status; the measurement color scale is fixed inside the heat map control.
@@ -110,12 +130,14 @@ An ultra vires request shall not be given in kind. This program will not issue a
 
 - The heat map draws a square grid according to the real rows×cols, the nearest neighbor is displayed, and no dead pixels are interpolated. The default color scale is **logarithmic Ω**, which can be switched to linear Ω;
   "Lock Range" prevents autoranging from changing with new data. The color of the color scale comes from the fixed color measurement table and does not change with the theme.
+- Ctrl+wheel zooms the matrix around the selected cell; double-click the heat map to fit it again. Selection, matrix zoom, logarithmic/linear colour scale and range lock are kept separately for each device. Switching tabs never switches boards.
 - Valid codes 0–65000 are displayed in Ω/kΩ/MΩ. 65001–65532 reserved, 0xFFFD saturated, 0xFFFE over-range, 0xFFFF invalid: displayed in the mass count,
   The corresponding grid is marked with gray/cross, does not participate in the average/peak value, and is not regarded as 0.
 - Click the grid to fix the selection point (there is a frame when the mouse is hovering); move with the arrow keys; the right inspector displays R/C, original code, quality, Ω, time period and port role.
   L1 fixedly displays "L1 fixed row transmitter and column receiver · R16"; the bidirectional board displays drive Pn → receive Pm according to the port table of INFO (reverse scan is REV),
-  The logical coordinates have been restored by the board end and not transposed by the host.- The upper row of statistics: valid points, peak values, received frames/s, and missing frames; the lower row displays minimum/maximum/average, quality code counts.
+  The logical coordinates have been restored by the board end and not transposed by the host.- The summary row compactly shows valid points, peak values, received frames/s and missing frames (elided when narrow, with the full text in the tooltip); the inspector below shows minimum/maximum/average and quality code counts. In short windows the inspector starts collapsed and Details in the summary row expands it with vertical scrolling.
 - 12×12 labels are denser; 32×32 / 100×100 automatically sparse row list labels (zoom in to show more).
+- At short heights (minimum 520×360) the bad-pixel count occupies its own area at the bottom right, while the matrix size/direction/source note can be read in Details and stays in the Details button and matrix tooltips; the colour scale, units and range stay visible and expanding logs never overlaps the heatmap with the controls row.
 - When there is no data, the prompt "No matrix data yet" is displayed. Demo/playback/simulation sources are marked in more than two places at the same time.
 
 ## 6. Select trend
@@ -151,7 +173,7 @@ The current version does not have any built-in sensor curves; calibration must b
   **Temperature CSV** (per source status/value/sample_us/age). UTF-8 BOM is convenient for Excel.
 - The playback is a read-only history: no commands will be sent to any port, and collection will not be automatically continued. The firmware version in playback is the "firmware at the time of recording".
   Demonstration/playback is an independent read-only context: start/record/configuration controls are disabled; if there is still collection in the background, the main button is displayed
-  "Stop · <board name> (background acquisition)" can still stop the target, and other "start" actions will not issue START.
+  "Stop · <board name> (background acquisition)" can still stop the target, and other "start" actions will not issue START. In narrow windows where the full wording does not fit, the button uses "Stop #tail (BG)" instead; the full background-acquisition meaning stays in the bilingual tooltip and accessible name, and clicking stops only the current board without leaving demo/playback.
 - Long records are not read into memory at once; they are randomly positioned by index. Exporting and writing to disk are done by the recorder outside the interface thread; slow disks will not block heartbeat/control.- Three shared samples can be played directly in "Open Demo": dialogue.bin (12×12 V1 dialogue, 144 points per session, including quality code),
   sim_2x3_both.bin, sim_24x40_both.bin (two directions, two single sessions; R1C1=4.000 kΩ, R24C37=9.736 kΩ, the last three cells are saturated/overrange/invalid).
   The demonstration only parses the shared synthesis sample and does not write the demonstration commands to any serial port; the interface will also be marked "Demonstration · Offline Synthesis".
@@ -214,7 +236,7 @@ Software updates refer to the ArrayReader application itself, not board firmware
 - Actions include Check now, Restore skipped version, Skip this version (current channel), Download and verify, and Open containing folder. Skipping applies only to that version and channel; higher versions still notify. Stable does not recommend Beta/prerelease builds. Download always requires a click, and the first phase only downloads and verifies: it never runs an installer, installs automatically or switches channels silently.
 - For an available update the dialog shows current/target version, channel, platform, install form, size, filename, SHA-256, bilingual release notes and installed-component warnings. A failed check keeps the last-success time and cache information and is never reported as up to date.
 
-**Production trust and source status (1.2.2)**: Software updates use a separate public-key resource (`01_通用上位机/源码/resources/software/trust/software_production_trust.json` in source; `resources/software/trust/` after packaging), now containing one maintainer-exported software production public key (key ID `arrayreader-software-prod-2026`). The client never fetches a first trusted key online and never trusts a test key. Official configuration in `resources/software/sources.json`: Stable is marked live (`launched=true`) and Beta is not open. Formal online updates are still usable only after the maintainer signs the catalog and publishes attachments readably; only after formal preflight and anonymous readback verification is the channel considered live.
+**Production trust and source status (1.3.0)**: Software updates use a separate public-key resource (`01_通用上位机/源码/resources/software/trust/software_production_trust.json` in source; `resources/software/trust/` after packaging), now containing one maintainer-exported software production public key (key ID `arrayreader-software-prod-2026`). The client never fetches a first trusted key online and never trusts a test key. Official configuration in `resources/software/sources.json`: Stable is marked live (`launched=true`) and Beta is not open. Formal online updates are still usable only after the maintainer signs the catalog and publishes attachments readably; only after formal preflight and anonymous readback verification is the channel considered live. The locally signed Stable catalog still lists 1.2.2; 1.3.0 online update prompts/downloads require the maintainer to sign and publish new catalog/attachments first.
 - Software updates, firmware and components use separate public keys and trust scopes; test keys are for isolated tests only and can never be used for the official source.
 - The installer marker/uninstall registry location distinguishes installed and portable builds: an installed copy selects the `setup.exe` asset, a portable ZIP selects the `.zip` asset, and source runs remain `source`.
 

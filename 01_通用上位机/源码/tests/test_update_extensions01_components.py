@@ -446,7 +446,7 @@ def test_install_permissions_and_trust():
         expect_error("test_needs_permission", lambda: mgr.install_archive(build_arboard(version="1.1.0", channel="test")), "channel_not_allowed", out)
         r2 = mgr.install_archive(build_arboard(version="1.1.0", channel="test"), allow_test=True)
         assert r2["channel"] == "test"
-        expect_error("host_requires_newer", lambda: mgr.install_archive(build_arboard(version="1.2.0", compatibility={"host_min": "1.3.0", "protocol_range": ["1.0", "1.0"]})), "host_incompatible", out)
+        expect_error("host_requires_newer", lambda: mgr.install_archive(build_arboard(version="1.2.0", compatibility={"host_min": "1.4.0", "protocol_range": ["1.0", "1.0"]})), "host_incompatible", out)
         mgr_old = manager(Path(tmp) / "old", host_version="1.0.0")
         expect_error("host_too_old", lambda: mgr_old.install_archive(build_arboard(version="1.0.0", compatibility={"host_min": "1.1.0", "protocol_range": ["1.0", "1.0"]})), "host_incompatible", out)
         mgr_proto = manager(Path(tmp) / "proto", host_protocol="1.1")

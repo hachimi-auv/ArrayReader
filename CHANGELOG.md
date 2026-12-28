@@ -2,6 +2,34 @@
 
 English · [简体中文](CHANGELOG.zh-CN.md)
 
+## 1.3.0 · 2026-12-28
+
+Windows x64 UI optimization release. The desktop app uses 1.3.0; the L1 V1-mini firmware remains the independently versioned 1.0.1 candidate. Protocol 1.0, the recording format, firmware update state machine, component catalog rules and firmware/component trust scopes are unchanged. Published 1.2.2 and earlier releases and assets are unchanged.
+
+### Added
+
+- **Rounded workbench and VS Code-style tabs**: stable view IDs in a single rounded tab row with drag reorder, pin, close, reopen recently closed, overflow and context menus. Switching tabs never switches boards, restarts capture or resends commands; Ctrl+Tab / Ctrl+Shift+Tab cycle while Ctrl is held and end on release or focus loss, retaining Ctrl+W, Ctrl+Shift+T and accessible tab focus.
+- **Rounded activity bar and two-state device sidebar**: frequency-ordered rail with 44×43 hit targets, 44 px pitch, 23 px icons, 32×32 rounded hover background and an accent selection line; the collapsed rail is a separate rounded strip with a Devices restore entry, while the expanded rail shares its outer rounded region with the device tree. Central cards, tabs, the two-column welcome page, scrollable inspector, collapsible output and grouped status bar are rounded.
+- **Multi-board Stop All**: separate from Stop Current; opening the menu snapshots stable device keys plus capture-session/this-start identities, and the menu and action share the list, revalidated before acting. New boards, same-count swaps, same-board new sessions, lost targets or report-only changes cancel the action, record before/after lists and ask for re-confirmation, never sending STOP to newly appeared targets. Stopping/unconfirmed entries are report-only, Stop Current remains independent, independent recordings continue, and replay/idle boards receive no command.
+- **Bilingual top bar and narrow windows**: widths 520–1366 are allocated from actual fonts, icons, margins and final layout rectangles; source, target tail and Stop Current keep priority, search shrinks in stages and Theme/Help/Record/Start move into More as needed, while firmware keeps a short entry and full tooltip. English `Commands` and `FWD`/`REV` instrument wording is corrected; direction controls use `Row TX / Col RX` and `Col TX / Row RX` short labels with full direction tooltips.
+- **Reworked installer wizard**: modern light bilingual wizard with rounded branded side and header images in seven DPI sizes and no baked text. Fresh installs show Welcome; upgrades/repairs can return to the directory page with the previous location prefilled. The options page reuses the native top note and reflows by available height; the finish page replaces body text only on normal completion and preserves restart prompts. Upgrade language, the unchecked-by-default shortcut, silent/cancel and install-form semantics are retained.
+
+### Changed and fixed
+
+- **Small-window fixes**: during demo/record playback with background capture, Stop switches to `Stop #9191 (BG)` / `停止 #9191（后台）` only when the measured full background label does not fit, retaining Stop, the full target tail, background marker, full tooltip/accessibility meaning and the same STOP. At 520×360 (including expanded logs), the bad-pixel count has its own footer and the matrix size/direction/source note moves into Details and tooltips, leaving colour scale, units and range visible with the 520×360 minimum preserved.
+- App/version metadata, version_info, build manifest, source READMEs, Chinese/English manuals and changelogs move to 1.3.0; installer AppId, per-user install, unchecked-by-default shortcut, upgrade language, silent/cancel and uninstall semantics remain.
+- Users of 1.2.2 or earlier update manually once from the 1.3.0 package; the signed Stable catalog at `distribution/software/stable.json` is the authoritative list of online update offers. 1.3.0 is unsigned.
+
+### Verification
+
+- Complete host suite: 31 test files and 218/218 countable cases; terms check passed, 60-second dual-board soak passed, and 288/288 offscreen geometry combinations passed. New UI suites: workspace 9/9, UI02 rework 4/4, UI03 rework 5/5, small-window 3/3 and simulated UI 3/3; installer state/source UI01 4/4 and 4/4, UI02 3/3 and 3/3; installer static 48/48.
+- Bilingual, branding, software-update entry 01/02/03 and update/extensions 01–04 suites passed. Shared contract suite 65/65 (software 29, component 22, update service 12, firmware 2) plus 2 additional checks; 1,354 bilingual resource keys (1,050 used) and 10 help-page pairs; 668 docstrings and 790 comment blocks; self-check 10/10 in zh-CN and 10/10 in en-US.
+- Package 1.3.0: installer 52,402,080 bytes (SHA-256 `d597af47d13b88c1b5ff367cc63288e710ff9591e2480e0766eabc9f991fc7d3`), portable ZIP 75,503,112 bytes (SHA-256 `68f3da4e92dc3741a61244eb3eb06810cedc035fe8816f5d9cebff9621ca42ed`), package EXE 6,764,777 bytes (SHA-256 `19e082e9353f03b1034240ba3a0917b67d07cd31a76e6ecb3ad5e89c9b22fd47`). Extracted EXE reports `ArrayReader 1.3.0 (2026-12-28) protocol 1.0`; ZIP has 339 entries, all CRC-checked; installer ProductVersion 1.3.0 and NotSigned.
+
+### Not verified
+
+Real L1 hardware, USB/UART transport, physical hot-plug, measurement accuracy and long-term stability; actual installer install/upgrade/uninstall, SmartScreen behaviour and the reworked wizard at different DPIs, long text, silent/cancel/uninstall and first-run language on real systems; real mixed-DPI displays; macOS/Linux/arm64; real HTTPS catalogue redirect/certificate edge cases; an installed 1.2.2 client discovering and downloading 1.3.0 through the official Stable catalog end to end; component updates on hardware; multi-hour/day runs. Known open issues: H03, H04 (host), F06, F07 (firmware).
+
 ## 1.2.2 · 2026-12-28
 
 Windows x64 software-update release. The desktop app uses 1.2.2; the L1 V1-mini firmware remains the independently versioned 1.0.1 candidate. Protocol 1.0, the recording format and firmware/component trust are unchanged. The published 1.2.1 and earlier releases and assets are unchanged.

@@ -39,14 +39,14 @@ def main():
     TD = QTemporaryDir(); qs = QSettings(TD.path() + "/s.ini", QSettings.IniFormat)
     calls = []
     pinfo = SU.default_platform_info()
-    fn = "ArrayReader-1.3.0-win-x64.bin"
+    fn = "ArrayReader-1.4.0-win-x64.bin"
     data = b"simulated software bytes for soak only"
     asset = {"filename": fn, "url": "assets/" + fn, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
              "format": "simulated-bin", "os": pinfo["os"], "arch": pinfo["arch"], "install_form": pinfo["install_form"],
              "min_os": "1.0", "protocol_range": "1.0-1.0"}
     doc = {"schema": 1, "kind": "software", "channel": "stable", "sequence": 1,
            "issued_at": "2026-01-01T00:00:00Z", "expires_at": "2027-01-01T00:00:00Z",
-           "items": [{"id": "software-soak", "version": "1.3.0", "channel": "stable", "status": "published",
+           "items": [{"id": "software-soak", "version": "1.4.0", "channel": "stable", "status": "published",
                       "notes": {"zh-CN": "soak 模拟更新", "en-US": "Simulated soak update"}, "assets": [asset]}], "revoked": []}
     env = json.dumps(F.make_envelope("catalog", "test", "test-key-1", doc, CT.KEY)).encode("utf-8")
 
@@ -115,8 +115,8 @@ def main():
             good = (ok_lang and before == after and state_ok and w.theme_id == themes[theme_i]
                     and i18n.current_language() == newlang
                     and w.heat.sel_r == 3 and w.heat.sel_c == 4 and started and finished
-                    and decision.get("state") == "update_available" and decision.get("target", {}).get("version") == "1.3.0"
-                    and not w.sb_update.isHidden() and "1.3.0" in w.sb_update.text())
+                    and decision.get("state") == "update_available" and decision.get("target", {}).get("version") == "1.4.0"
+                    and not w.sb_update.isHidden() and "1.4.0" in w.sb_update.text())
             entry = {"n": switches + 1, "lang": newlang, "theme": w.theme_id, "cmd_delta_sum": extra,
                      "state_unchanged": state_ok, "update_started": started, "update_finished": finished,
                      "update_state": decision.get("state"), "update_version": (decision.get("target") or {}).get("version"),

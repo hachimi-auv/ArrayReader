@@ -21,6 +21,7 @@ ICONS = {
     "play": "M7 4l13 8-13 8z",
     "pause": "M8 5v14M16 5v14",
     "stop": "M6 6h12v12H6z",
+    "stop_all": "M5 5h8v8H5zM11 11h8v8h-8z",
     "record": "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z",
     "reset": "M4 4v6h6M4 10a8.2 8.2 0 1 1 1 7",
     "panel": "M3 4h18v16H3zM10 4v16",
@@ -36,6 +37,10 @@ ICONS = {
     "records": "M5 3h14v18H5zM8 7h8M8 11h8M8 15h5",
     "settings": "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3",
     "chevron": "M8 5l6 7-6 7",
+    "chevron_left": "M16 5l-6 7 6 7",
+    "chevron_right": "M8 5l6 7-6 7",
+    "more": "M4 12h2M11 12h2M18 12h2",
+    "pin": "M9 3h6l-1 6 4 3v2h-5v7l-1 1-1-1v-7H6v-2l4-3z",
     "arrow": "M4 12h16M13 5l7 7-7 7",
     "close": "M5 5l14 14M19 5L5 19",
     "extensions": "M4 4h6v6H4zM4 14h6v6H4zM14 4h6v6h-6zM17 13v8M13 17h8",
@@ -85,31 +90,76 @@ def _mix_hex(a, b, t):
     return "#%02x%02x%02x" % tuple(round(ra[i] + (rb[i] - ra[i]) * t) for i in range(3))
 
 
+
+
+def tab_palette(c, kind=""):
+    """ZH: 从现有 UI 主题语义色派生页签配色，兼容没有专用页签键的旧主题并保证高对比可辨。
+
+    EN: Derive tab colours from existing UI theme semantics, compatible with older themes lacking tab keys and legible in high contrast.
+    """
+    c = dict(c or {})
+    editor = c.get("bg", "#181818")
+    strip = c.get("panel", "#1F1F1F")
+    text = c.get("text", "#E1E1E1")
+    weak = c.get("weak", "#B1B1B1")
+    border = c.get("border", "#363636")
+    accent = c.get("accent", "#0078D4")
+    selected = c.get("selected", "#094771")
+    error = c.get("error", "#FF8686")
+    hc = str(kind or "").startswith("hc")
+    return {
+        "editorBg": editor, "stripBg": strip, "border": border,
+        "text": text, "weak": weak, "accent": accent,
+        "hoverBg": selected if hc else _mix_hex(strip, selected, 0.55),
+        "hoverLine": border,
+        "separator": border if hc else _mix_hex(border, strip, 0.35),
+        "focus": accent,
+        "closeHoverBg": _mix_hex(strip, error, 0.45),
+        "accentInactive": accent if hc else _mix_hex(accent, border, 0.55),
+        "activeTextInactive": text if hc else _mix_hex(text, weak, 0.35),
+    }
+
 def stylesheet(c):
     # ZH: 统一控件字号/内边距/边框，禁用态用中性底色和实线边框代替虚线；输入框边框由主题色派生以保持可辨识。
     # EN: Unify font sizes, padding and borders; disabled controls use neutral fills and solid borders instead of dashed outlines; input borders are derived from theme colours for clear visibility.
     c = dict(c)
     c["inputBorder"] = _mix_hex(c.get("border", "#8A8A8A"), c.get("weak", "#888888"), 0.45)
     c["checkBorder"] = _mix_hex(c["inputBorder"], c.get("text", "#222222"), 0.28)
+    _hc = str(c.get("_kind", "")).startswith("hc")
+    c["windowBg"] = _mix_hex(c.get("bg", "#F2F2F2"), c.get("border", "#CFCFCF"), 0.28)
+    c["cardBorderWidth"] = "2px" if _hc else "1px"
+    c["topBorderRule"] = ("border-bottom:2px solid %s;" % c.get("border", "#CFCFCF")) if _hc else ""
     return """
     QWidget {background:%(bg)s;color:%(text)s;font-family:"Segoe UI","Microsoft YaHei UI","Segoe UI Emoji";font-size:13px;}
+    QWidget#root {background:%(windowBg)s;}
+    QWidget#workspaceCard{background:%(bg)s;border:%(cardBorderWidth)s solid %(border)s;border-radius:8px;}
+    QWidget#workspaceTabs,QWidget#splitHost{background:transparent;}
+    QStackedWidget#workspaceStack,QWidget[workspacePage="true"]{background:transparent;}
     QFrame#work,QFrame#details,QFrame#log,QPlainTextEdit,QDialog,QListWidget,QTextBrowser,QTableWidget{background:%(panel)s;}
+    QFrame#log{background:transparent;border-top:1px solid %(border)s;}
     QLabel,QCheckBox,QRadioButton {background:transparent;}
     /* ZH: 未勾选方框使用与主题文字混合后的实线边框，浅色/深色下都清楚可见；勾选态保留原生对勾。 EN: Unchecked boxes use a solid border mixed with theme text so they stay visible in light/dark; checked state keeps the native tick. */
     QCheckBox::indicator:unchecked {width:14px;height:14px;border:1px solid %(checkBorder)s;border-radius:2px;background:%(panel)s;}
     QCheckBox::indicator:unchecked:hover {border:1px solid %(accent)s;}
     QCheckBox::indicator:unchecked:disabled {border:1px solid %(border)s;background:%(panel)s;}
-    QFrame#top{background:%(top)s;border-bottom:1px solid %(border)s;}
-    QFrame#rail{background:%(nav)s;border-right:1px solid %(border)s;}
-    QPushButton,QToolButton{background:%(panel)s;color:%(text)s;border:1px solid %(border)s;padding:3px 8px;border-radius:2px;min-height:20px;}
+    QFrame#top{background:%(top)s;%(topBorderRule)s}
+    QFrame#rail{background:%(nav)s;border:1px solid %(border)s;border-radius:8px;}
+    QFrame#rail[merged="true"]{border-top-right-radius:0;border-bottom-right-radius:0;border-right:0;}
+    QWidget#sidePanel{background:%(nav)s;border:1px solid %(border)s;border-radius:8px;}
+    QWidget#sidePanel[merged="true"]{border-top-left-radius:0;border-bottom-left-radius:0;border-left:0;}
+    QPushButton,QToolButton{background:%(panel)s;color:%(text)s;border:1px solid %(border)s;padding:3px 8px;border-radius:4px;min-height:20px;}
     QPushButton:hover,QToolButton:hover,QTreeWidget::item:hover,QListWidget::item:hover{background:%(selected)s;color:%(text)s;border-color:%(inputBorder)s;}
     QPushButton:pressed,QToolButton:pressed{background:%(selected)s;}
     QPushButton:focus,QToolButton:focus,QLineEdit:focus,QComboBox:focus,QSpinBox:focus,QDoubleSpinBox:focus{border:1px solid %(accent)s;}
     QPushButton#logoButton{border:0;background:transparent;padding:0 4px;min-height:0;}
-    QPushButton#railButton{border:0;border-left:2px solid transparent;border-radius:0;padding:0;min-height:0;background:transparent;}
-    QPushButton#railButton:hover{background:%(selected)s;border-color:transparent;}
-    QPushButton#railButton:checked{border-left-color:%(accent)s;background:%(selected)s;}
-    QPushButton#paletteButton{border:1px solid %(border)s;background:%(panel)s;color:%(text)s;padding:3px 8px;}
+    QPushButton#railButton{border:0;border-radius:0;padding:0;background:transparent;}
+    QPushButton#paletteButton{border:1px solid %(border)s;background:%(panel)s;color:%(text)s;padding:3px 10px;border-radius:6px;}
+    QToolButton#stopAll{border:1px solid %(error)s;background:%(panel)s;color:%(error)s;padding:3px 7px;border-radius:4px;}
+    QToolButton#stopAll:hover{background:%(selected)s;border-color:%(error)s;}
+    QToolButton#stopAll:disabled{background:%(panel)s;color:%(weak)s;border-color:%(border)s;}
+    QToolButton#sideRestore{border:0;background:transparent;color:%(weak)s;padding:0 7px;min-height:0;border-radius:5px;}
+    QToolButton#sideRestore:hover{background:%(selected)s;color:%(text)s;}
+    QToolButton#sideRestore:focus{border:1px solid %(accent)s;}
     QPushButton#paletteButton:hover{border-color:%(accent)s;}
     QPushButton#mainAction{background:%(accent)s;color:%(onAccent)s;border:1px solid %(accent)s;font-weight:600;padding:3px 10px;}
     QPushButton#mainAction:hover{border:1px solid %(onAccent)s;background:%(accent)s;}
@@ -125,13 +175,20 @@ def stylesheet(c):
     QTreeWidget::item {padding:4px 1px;}
     QTreeWidget::item:selected,QListWidget::item:selected{background:%(selected)s;color:%(text)s;}
     QListWidget::item {padding:6px;}
-    QLineEdit,QComboBox,QSpinBox,QDoubleSpinBox{padding:2px 6px;min-height:20px;border:1px solid %(inputBorder)s;border-radius:2px;background:%(panel)s;color:%(text)s;}
+    QLineEdit,QComboBox,QSpinBox,QDoubleSpinBox{padding:2px 6px;min-height:20px;border:1px solid %(inputBorder)s;border-radius:5px;background:%(panel)s;color:%(text)s;}
+    QMenu{background:%(panel)s;border:1px solid %(inputBorder)s;border-radius:6px;padding:4px;}
+    QMenu::item{padding:5px 12px;border-radius:4px;background:transparent;}
+    QMenu::item:selected{background:%(selected)s;color:%(text)s;}
+    QMenu::separator{height:1px;background:%(border)s;margin:4px 6px;}
     QLineEdit:hover,QComboBox:hover,QSpinBox:hover,QDoubleSpinBox:hover{border-color:%(accent)s;}
     QComboBox QAbstractItemView{background:%(panel)s;border:1px solid %(inputBorder)s;selection-background-color:%(selected)s;selection-color:%(text)s;outline:0;}
-    QSplitter::handle {background:%(border)s;}
-    QSplitter::handle:hover {background:%(accent)s;}
+    QSplitter#hsplit,QSplitter#vsplit{background:transparent;}
+    QSplitter#hsplit::handle{background:transparent;width:4px;}
+    QSplitter#hsplit::handle:hover{background:%(accent)s;}
+    QSplitter#vsplit::handle{background:%(border)s;}
+    QSplitter#vsplit::handle:hover{background:%(accent)s;}
     QFrame#details {border-left:1px solid %(border)s;}
-    QFrame#log{border-top:1px solid %(border)s;}
+    QFrame#log{border-top:1px solid %(border)s;background:transparent;}
     QFrame#card{border:1px solid %(border)s;border-radius:4px;background:%(panel)s;}
     QLabel#heading{font-weight:600;font-size:15px;}
     QLabel#small{color:%(weak)s;font-size:12px;}
@@ -140,7 +197,6 @@ def stylesheet(c):
     QLabel#figureSmall{font-family:Consolas,"Cascadia Mono","Microsoft YaHei UI";font-weight:600;font-size:17px;}
     QLabel#badge{color:%(text)s;background:%(selected)s;border:1px solid %(border)s;border-radius:3px;padding:2px 6px;}
     QPushButton:disabled,QToolButton:disabled, QPushButton#mainAction:disabled, QPushButton#danger:disabled, QPushButton#primary:disabled, QPushButton#paletteButton:disabled { background:%(panel)s; color:%(weak)s; border:1px solid %(border)s; }
-    QPushButton#railButton:disabled { background:%(nav)s; color:%(weak)s; border:0; border-left:2px solid transparent; }
     QPushButton#link:disabled { background:transparent; color:%(weak)s; border:0; }
     QPushButton#tab:disabled { background:transparent; color:%(weak)s; border:0; border-right:1px solid %(border)s; }
     QPushButton#logoButton:disabled { background:transparent; border:0; }
@@ -164,6 +220,27 @@ def stylesheet(c):
     QScrollBar::handle:vertical{background:%(border)s;min-height:24px;border-radius:4px;}
     QSlider::groove:horizontal{height:4px;background:%(border)s;}
     QSlider::handle:horizontal{background:%(accent)s;width:12px;margin:-5px 0;border-radius:5px;}
+    QLabel#summary{font-weight:600;font-size:12px;}
+    QLabel#panelTab{font-weight:600;font-size:12px;color:%(text)s;border-bottom:2px solid %(accent)s;padding:2px 8px;}
+    QToolButton#workspaceTool{border:0;border-radius:0;background:transparent;padding:0;min-height:0;}
+    QToolButton#workspaceTool:hover{background:%(selected)s;}
+    QToolButton#workspaceTool:focus{border:1px solid %(accent)s;}
+    QToolButton#workspaceTool:disabled{background:transparent;border:0;color:%(weak)s;}
+    QFrame#logBar{background:transparent;border-top:1px solid %(border)s;}
+    QWidget#emptyWorkspace{background:transparent;}
+    QLabel#section{font-weight:600;font-size:11px;color:%(weak)s;padding-top:4px;background:transparent;}
+    QToolButton#demoMenu{border:0;background:transparent;color:%(accent)s;padding:1px 2px;min-height:0;}
+    QToolButton#demoMenu:hover{background:transparent;text-decoration:underline;}
+    QToolButton#linkIcon{border:0;background:transparent;padding:0;min-height:0;}
+    QToolButton#linkIcon:hover{background:%(selected)s;}
+    QToolButton#detailsToggle{border:0;background:transparent;color:%(weak)s;padding:1px 4px;min-height:0;}
+    QToolButton#detailsToggle:hover{color:%(text)s;background:%(selected)s;}
+    QPushButton#welcomeAction,QToolButton#welcomeAction{border:0;background:transparent;color:%(text)s;text-align:left;padding:6px 8px;border-radius:5px;font-size:13px;}
+    QPushButton#welcomeAction:hover,QToolButton#welcomeAction:hover{background:%(selected)s;color:%(text)s;border:0;}
+    QPushButton#welcomeAction:focus,QToolButton#welcomeAction:focus{border:1px solid %(accent)s;}
+    QListWidget#welcomeRecent{background:%(panel)s;border:1px solid %(border)s;border-radius:6px;padding:4px;}
+    QListWidget#welcomeRecent::item{border-radius:4px;padding:6px;}
+    QScrollArea#detailsScroll{background:%(panel)s;border:0;}
     """ % c
 
 

@@ -8,31 +8,33 @@ English · [简体中文](README.zh-CN.md)
 
 ## Download
 
-The current release is **ArrayReader 1.2.2** (Windows x64, 2026-12-28). The previous 1.2.1 release remains available unchanged. Go to [all releases](https://github.com/hachimi-auv/ArrayReader/releases) or [the latest release](https://github.com/hachimi-auv/ArrayReader/releases/latest).
+The current release is **ArrayReader 1.3.0** (Windows x64, 2026-12-28). The previous 1.2.2 release remains available unchanged. Go to [all releases](https://github.com/hachimi-auv/ArrayReader/releases) or [the latest release](https://github.com/hachimi-auv/ArrayReader/releases/latest).
 
 | Download | What it is | Size (bytes) |
 |---|---|---:|
-| [ArrayReader-1.2.2-win-x64-setup.exe](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.2.2/ArrayReader-1.2.2-win-x64-setup.exe) | Windows x64 installer (Simplified Chinese / English wizard); recommended for most users | 51,923,872 |
-| [ArrayReader-1.2.2-win-x64.zip](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.2.2/ArrayReader-1.2.2-win-x64.zip) | Portable Windows x64 package. Extract the whole archive and keep `_internal` next to `ArrayReader.exe` | 75,390,469 |
+| [ArrayReader-1.3.0-win-x64-setup.exe](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.3.0/ArrayReader-1.3.0-win-x64-setup.exe) | Windows x64 installer with the reworked bilingual wizard (Simplified Chinese / English); recommended for most users | 52,402,080 |
+| [ArrayReader-1.3.0-win-x64.zip](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.3.0/ArrayReader-1.3.0-win-x64.zip) | Portable Windows x64 package. Extract the whole archive and keep `_internal` next to `ArrayReader.exe` | 75,503,112 |
 | [fw-L1-V1-mini-v1.0.1 release](https://github.com/hachimi-auv/ArrayReader/releases/tag/fw-L1-V1-mini-v1.0.1) | L1 V1-mini firmware 1.0.1 candidate: `firmware.bin` (56,128 bytes) and `firmware.hex` (157,963 bytes) | — |
 
-This release attaches the installer and portable ZIP; the changes are summarised below. The signed Stable software update catalog is published at `distribution/software/stable.json` (sequence 1, valid until 2027-06-26, signed by `arrayreader-software-prod-2026`, fingerprint `3f581758f7f82609d3f980142b88027c575a237ed2fce0eaf83e4ba941327cb4`).
+This release attaches the installer and portable ZIP; the changes are summarised below. The signed Stable software update catalog is published at `distribution/software/stable.json` and is the authoritative list of online update offers; it is verified with the software-only production key `arrayreader-software-prod-2026` (fingerprint `3f581758f7f82609d3f980142b88027c575a237ed2fce0eaf83e4ba941327cb4`), and its current sequence, issue and expiry times are in that signed file.
 
 Checksums for the main downloads:
 
-- installer: `3474b809abf95ed1c06a58eac6b84bc12baa2d7bef66c78505f31cc68176e7c7`
-- portable ZIP: `33aaa14495886b6bc4b532a9a3bf5cb3a3f441b935736da835f46bf43e7e64d7`
-- `ArrayReader.exe` inside the package: `50b6188596a50a4ad318973d75e8790eb3e24b9766e1f6fc53a94b3086cbdee9`
+- installer: `d597af47d13b88c1b5ff367cc63288e710ff9591e2480e0766eabc9f991fc7d3`
+- portable ZIP: `68f3da4e92dc3741a61244eb3eb06810cedc035fe8816f5d9cebff9621ca42ed`
+- `ArrayReader.exe` inside the package: `19e082e9353f03b1034240ba3a0917b67d07cd31a76e6ecb3ad5e89c9b22fd47`
 
-The packages are not code-signed. Windows may show a SmartScreen warning; verify the SHA-256 before running. The installer was compiled but has not been installed, upgraded or uninstalled on a clean machine. The portable archive is the fallback if you prefer not to run an installer.
+The packages are not code-signed. Windows may show a SmartScreen warning; verify the SHA-256 before running. The installer was compiled with Inno Setup 6 but has not been installed, upgraded or uninstalled on a clean machine. The portable archive is the fallback if you prefer not to run an installer.
 
-## Changes in 1.2.2
+## Changes in 1.3.0
 
-- **Software update entry**: a permanent clickable software-update status at the far left of the bottom bar, a Ctrl+Shift+P command and a button at the bottom of the settings/theme dialog open the same Software Updates dialog. Network consent is off by default and independent from firmware/component consent; opening the dialog, ticking consent or switching channel sends no request.
-- **Official signature and source**: Stable is preconfigured with the official Raw URL `https://raw.githubusercontent.com/hachimi-auv/ArrayReader/main/distribution/software/stable.json`; Beta remains unopened and never falls back to Stable. The software-only production public key `arrayreader-software-prod-2026` (fingerprint `3f581758f7f82609d3f980142b88027c575a237ed2fce0eaf83e4ba941327cb4`) is embedded separately from firmware/component trust. The signed Stable catalog (sequence 1, valid until 2027-06-26) lists the 1.2.2 installer and portable ZIP.
-- **Install form and download**: the installer selects `setup.exe`, the portable copy selects `.zip`. Catalog, digest, size and signature are verified, then the download is exposed for a manual install; no installer is executed automatically. Source/channel/target/consent changes clear stale download state while keeping downloaded files; an expired higher sequence does not overwrite the last usable cache.
-- **Preflight, reading and maintainer tool**: preflight verifies candidate-owned trust/sources and exact assets/URLs, and separately checks whether the declared target client (default Windows x64, protocol 1.0, Windows 10.0.22631; explicitly overridable) can receive the specified installer and portable versions. Reading long release notes preserves scroll position, selection and focus; menu 4 accepts `y/yes/是` and `n/no/否` and re-asks on unknown input.
-- **Migration note**: 1.2.0 and 1.2.1 do not contain the permanent software-update entry, the production software key or the official source. Update manually once to 1.2.2, then enable online checks in Software Updates. The first catalog lists 1.2.2, so a successful first check reports the installed 1.2.2 as up to date; a future higher release is required to see a newer-version prompt.
+- **Rounded workbench and VS Code-style tabs**: stable view IDs in one rounded tab row with drag reorder, pin, close, reopen recently closed, overflow and context menus. Switching tabs never switches boards, restarts capture or resends commands; Ctrl+Tab / Ctrl+Shift+Tab cycle while Ctrl is held and stop on release or focus loss, and Ctrl+W, Ctrl+Shift+T and accessible tab focus remain.
+- **Rounded activity bar and two-state device sidebar**: frequency-ordered rail with 44×43 hit targets, 44 px pitch, 23 px icons, 32×32 rounded hover background and an accent selection line; the collapsed rail is a separate rounded strip with a Devices restore entry, while the expanded rail shares its outer rounded region with the device tree. Central cards, tabs, the two-column welcome page, scrollable inspector, collapsible output and grouped status bar are rounded.
+- **Stop All for multiple boards**: separate from Stop Current. Opening the menu snapshots stable device keys plus capture-session/this-start identities, and the menu and action share the list, revalidated before acting. New boards, same-count swaps, new sessions on the same board, lost targets or report-only changes cancel the action, record before/after lists and ask for re-confirmation; STOP is never sent to newly appeared targets. Stopping/unconfirmed entries are report-only, Stop Current stays independent, independent recordings continue, and replay/idle boards receive no command.
+- **Bilingual top bar and narrow windows**: widths 520–1366 are allocated from actual fonts, icons, margins and final layout rectangles. Source, target tail and Stop Current keep priority; search shrinks in stages and Theme/Help/Record/Start move into More as needed, while firmware keeps a short entry and full tooltip. English `Commands` and `FWD`/`REV` instrument wording is corrected; direction controls use `Row TX / Col RX` and `Col TX / Row RX` short labels with full direction tooltips.
+- **Small-window fixes**: when demo/record playback and background capture coexist, Stop switches to `Stop #9191 (BG)` / `停止 #9191（后台）` only when the measured full background label does not fit, retaining Stop, the full target tail, background marker, full tooltip/accessibility meaning and the same STOP. At 520×360 (including expanded logs), the bad-pixel count has its own footer and the matrix size/direction/source note moves into Details and tooltips, leaving colour scale, units and range visible with the 520×360 minimum window preserved.
+- **Reworked installer wizard**: a modern light bilingual wizard with rounded branded side and header images in seven DPI sizes and no baked text. Fresh installs show Welcome; upgrades/repairs can return to the directory page with the previous location prefilled. The options page reuses the native top note and reflows by available height; the finish page replaces body text only on normal completion and preserves restart prompts. Upgrade language, the unchecked-by-default shortcut, silence/cancel and install-form semantics are retained.
+- **Compatibility and migration**: protocol 1.0, the recording format, firmware update state machine, component catalog rules and firmware/component trust scopes remain compatible. 1.2.2 and earlier release assets remain unchanged. Users of 1.2.2 or earlier update manually once from this 1.3.0 package; the signed Stable catalog at `distribution/software/stable.json` is the authoritative list of online update offers.
 
 ## What it is for
 
@@ -48,7 +50,7 @@ The packages are not code-signed. Windows may show a SmartScreen warning; verify
 
 ## Quick start
 
-1. Download the installer or the portable ZIP from the release table above. For the ZIP, extract the whole `ArrayReader-1.2.2-win-x64` folder; do not take out a bare EXE.
+1. Download the installer or the portable ZIP from the release table above. For the ZIP, extract the whole `ArrayReader-1.3.0-win-x64` folder; do not take out a bare EXE.
 2. Start `ArrayReader.exe`. On first start choose 简体中文 or English on the welcome page. You can change it later from Settings → Language or Ctrl+Shift+P → Language / 语言.
 3. No hardware? Use the demo / simulated profiles: the app can show a generated matrix and record/replay offline.
 4. With the L1 V1-mini board, read the [L1 V1-mini quick start card](10_用户手册/02_L1_V1-mini_快速使用.md) ([English](10_用户手册/en-US/l1.md)) first. Check board ID and hardware revision before selecting firmware.
@@ -62,15 +64,14 @@ See [board compatibility](docs/board-compatibility.md) for the table, rules and 
 
 ## What is verified, and what is not
 
-Verified in local source-level offline testing for 1.2.2:
+Verified in local source-level offline testing for 1.3.0:
 
-- Software-update entry 01/02/03 regressions: core 6/6, 3/3 and 1/1; UI 5/5, 5/5 and 1/1; tool 3/3, 3/3 and 1/1. C shared contract suite 65/65 (software 29, component 22, update service 12, firmware 2) plus 2 additional checks; update/extension source suites: software 16/16, components 7/7, integration 4/4, 02 core 5/5, 02 UI 12/12, 03 rework 8/8 and 04 rework 4/4.
-- Retained regressions: bilingual core 13/13, state 6/6, rework 23/23, validator 16/16, paths 13/13, themes 12/12, binding 6/6, branding 21/21 and feedback 3/3; 1,280 message pairs and 10 help-page pairs; 405 docstrings and 640 comment blocks checked; 20 installer static checks; self-check 10/10 in zh-CN and 10/10 in en-US.
-- Simulated two-board recording for 60 s (500 Hz + 10 Hz) across 12 rounds of update, theme and language operations: 30,135 + 602 frames, zero gaps and zero bad CRCs; the offscreen geometry matrix passed all 288 combinations.
-- Package 1.2.2: the extracted `ArrayReader.exe` reports `ArrayReader 1.2.2 (2026-12-28) protocol 1.0` and is 6,681,531 bytes (SHA-256 `50b6188596a50a4ad318973d75e8790eb3e24b9766e1f6fc53a94b3086cbdee9`); self-check passes 10/10 in both languages; all 339 ZIP entries pass CRC and use the `ArrayReader-1.2.2-win-x64/` prefix; the installer reports ProductVersion 1.2.2 and is unsigned.
+- Complete host suite: 31 test files and 218/218 countable cases; terms check passed, 60-second dual-board soak passed, and all 288 offscreen geometry combinations passed. New UI suites: workspace 9/9, UI02 rework 4/4, UI03 rework 5/5, small-window 3/3 and simulated UI 3/3; installer state/source UI01 4/4 and 4/4, UI02 3/3 and 3/3; installer static 48/48.
+- Bilingual, branding, software-update entry 01/02/03 and update/extensions 01–04 suites passed. Shared contract suite 65/65 (software 29, component 22, update service 12, firmware 2) plus 2 additional checks; 1,354 bilingual resource keys (1,050 used) and 10 help-page pairs; 668 docstrings and 790 comment blocks; self-check 10/10 in zh-CN and 10/10 in en-US.
+- Package 1.3.0: the extracted `ArrayReader.exe` reports `ArrayReader 1.3.0 (2026-12-28) protocol 1.0` and is 6,764,777 bytes (SHA-256 `19e082e9353f03b1034240ba3a0917b67d07cd31a76e6ecb3ad5e89c9b22fd47`); self-check passes 10/10 in both languages; all 339 ZIP entries pass CRC and use the `ArrayReader-1.3.0-win-x64/` prefix; the installer reports ProductVersion 1.3.0 and is unsigned.
 - Firmware 1.0.1: core 328 tests and scan-flow 76 tests passed; 67-frame trace (30 host requests, 37 responses, 37 cases); BIN/HEX are unchanged before and after bilingual comments. Build success is not hardware validation.
 
-Not verified: real L1 hardware, USB/UART transport, physical hot-plug, measurement accuracy or long-term stability; actual installer install/upgrade/uninstall or SmartScreen behaviour; visually checking the additional-tasks page in the real wizard; mixed-DPI on real displays; macOS/Linux/arm64; real HTTPS catalogue redirect/certificate edge cases, component updates on real hardware, an installed-copy online upgrade from 1.2.2 to a future higher version, and multi-hour/day runs. Known open issues: H03, H04 (host), F06, F07 (firmware).
+Not verified: real L1 hardware, USB/UART transport, physical hot-plug, measurement accuracy or long-term stability; actual installer install/upgrade/uninstall or SmartScreen behaviour; the reworked wizard at different DPIs, long text, silent/cancel/uninstall and first-run language on real systems; mixed-DPI on real displays; macOS/Linux/arm64; real HTTPS catalogue redirect/certificate edge cases, component updates on real hardware, an installed 1.2.2 client discovering and downloading 1.3.0 through the official Stable catalog end to end, and multi-hour/day runs. Known open issues: H03, H04 (host), F06, F07 (firmware).
 
 **Firmware caution:** 1.0.1 is an offline-verified candidate. The board-side write path is disabled (`hardware_writes=false`, no update capability declared). Do not flash raw BIN/HEX or change BOOT options on a working board; a maintainer must use the board-specific SWD procedure. Read [firmware README](03_板卡/L1/V1-mini/固件/README.md) ([English](03_板卡/L1/V1-mini/固件/README.en.md)) before use.
 
@@ -94,7 +95,7 @@ Not verified: real L1 hardware, USB/UART transport, physical hot-plug, measureme
 | `09_发布/板端/L1/V1-mini/1.0.1/` | Tracked candidate `firmware.bin` and `firmware.hex` |
 | `10_用户手册/` | Chinese help pages, English pages in `en-US/`, and `帮助索引.json` |
 | `12_软件更新分发/` | Maintainer offline software-update tool and bilingual instructions (key/sign/verify; private keys are never stored here) |
-| `distribution/software/` | Signed official Stable software-update catalog (sequence 1; production public key) |
+| `distribution/software/` | Signed official Stable software-update catalog (production public key) |
 | `SCH/`, `PCB/` | Empty placeholder directories (`.gitkeep`); no hardware design files are included |
 
 ## Keywords / 搜索关键词

@@ -68,7 +68,7 @@ def _raw_service(folder, qs, official, fetcher):
                                    platform_info=U.PINFO, protocol="1.0", official_sources=official)
 
 
-def _wait_available(dlg, svc, version="1.4.0"):
+def _wait_available(dlg, svc, version="1.5.0"):
     "ZH: 点击立即检查并等待目录成为目标版本，再刷新界面。\n\nEN: Click Check now, wait for the target version, then refresh the dialog."
     dlg._check_now()
     assert U._wait(lambda: not svc.checking and svc.decision().get("state") == "update_available" and (svc.decision().get("target") or {}).get("version") == version, 6.0), (svc.error, svc.checking)
@@ -97,7 +97,7 @@ def test_official_mode_across_window_and_service_restart():
     "ZH: 用磁盘 QSettings 关闭并重建 MainWindow/服务；仅勾选保存授权和官方模式，第二次初始化不注入来源/授权，不新增请求；重开后底栏从缓存显示新版。\n\nEN: Close and rebuild MainWindow/service from disk QSettings; consent-only saves consent and official mode, second initialization injects neither source nor consent and makes no additional request; after reopen the bottom bar shows the cached update."
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        source = _write_catalog_at(folder / "source", "1.4.0", 5)
+        source = _write_catalog_at(folder / "source", "1.5.0", 5)
         official = _official(source)
         calls = []
         def fetcher(url):
@@ -117,8 +117,8 @@ def test_official_mode_across_window_and_service_restart():
             assert not qs.contains("software_updates/source")
             # ZH: 明确的立即检查动作只发一次请求并写入缓存；随后关闭重建，底栏应从缓存显示新版且不新增请求。
             # EN: The explicit Check now action sends one request and writes cache; after close/rebuild the bottom bar must show the cached update with no extra request.
-            _wait_available(dlg, svc, "1.4.0")
-            assert calls == [str(source)] and svc._meta()["cached"] is False and svc.decision()["target"]["version"] == "1.4.0"
+            _wait_available(dlg, svc, "1.5.0")
+            assert calls == [str(source)] and svc._meta()["cached"] is False and svc.decision()["target"]["version"] == "1.5.0"
             dlg.accept(); dlg.deleteLater(); T.pump(timeout=0.08)
         finally:
             T.close_window(w)
@@ -132,11 +132,11 @@ def test_official_mode_across_window_and_service_restart():
         assert str(qs2.value("software_updates/source_mode")) == "official" and not qs2.contains("software_updates/source")
         w2 = U._window(folder, qs2, svc2, suppress_auto=True)
         try:
-            assert svc2._meta()["cached"] is True and svc2.decision()["state"] == "update_available" and svc2.decision()["target"]["version"] == "1.4.0"
+            assert svc2._meta()["cached"] is True and svc2.decision()["state"] == "update_available" and svc2.decision()["target"]["version"] == "1.5.0"
             assert len(calls) == 1 and str(source) in calls, calls
             w2.refresh(); T.pump(timeout=0.15)
             chip2 = w2.sb_update.text()
-            assert "1.4.0" in chip2 and ("发现新版" in chip2 or "Update" in chip2), chip2
+            assert "1.5.0" in chip2 and ("发现新版" in chip2 or "Update" in chip2), chip2
             dlg2 = UI.SoftwareUpdatesDialog(w2); dlg2.show(); T.pump(timeout=0.15)
             assert dlg2.allow_net.isChecked() and svc2.source_mode == "official" and calls == [str(source)]
             assert "官方" in dlg2.lbl_source_mode.text() or "Official" in dlg2.lbl_source_mode.text()
@@ -194,7 +194,7 @@ def test_unchecked_consent_visibility_autosave_hint_and_docs():
             for theme in ("paper", "graphite"):
                 tag = "%s_%s" % (lang, theme)
                 folder = Path(tmp) / tag
-                source = _write_catalog_at(folder / "source", "1.4.0", 5)
+                source = _write_catalog_at(folder / "source", "1.5.0", 5)
                 calls = []
                 def fetcher(url):
                     calls.append(url); return Path(url).read_bytes()
@@ -238,21 +238,21 @@ def test_download_result_resets_on_target_source_channel_and_consent_changes():
     "ZH: 下载成功后目标版本、通道、来源或授权变化都会清空当前下载消息/打开目录按钮，旧文件保留。\n\nEN: After a successful download, target version, channel, source or consent changes clear the current download message/open-folder button while old files remain."
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        source = _write_catalog_at(folder / "source", "1.3.0", 5)
+        source = _write_catalog_at(folder / "source", "1.4.0", 5)
         official = _official(source)
         qs, svc = U._service(folder, official_sources=official, allow_network=True)
         w = U._window(folder, qs, svc, suppress_auto=True)
         try:
             dlg = UI.SoftwareUpdatesDialog(w); dlg.show(); T.pump(timeout=0.15)
-            # 1) 下载 v1.3.0 后目标升级到 v1.4.0（同来源、更高序号）→ 重置。
-            _wait_available(dlg, svc, "1.3.0")
-            out1 = _download(dlg, w, "ArrayReader-1.3.0-win-x64.zip")
-            assert out1.is_file() and dlg.btn_open.isEnabled()
-            _write_catalog_at(folder / "source", "1.4.0", 6)
+            # 1) 下载 v1.4.0 后目标升级到 v1.5.0（同来源、更高序号）→ 重置。
             _wait_available(dlg, svc, "1.4.0")
+            out1 = _download(dlg, w, "ArrayReader-1.4.0-win-x64.zip")
+            assert out1.is_file() and dlg.btn_open.isEnabled()
+            _write_catalog_at(folder / "source", "1.5.0", 6)
+            _wait_available(dlg, svc, "1.5.0")
             _assert_download_reset(dlg, out1)
-            # 2) 下载 v1.4.0 后切到未配置的 Beta → 重置。
-            out2 = _download(dlg, w, "ArrayReader-1.4.0-win-x64.zip")
+            # 2) 下载 v1.5.0 后切到未配置的 Beta → 重置。
+            out2 = _download(dlg, w, "ArrayReader-1.5.0-win-x64.zip")
             assert out2.is_file() and out2 != out1
             dlg.channel.setCurrentIndex(1); T.pump(timeout=0.3)
             assert svc.channel == "beta" and svc.decision().get("state") == "no_source", svc.decision()
@@ -260,15 +260,15 @@ def test_download_result_resets_on_target_source_channel_and_consent_changes():
             assert Path(out2).is_file()
             # 3) 回到 Stable 下载后切换到自定义本地来源 → 重置。
             dlg.channel.setCurrentIndex(0); T.pump(timeout=0.15)
-            _wait_available(dlg, svc, "1.4.0")
-            out3 = _download(dlg, w, "ArrayReader-1.4.0-win-x64.zip")
-            custom = U._write_source(folder / "custom", "1.4.0")
+            _wait_available(dlg, svc, "1.5.0")
+            out3 = _download(dlg, w, "ArrayReader-1.5.0-win-x64.zip")
+            custom = U._write_source(folder / "custom", "1.5.0")
             dlg.source.setText(str(custom)); dlg._source_edited(); T.pump(timeout=0.25)
             assert svc.source_mode == "custom" and svc.source == str(custom)
             _assert_download_reset(dlg, out3)
             # 4) 自定义本地源下载成功后撤销联网授权（即使本地源仍可离线读取）→ 重置。
-            _wait_available(dlg, svc, "1.4.0")
-            out4 = _download(dlg, w, "ArrayReader-1.4.0-win-x64.zip")
+            _wait_available(dlg, svc, "1.5.0")
+            out4 = _download(dlg, w, "ArrayReader-1.5.0-win-x64.zip")
             dlg.allow_net.setChecked(False); T.pump(timeout=0.25)
             assert svc.allow_network is False
             _assert_download_reset(dlg, out4)
@@ -283,7 +283,7 @@ def test_in_progress_download_switch_discards_stale_async_result():
     "ZH: 传输中切换通道会取消并丢弃旧下载对象；旧线程完成后不得覆盖当前状态/打开目录按钮。\n\nEN: Switching channel during transfer cancels and discards the old download object; completion of the old thread must not overwrite current state or the open-folder button."
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        source = _write_catalog_at(folder / "source", "1.4.0", 5)
+        source = _write_catalog_at(folder / "source", "1.5.0", 5)
         official = _official(source)
         started = threading.Event(); release = threading.Event()
         def fetcher(url):
@@ -296,7 +296,7 @@ def test_in_progress_download_switch_discards_stale_async_result():
         w = U._window(folder, qs, svc, suppress_auto=True)
         try:
             dlg = UI.SoftwareUpdatesDialog(w); dlg.show(); T.pump(timeout=0.15)
-            _wait_available(dlg, svc, "1.4.0")
+            _wait_available(dlg, svc, "1.5.0")
             QTest.mouseClick(dlg.btn_download, Qt.LeftButton)
             assert U._wait(lambda: started.is_set() and dlg._download.get("running"), 5.0), "slow download did not start"
             old_dl = dlg._download
@@ -324,7 +324,7 @@ def test_small_window_autosave_hint_visible():
     "ZH: 800×480 下新增即时保存/零请求提示仍完整可见，主要控件不被挤压隐藏。\n\nEN: At 800×480 the new immediate-save/no-request hint remains fully visible and primary controls are not squeezed away."
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        source = _write_catalog_at(folder / "source", "1.4.0", 5)
+        source = _write_catalog_at(folder / "source", "1.5.0", 5)
         calls = []
         def fetcher(url):
             calls.append(url); return Path(url).read_bytes()

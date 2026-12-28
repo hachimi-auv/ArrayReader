@@ -1,0 +1,132 @@
+{
+ "schema": 1,
+ "generator": "installer/tools/make_wizard_art.py",
+ "generator_command": "python -B installer/tools/make_wizard_art.py",
+ "source_assets": [
+  {
+   "path": "assets/brand/smillogo.png",
+   "sha256": "ccfe76ce14ea4d69306e260dde62dcf2a54ba849ee24cf7a245d4e9885c43733",
+   "role": "existing SMIL symbol"
+  }
+ ],
+ "source_note": "由现有 SMIL 图形生成；脚本不绘制任何文字、版本号、安装路径或按钮；背景纯白，使用蓝青品牌色。",
+ "source_note_en": "Generated from the existing SMIL artwork; the script draws no text, version, install path or buttons on a white background with blue-cyan brand accents.",
+ "usage": {
+  "wizard_side": "WizardImageFile (Welcome/Finished side image)",
+  "wizard_small": "WizardSmallImageFile (header image on wizard pages)"
+ },
+ "assets": [
+  {
+   "file": "wizard_side_100.png",
+   "role": "wizard_side",
+   "dpi_percent": 100,
+   "width": 202,
+   "height": 386,
+   "sha256": "da4914bfc7c8ba771cd1e887df9f55f9769b4918fc76b31ae48f73a41cfd6700"
+  },
+  {
+   "file": "wizard_side_125.png",
+   "role": "wizard_side",
+   "dpi_percent": 125,
+   "width": 269,
+   "height": 515,
+   "sha256": "f5439ab5f62228ea8a1a48334e5a4951ad83c0304fc811b58b921677af684063"
+  },
+  {
+   "file": "wizard_side_150.png",
+   "role": "wizard_side",
+   "dpi_percent": 150,
+   "width": 336,
+   "height": 643,
+   "sha256": "78e5fcc31e16b70a74aa31a9621931b7100c8cb0df1dc1ef303a91f9b036d9ab"
+  },
+  {
+   "file": "wizard_side_175.png",
+   "role": "wizard_side",
+   "dpi_percent": 175,
+   "width": 403,
+   "height": 772,
+   "sha256": "04f86b462f3ba287a5aef19c7863c1b93e6d288eee3f9faac1826717125a3fa5"
+  },
+  {
+   "file": "wizard_side_200.png",
+   "role": "wizard_side",
+   "dpi_percent": 200,
+   "width": 430,
+   "height": 824,
+   "sha256": "b536bf743b14ad1663ee70f6c09c090ebdab93e19890efad15d16a2f8dcf4351"
+  },
+  {
+   "file": "wizard_side_225.png",
+   "role": "wizard_side",
+   "dpi_percent": 225,
+   "width": 498,
+   "height": 953,
+   "sha256": "632742c0fae98709dfb773acf4726874ed82ead72f2e3b62765066b958beae99"
+  },
+  {
+   "file": "wizard_side_250.png",
+   "role": "wizard_side",
+   "dpi_percent": 250,
+   "width": 534,
+   "height": 1022,
+   "sha256": "08a598a74fef0da2b8265359d32391f2bfeef388bfadd11a5f1a5d8bd946ff01"
+  },
+  {
+   "file": "wizard_small_100.png",
+   "role": "wizard_small",
+   "dpi_percent": 100,
+   "width": 58,
+   "height": 58,
+   "sha256": "bec8d2af3768f2e83ab022379f03a78d9ccbbe0858d2a9dec76c8a09b4e5ea16"
+  },
+  {
+   "file": "wizard_small_125.png",
+   "role": "wizard_small",
+   "dpi_percent": 125,
+   "width": 77,
+   "height": 77,
+   "sha256": "5f087a7656841201f70c02ff37c71d28d966434dbe38282c8b2a3e6442454612"
+  },
+  {
+   "file": "wizard_small_150.png",
+   "role": "wizard_small",
+   "dpi_percent": 150,
+   "width": 97,
+   "height": 97,
+   "sha256": "fac583999ddad024752af7fdad9f86cfaa94619a3b44cd3f0e9f4ee16571c17f"
+  },
+  {
+   "file": "wizard_small_175.png",
+   "role": "wizard_small",
+   "dpi_percent": 175,
+   "width": 116,
+   "height": 116,
+   "sha256": "80fe2e9e9a91bc294765adaf2be3726a245a451b41b1e56247481369ca84c721"
+  },
+  {
+   "file": "wizard_small_200.png",
+   "role": "wizard_small",
+   "dpi_percent": 200,
+   "width": 124,
+   "height": 124,
+   "sha256": "ccfc4f354f19569c6fb883db2dee44c43d26c42682d1f8516cad953c14c365ea"
+  },
+  {
+   "file": "wizard_small_225.png",
+   "role": "wizard_small",
+   "dpi_percent": 225,
+   "width": 143,
+   "height": 143,
+   "sha256": "d0440723eb7f2b42c9aca5b8c8046a0e8f12f25572b4ff60177e470374f58560"
+  },
+  {
+   "file": "wizard_small_250.png",
+   "role": "wizard_small",
+   "dpi_percent": 250,
+   "width": 159,
+   "height": 159,
+   "sha256": "52fb12aaad2bb08fdc0745f8528e4c52d8244f4feacc9169353398d79895f4c9"
+  }
+ ]
+}

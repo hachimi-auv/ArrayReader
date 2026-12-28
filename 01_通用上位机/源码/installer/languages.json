@@ -5,7 +5,7 @@
    "active_language": "chinesesimplified",
    "code": "zh-CN",
    "display_name": "简体中文",
-   "messages_file": "compiler:Languages\\ChineseSimplified.isl"
+   "messages_file": "ChineseSimplified.isl"
   },
   {
    "active_language": "english",
@@ -16,5 +16,6 @@
  ],
  "language_file": "install_language.txt",
  "upgrade_override_file": "language_override.txt",
- "user_scope": "{localappdata}\\ArrayLab\\ArrayReader"
+ "user_scope": "{localappdata}\\ArrayLab\\ArrayReader",
+ "installer_note": "简体中文使用 installer 目录内 ChineseSimplified.isl（取自 jrsoftware/issrc is-6_7_3 Unofficial 翻译，6.5.0+ 消息；本机编译器 Languages 不含简体中文）；English 使用 compiler:Default.isl。"
 }

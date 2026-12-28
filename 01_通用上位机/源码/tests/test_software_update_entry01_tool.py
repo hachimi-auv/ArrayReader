@@ -193,15 +193,15 @@ def test_prepare_sign_verify_renew_rotation_preflight():
         except T.ReleaseError as exc:
             assert exc.code == "asset_changed"
         inst1.write_bytes(original)
-        # ZH: 生成 1.2.3，用新钥签目录；旧钥信任只验证旧目录，合并信任验证过渡。 EN: Build 1.2.3 and sign with new key; old-only trust verifies only the old catalog, merged trust verifies the transition.
-        stage3 = p / "release-1.2.3"
-        inst3, port3 = _release_files(stage3, "1.2.3")
+        # ZH: 生成 1.4.0，用新钥签目录；旧钥信任只验证旧目录，合并信任验证过渡。 EN: Build 1.4.0 and sign with new key; old-only trust verifies only the old catalog, merged trust verifies the transition.
+        stage3 = p / "release-1.4.0"
+        inst3, port3 = _release_files(stage3, "1.4.0")
         merged = p / "merged.trust.json"
         mg = T.merge_trust(trust1, [key2], merged)
         assert len(mg["keys"]) == 2 and S.load_software_trust(merged)["keys"].keys() == {"software-key-one", "software-key-two"}
         assert T.verify_signed(signed1, merged)["ok"]
-        draft3 = stage3 / "pending-stable-1.2.3.json"
-        T.prepare_draft(draft3, channel="stable", version="1.2.3", sequence=3, installer=str(inst3), portable=str(port3),
+        draft3 = stage3 / "pending-stable-1.4.0.json"
+        T.prepare_draft(draft3, channel="stable", version="1.4.0", sequence=3, installer=str(inst3), portable=str(port3),
                         notes_zh="过渡版本", notes_en="Transition version", previous=signed_renew, trust_file=merged, environment="production")
         signed3 = stage3 / "stable.json"
         r3 = _sign(draft3, key2, merged, signed3, pass2)
@@ -227,17 +227,17 @@ def test_prepare_sign_verify_renew_rotation_preflight():
                                                                     "beta": {"url": None, "planned_url": "https://example.invalid/beta.json", "launched": False}}}), encoding="utf-8")
         cand = p / "candidate"; (cand / "_internal" / "resources").mkdir(parents=True)
         (cand / "ArrayReader.exe").write_bytes(b"MZ dummy candidate")
-        (cand / "_internal" / "resources" / "build_info.json").write_text(json.dumps({"schema": 1, "product": "ArrayReader", "version": "1.2.3"}), encoding="utf-8")
+        (cand / "_internal" / "resources" / "build_info.json").write_text(json.dumps({"schema": 1, "product": "ArrayReader", "version": "1.4.0"}), encoding="utf-8")
         res = cand / "_internal" / "resources"
         (res / "software" / "trust").mkdir(parents=True)
         (res / "software" / "trust" / "software_production_trust.json").write_bytes(Path(trust2).read_bytes())
         (res / "software" / "sources.json").write_bytes(sources.read_bytes())
         import software_update_preflight as PF
-        rep = PF.preflight(trust_path=trust2, sources_path=sources, catalog_path=signed3, channel="stable", expected_version="1.2.3",
+        rep = PF.preflight(trust_path=trust2, sources_path=sources, catalog_path=signed3, channel="stable", expected_version="1.4.0",
                            candidate_dir=cand, installer_path=inst3, portable_path=port3)
         assert rep["formal_online_ready"] is True and rep["local_ready"] is True and rep["ok"] is True, (rep["checks"], rep["errors"])
         assert rep["online_live_verified"] is False and rep["checks"]["catalog_signature_uses_candidate_trust"] is True
-        rep_missing = PF.preflight(trust_path=trust2, sources_path=sources, catalog_path=signed3, channel="stable", expected_version="1.2.3")
+        rep_missing = PF.preflight(trust_path=trust2, sources_path=sources, catalog_path=signed3, channel="stable", expected_version="1.4.0")
         assert rep_missing["formal_online_ready"] is False and any("candidate" in e for e in rep_missing["errors"])
         prod = PF.preflight()
         assert prod["formal_online_ready"] is False and prod["checks"]["production_keys_present"] is True and prod["checks"]["official_channel_launched"] is True

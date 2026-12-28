@@ -1,6 +1,25 @@
 # ArrayReader update log
 
 
+## 1.3.0 · UI optimization 01/02/03 · 2026-12-28
+
+New rounded workbench and installer wizard (offline verification version; firmware versioned independently). This release adds UI optimization 01/02/03 and the small-window fix on top of 1.2.2, using the new 1.3.0 version number while preserving 1.2.2 and earlier published assets.
+
+### New and improved
+
+- Workspace tabs: stable view IDs in a single-row rounded tab strip with click, drag reorder, pin, close, reopen-closed, overflow menu and right-click menu; switching tabs never switches boards, restarts capture or resends commands; Ctrl+Tab held-cycle/release semantics, Ctrl+W, Ctrl+Shift+T, keyboard focus and accessible descriptions.
+- Rounded workbench and activity bar: when the sidebar is collapsed the rail becomes a separate rounded strip with a Devices restore entry; expanded it shares the outer rounded corner with the device tree; 44×43 hit targets, 44 pitch, 23 icons and frequency ordering; rounded central card and tabs, two-column welcome content, scrollable inspector, collapsible output and grouped status bar.
+- Stop All: separate from Stop Current, snapshots stable device keys plus capture-session/start identities when the menu opens; new boards, board swaps, same-board new sessions, lost targets or report-only changes cancel with re-confirmation guidance; stopping/unconfirmed entries are report-only and excluded from the stoppable count; per-board results and real STOP commands are preserved and Stop Current stays independent.
+- Bilingual top bar and narrow windows: allocates 520–1366 widths from actual fonts, icons and completed layout rectangles, prioritising source, target tail and Stop Current; search shrinks in stages, Theme/Help/Record/Start move into More as needed, and firmware keeps a short entry with full tooltip. English Commands and FWD/REV instrument wording are corrected; direction controls use Row TX / Col RX short labels with full tooltips.
+- Small-window fix: during demo/playback with background capture, an overflowing full background label becomes `Stop #9191 (BG)` / `停止 #9191（后台）`, with full tooltip/accessibility meaning and unchanged STOP; at 520×360 (including expanded logs) the bad-pixel count gets a separate footer area, the matrix note moves into Details and tooltips, and the colour scale/units/range stay visible with the 520×360 minimum window preserved.
+- Installer wizard: modern light bilingual wizard with rounded branded side/header images (seven DPI sizes, no baked text); fresh installs show Welcome and upgrades/repairs can return to the directory page; the options page reuses the native note and reflows by available height; the finish page replaces body text only on normal completion and preserves restart prompts; upgrade language, unchecked-by-default shortcut, silent/cancel and install-form semantics are retained.
+- Version and packaging: application version, version info, build manifest and manuals move to 1.3.0; local portable folder/ZIP, installer, run guides, release notes and SHA256SUMS were built; source/stage/extracted EXE self-checks pass 10/10 in zh-CN and en-US; workspace/simulated UI/bilingual/theme/branding/software-update/extensions regressions pass.
+
+### Boundaries
+
+- The installer was compiled with Inno Setup 6 but real install/upgrade/uninstall was not executed on a clean machine; packages are unsigned; native wizard DPI/silent/cancel/long-path, real hardware/USB-UART, mixed-DPI, physical keyboard/mouse and macOS/Linux remain for real-machine acceptance.
+- Software updates continue to use the existing software-only production key and live official Stable source; the locally signed Stable catalog still lists 1.2.2, so 1.3.0 online update prompts/downloads require the maintainer to sign and publish a new Stable catalog/attachments first.
+
 ## 1.2.2 · Software update entry · 2026-12-28
 
 Software update entry and pre-release small fixes (offline verification version; firmware versioned independently). This release packages the software update entry, independent consent, official/custom sources, software-only trust, install-form asset selection and offline maintainer tooling, plus pre-release target applicability, reading position and Chinese menu-input fixes.

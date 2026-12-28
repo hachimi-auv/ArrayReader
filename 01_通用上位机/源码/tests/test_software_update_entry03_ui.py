@@ -57,7 +57,7 @@ def test_reading_position_and_selection_survive_refresh():
                     loc = root / name; loc.mkdir(parents=True, exist_ok=True)
                     zh_lines = ["第%d项变更说明，供离屏阅读测试。" % i for i in range(1, length + 1)]
                     en_lines = ["Change number %d for the local reading test." % i for i in range(1, length + 1)]
-                    served = {"bytes": _served_envelope("1.3.0", 5, zh_lines, en_lines, "entry03-warning-old")}
+                    served = {"bytes": _served_envelope("1.4.0", 5, zh_lines, en_lines, "entry03-warning-old")}
                     def fetch(url):
                         return served["bytes"]
                     qs, svc = U._service(loc, trust=U.TRUST, official_sources=official, fetcher=fetch)
@@ -66,7 +66,7 @@ def test_reading_position_and_selection_survive_refresh():
                         w.set_language(lang, persist=False); w._apply_theme("graphite", persist=False)
                         svc.configure(allow_network=True); svc.check_async(manual=True); svc.wait_check(3.0)
                         dlg = U.UI.SoftwareUpdatesDialog(w); dlg.show(); U.T.pump(timeout=0.26); dlg._refresh_state(); U.T.pump(timeout=0.08)
-                        assert dlg._dec.get("state") == "update_available" and dlg._dec["target"]["version"] == "1.3.0", dlg._dec
+                        assert dlg._dec.get("state") == "update_available" and dlg._dec["target"]["version"] == "1.4.0", dlg._dec
                         assert dlg.warnings.text().strip(), "warning text must be exercised"
                         outer = dlg._detail_scroll.verticalScrollBar(); inner = dlg.notes.verticalScrollBar()
                         outer.setValue(outer.maximum())
@@ -98,15 +98,15 @@ def test_reading_position_and_selection_survive_refresh():
                         # ZH: 在一个组合上换目标，再切未开通通道，验证真正变化会替换并清空旧内容。
                         # EN: On one combination change the target, then switch to an unopened channel, proving real changes replace/clear old content.
                         if name == "zh-CN_1366_16":
-                            new_zh = ["新目标 1.4.0 的第一条说明。", "新目标第二条说明。"] * 8
-                            new_en = ["New target 1.4.0 note one.", "New target note two."] * 8
-                            served["bytes"] = _served_envelope("1.4.0", 6, new_zh, new_en, "entry03-warning-new")
+                            new_zh = ["新目标 1.5.0 的第一条说明。", "新目标第二条说明。"] * 8
+                            new_en = ["New target 1.5.0 note one.", "New target note two."] * 8
+                            served["bytes"] = _served_envelope("1.5.0", 6, new_zh, new_en, "entry03-warning-new")
                             svc.check_async(manual=True); svc.wait_check(3.0); U.T.pump(timeout=0.3); dlg._refresh_state(); U.T.pump(timeout=0.1)
-                            assert "1.4.0" in dlg.detail.text() and "新目标 1.4.0" in dlg.notes.toPlainText(), dlg.notes.toPlainText()[:200]
-                            assert "1.3.0" not in dlg.detail.text() and "第1项变更说明" not in dlg.notes.toPlainText()
+                            assert "1.5.0" in dlg.detail.text() and "新目标 1.5.0" in dlg.notes.toPlainText(), dlg.notes.toPlainText()[:200]
+                            assert "1.4.0" not in dlg.detail.text() and "第1项变更说明" not in dlg.notes.toPlainText()
                             assert "entry03-warning-new" in dlg.warnings.text() and "entry03-warning-old" not in dlg.warnings.text()
                             dlg.grab().save(str(SCREEN / "notes_new_target_zh-CN_1366.png"))
-                            row["target_changed"] = {"detail_has_1.4.0": True, "notes_have_new_text": True, "old_text_removed": True, "warning_updated": True}
+                            row["target_changed"] = {"detail_has_1.5.0": True, "notes_have_new_text": True, "old_text_removed": True, "warning_updated": True}
                             dlg.channel.setCurrentIndex(1); U.T.pump(timeout=0.3); dlg._refresh_state(); U.T.pump(timeout=0.1)
                             assert dlg._dec.get("state") == "no_source" and dlg._dec.get("target") is None
                             assert dlg.detail.text() == "" and dlg.notes.toPlainText() == "" and dlg.warnings.text() == ""

@@ -22,10 +22,10 @@ from PySide6.QtGui import (QAction, QColor, QFont, QKeySequence, QShortcut, QPai
                            QPixmap, QImage, QGuiApplication, QDesktopServices, QIcon, QBrush)
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QGridLayout, QPushButton, QLabel, QFrame, QSplitter, QTreeWidget, QTreeWidgetItem,
-    QPlainTextEdit, QComboBox, QCheckBox, QSlider, QStackedWidget, QScrollArea, QListWidget,
+    QPlainTextEdit, QTextEdit, QComboBox, QCheckBox, QSlider, QStackedWidget, QScrollArea, QListWidget,
     QListWidgetItem, QFileDialog, QDialog, QLineEdit, QTableWidget, QTableWidgetItem,
     QTextBrowser, QDoubleSpinBox, QSpinBox, QToolButton, QMenu, QHeaderView,
-    QAbstractItemView, QFormLayout, QSizePolicy)
+    QAbstractItemView, QFormLayout, QSizePolicy, QAbstractSpinBox)
 
 from .. import protocol as P
 from .. import r16
@@ -45,7 +45,10 @@ from ..components import (ComponentManager, ComponentError, fetch_component_cata
                           firmware_version_bounds)
 from .theme import (load_all as load_themes, theme_names, resolve, icon,
                     stylesheet as theme_qss)
-from .widgets import HeatmapWidget, LinePlot
+from .widgets import HeatmapWidget, LinePlot, ElidedLabel
+from .workspace import (WorkspaceModel, WorkspaceTabs, RailButton, VIEW_ORDER, VIEW_PAGE, view_icon,
+                        RAIL_BUTTON_WIDTH, RAIL_BUTTON_HEIGHT, RAIL_ICON_SIZE, RAIL_BUTTON_GAP,
+                        RAIL_PITCH, RAIL_CARD_WIDTH, RAIL_CARD_MARGIN_X, RAIL_CARD_MARGIN_Y)
 from ..version import APP_NAME, APP_VERSION, PROTOCOL_VERSION, ORGANIZATION
 from ..brand_contract import BRAND_SYMBOL, wordmark_for_background
 from .branding import BrandImageCache
@@ -84,6 +87,10 @@ PAGE_WELCOME, PAGE_HEAT, PAGE_TREND, PAGE_CAL, PAGE_REC, PAGE_HEALTH, PAGE_DIAG,
 PAGE_NAMES = [_tr("msg.79cc871ca992"), _tr("msg.bc43f84d3913"), _tr("msg.376df657e6c7"), _tr("msg.a2ae3ee8e5d2"), _tr("msg.9058a1c2c59e"), _tr("msg.28ff5ffe95bb"), _tr("msg.e0b478941707"), _tr("msg.77cbfc012be0"), _tr("msg.adf465ebf0e6"), _tr("ui.extensions.title")]
 PAGE_TITLES = [_tr("msg.79cc871ca992"), _tr("msg.66606228cf51"), _tr("msg.d261a2c42b5c"), _tr("msg.992ad26bdbfa"), _tr("msg.014a69a35799"), _tr("msg.de62d2da5d06"),
                _tr("msg.e0b478941707"), _tr("msg.7cd8dfb23fa9"), _tr("msg.adf465ebf0e6"), _tr("ui.extensions.title")]
+# ZH: 页签显示名使用较短名称（记录/标定/诊断/固件），与页面完整标题分离且仍用稳定消息 ID。
+# EN: Tab labels use shorter names (Records/Calibration/Diagnostics/Firmware) separate from full page titles while still keyed by stable message IDs.
+WORKSPACE_TITLES = [PAGE_TITLES[0], PAGE_TITLES[1], PAGE_TITLES[2], PAGE_NAMES[3], PAGE_NAMES[4],
+                    PAGE_TITLES[5], PAGE_NAMES[6], PAGE_NAMES[7], PAGE_NAMES[8], PAGE_NAMES[9]]
 
 STATE_CN = {
     "idle": _tr("msg.c51d50bc7305"), "starting": _tr("msg.7e0798ca5201"), "waiting_first": _tr("msg.296088b7cb72"),
@@ -93,6 +100,9 @@ STATE_CN = {
 TEMP_STATUS_CN = {0: _tr("msg.ad385d382a9a"), 1: _tr("msg.fb0309dda465"), 2: _tr("msg.38093d864b7e"), 3: _tr("msg.92ef5e7e19e1"), 4: _tr("msg.3f576cf3135a"),
                   5: _tr("msg.f62884129e00"), 6: _tr("msg.1354374f768e"), -1: _tr("msg.1895545a3c86")}
 TEMP_KIND_NAME = {1: _tr("msg.c8b5d759d78d"), 2: _tr("msg.8f4d904f89f6"), 3: _tr("msg.e9863004f345"), 4: _tr("msg.31bfce0c0b64"), 5: _tr("msg.a2f2c9ecfff2")}
+# ZH: 热图控件低于该逻辑高度时，把坏点数量放入独立页脚标签，并把次要矩阵说明移入详情与提示。
+# EN: Below this logical heat-widget height the bad-pixel count moves to a dedicated footer label and the secondary matrix note moves into details and tooltips.
+HEAT_FOOTER_COMPACT_BELOW = 180
 
 
 def fmt_time(ts=None) -> str:
@@ -127,7 +137,12 @@ class MainWindow(QMainWindow):
         chosen_lang, self.language_source = _i18n.choose_startup_language(
             saved=saved_lang, installer=self._read_installer_language(),
             system=QLocale.system().name(), forced=language, override=ov)
+        old_global_lang = _i18n.current_language()
         _i18n.set_language(chosen_lang)
+        if old_global_lang != chosen_lang:
+            # ZH: 多窗口/测试进程切换过语言后，新窗口按选定语言刷新模块级显示词表，避免沿用上一种语言。
+            # EN: After another window/test process switched language, refresh module display tables for the newly chosen language instead of keeping the previous language.
+            _i18n.retranslate_module_globals(old_global_lang)
         if self.language_source == 'override' and language is None:
             # ZH: 升级时勾选“同时修改应用语言”的明确意愿 → 写为显式偏好并消费一次性文件。
             # EN: Explicit installer upgrade choice → persist as saved preference, consume one-shot file.
@@ -214,6 +229,11 @@ class MainWindow(QMainWindow):
         self._draw_times = deque(maxlen=300)
         self._tick_n = 0
         self._closed = False
+        self._mru_cycle = None
+        self._mru_cycling = False
+        self._mru_filter_installed = False
+        self._board_view_state = {}
+        self._unread_count = 0
         self._help_entries = []
         self._help_loaded = False
         self._help_current_id = None
@@ -228,6 +248,13 @@ class MainWindow(QMainWindow):
             self._log("WARN", _tr("msg.e848ddd48253"), self._theme_resource_warning)
         self._restore_settings()
         self._bind_shortcuts()
+        try:
+            app = QApplication.instance()
+            if app is not None:
+                app.installEventFilter(self)
+                self._mru_filter_installed = True
+        except Exception:
+            self._mru_filter_installed = False
         self._apply_theme(self.theme_id, persist=False)
         self._load_help_index()
         self._refresh_fw_view()
@@ -372,11 +399,17 @@ class MainWindow(QMainWindow):
         top.addWidget(self.logo_btn)
         self.badge = self._label(_tr("msg.211357d22f4d"), "badge")
         self.badge.setToolTip(_tr("msg.694ddcdc9a62"))
-        top.addWidget(self.badge)
+        top.addStretch(1)
         self.search_btn = self._btn(top, _tr("msg.f339b6438fd1"), "search",
                                     _tr("msg.c566fd18de95"), lambda: self._open_palette(), "paletteButton")
+        self.search_btn.setMinimumWidth(150)
+        self.search_btn.setMaximumWidth(420)
+        self.search_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        top.setStretchFactor(self.search_btn, 1)
         top.addStretch(1)
+        top.addWidget(self.badge)
         self.cur_label = self._label("", "small")
+        self.cur_label.setMaximumWidth(280)
         top.addWidget(self.cur_label)
         self.top_version = QPushButton("")
         self.top_version.setObjectName("link")
@@ -386,96 +419,168 @@ class MainWindow(QMainWindow):
         self.top_version.setMaximumWidth(230)
         top.addWidget(self.top_version)
         self.main_btn = self._btn(top, _tr("msg.79cc871ca992"), "play", _tr("msg.3d1d2d6aefc5"), self._main_action, "mainAction")
+        self.stop_all_btn = QToolButton()
+        self.stop_all_btn.setObjectName("stopAll")
+        self.stop_all_btn.setProperty("icon_name", "stop_all")
+        self.stop_all_btn.setIcon(icon("stop_all", self.colors.get("text", "#222222")))
+        self.stop_all_btn.setIconSize(QSize(16, 16))
+        self.stop_all_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.stop_all_btn.setText(_tr("ui.capture.stop_all"))
+        self.stop_all_btn.setToolTip(_tr("ui.capture.stop_all_tip"))
+        self.stop_all_btn.setAccessibleName(_tr("ui.capture.stop_all"))
+        self.stop_all_btn.clicked.connect(self._show_stop_all_menu)
+        top.addWidget(self.stop_all_btn)
         self.record_btn = self._btn(top, _tr("msg.9058a1c2c59e"), "record", _tr("msg.02b32285aa34"), self._toggle_record)
         self.theme_btn = self._btn(top, _tr("msg.e848ddd48253"), "palette", _tr("msg.9656266a95ee"), self._open_theme_picker)
-        self.help_btn = self._btn(top, _tr("msg.bf939021425b"), "help", _tr("msg.d96a96b619b4"), self._context_help)
+        self.help_btn = self._btn(top, "", "help", _tr("msg.d96a96b619b4"), self._context_help)
+        self.help_btn.setAccessibleName(_tr("msg.bf939021425b"))
+        self.help_btn.setMinimumWidth(32)
+        self.top_more_btn = QToolButton()
+        self.top_more_btn.setObjectName("topMore")
+        self.top_more_btn.setProperty("icon_name", "more")
+        self.top_more_btn.setIcon(icon("more", self.colors.get("text", "#222222")))
+        self.top_more_btn.setIconSize(QSize(16, 16))
+        self.top_more_btn.setToolButtonStyle(Qt.ToolButtonIconOnly)
+        self.top_more_btn.setToolTip(_tr("ui.top.more_tip"))
+        self.top_more_btn.setAccessibleName(_tr("ui.top.more_tip"))
+        self.top_more_btn.clicked.connect(self._show_top_more_menu)
+        self.top_more_btn.setVisible(False)
+        self.top_hidden = set()
+        self._top_fit_sig = None
+        self._top_search_mode = "full"
+        self._main_bg_variants = None
+        self._main_bg_mode = "full"
+        self._main_bg_state = None
+        self._heat_compact = False
+        top.addWidget(self.top_more_btn)
         outer.addWidget(self.top)
 
         # ---- body | ZH:  -  -  身体
         body = QHBoxLayout()
-        body.setContentsMargins(0, 0, 0, 0)
+        body.setContentsMargins(4, 4, 4, 4)
         body.setSpacing(0)
+        self.body_layout = body
         outer.addLayout(body, 1)
 
-        # activity rail | ZH: 活动轨道
+        # ZH: 活动栏使用同一组几何常量；页面数组保持原页顺序，视觉按使用频率重排。
+        # EN: The rail uses one geometry source; the page array keeps page order while the visual order prioritises frequent entries.
         self.rail = QFrame()
         self.rail.setObjectName("rail")
-        self.rail.setFixedWidth(46)
+        self.rail.setFixedWidth(RAIL_CARD_WIDTH)
+        self.rail.setProperty("merged", False)
         rl = QVBoxLayout(self.rail)
-        rl.setContentsMargins(0, 4, 0, 4)
-        rl.setSpacing(1)
+        rl.setContentsMargins(RAIL_CARD_MARGIN_X, RAIL_CARD_MARGIN_Y, RAIL_CARD_MARGIN_X, RAIL_CARD_MARGIN_Y)
+        rl.setSpacing(RAIL_BUTTON_GAP)
         self.rail_buttons = []
         rail_icons = ["logo", "map", "wave", "calib", "records", "temp", "log", "shield", "help"]
         rail_tips = [_tr("msg.21ffed0040a2"), _tr("msg.66606228cf51"), _tr("msg.d261a2c42b5c"), _tr("msg.992ad26bdbfa"), _tr("msg.014a69a35799"),
                      _tr("msg.770bc7341ab1"), _tr("msg.e0b478941707"), _tr("msg.7cd8dfb23fa9"), _tr("msg.bf939021425b")]
         for i, (ic, tip) in enumerate(zip(rail_icons, rail_tips)):
-            b = QPushButton()
-            b.setObjectName("railButton")
-            b.setCheckable(True)
-            b.setFixedSize(44, 42)
+            b = RailButton(ic)
             b.setProperty("icon_name", ic)
             b.setIcon(icon(ic, self.colors.get("text", "#222222")))
-            b.setIconSize(QSize(21, 21))
+            b.setIconSize(QSize(RAIL_ICON_SIZE, RAIL_ICON_SIZE))
             b.setToolTip(tip)
             b.setAccessibleName(tip)
             b.clicked.connect(lambda checked=False, page=i: self._set_page(page))
-            rl.addWidget(b)
             self.rail_buttons.append(b)
-        self.rail_extensions = QPushButton()
-        self.rail_extensions.setObjectName("railButton")
-        self.rail_extensions.setCheckable(True)
-        self.rail_extensions.setFixedSize(44, 42)
-        self.rail_extensions.setProperty("icon_name", "extensions")
+        self.rail_extensions = RailButton("extensions")
         self.rail_extensions.setIcon(icon("extensions", self.colors.get("text", "#222222")))
-        self.rail_extensions.setIconSize(QSize(21, 21))
+        self.rail_extensions.setIconSize(QSize(RAIL_ICON_SIZE, RAIL_ICON_SIZE))
         self.rail_extensions.setToolTip(_tr("ui.extensions.title"))
         self.rail_extensions.setAccessibleName(_tr("ui.extensions.title"))
         self.rail_extensions.clicked.connect(lambda checked=False: self._set_page(PAGE_EXTENSIONS))
-        rl.addWidget(self.rail_extensions)
-        rl.addStretch(1)
-        self.rail_settings = QPushButton()
-        self.rail_settings.setObjectName("railButton")
-        self.rail_settings.setFixedSize(44, 42)
-        self.rail_settings.setProperty("icon_name", "settings")
+        self.rail_layout = rl
+        self.rail_more = RailButton("more")
+        self.rail_more.setCheckable(False)
+        self.rail_more.setIcon(icon("more", self.colors.get("text", "#222222")))
+        self.rail_more.setToolTip(_tr("ui.rail.more"))
+        self.rail_more.setAccessibleName(_tr("ui.rail.more"))
+        self.rail_more.clicked.connect(self._show_rail_more)
+        self.rail_settings = RailButton("settings")
+        self.rail_settings.setCheckable(False)
         self.rail_settings.setIcon(icon("settings", self.colors.get("text", "#222222")))
-        self.rail_settings.setIconSize(QSize(20, 20))
         self.rail_settings.setToolTip(_tr("msg.07ea2267ad15"))
         self.rail_settings.clicked.connect(self._open_theme_picker)
+        self._rail_page_buttons = list(self.rail_buttons) + [self.rail_extensions]
+        self._rail_priority = [1, 2, 4, 5, 3, 0, 9, 6, 7, 8]
+        for page in self._rail_priority:
+            rl.addWidget(self._rail_page_buttons[page])
+        rl.addWidget(self.rail_more)
+        rl.addStretch(1)
         rl.addWidget(self.rail_settings)
+        self.rail.setVisible(False)
+        self.rail.installEventFilter(self)
+        self._rail_hidden = []
         body.addWidget(self.rail)
 
-        # main horizontal splitter (side + right) | ZH: 主水平分离器（侧面+右侧）
+        # ZH: 水平分隔器保留拖动能力；外层宿主在侧栏收起时提供 4px 间隙，展开时让活动栏与设备树共边。
+        # EN: The horizontal splitter keeps drag support; its host exposes a 4px gap when the sidebar is hidden and lets rail/sidebar share an edge when expanded.
         self.hsplit = QSplitter(Qt.Horizontal)
-        self.hsplit.setHandleWidth(2)
+        self.hsplit.setObjectName("hsplit")
+        self.hsplit.setHandleWidth(4)
         self.hsplit.setChildrenCollapsible(False)
-        body.addWidget(self.hsplit, 1)
+        self.split_host = QWidget()
+        self.split_host.setObjectName("splitHost")
+        split_lay = QHBoxLayout(self.split_host)
+        split_lay.setContentsMargins(0, 0, 0, 0)
+        split_lay.setSpacing(0)
+        self.split_host_layout = split_lay
+        split_lay.addWidget(self.hsplit)
+        body.addWidget(self.split_host, 1)
         self._build_sidebar()
 
         right = QWidget()
+        right.setObjectName("workspaceCard")
+        self.workspace_card = right
         rlay = QVBoxLayout(right)
         rlay.setContentsMargins(0, 0, 0, 0)
         rlay.setSpacing(0)
         self.hsplit.addWidget(right)
         self.hsplit.setStretchFactor(1, 1)
 
-        header = QHBoxLayout()
-        header.setContentsMargins(10, 4, 8, 3)
+        # ZH: 旧页头标签保留对象与消息绑定以兼容测试/无障碍，但不再显示重复大标题；中央顶部改为编辑器页签栏。
+        # EN: Legacy header labels keep their objects and message bindings for tests/accessibility, but the duplicate big title is hidden; the editor tab strip replaces it.
         self.page_title = self._label(PAGE_TITLES[0], "heading")
-        header.addWidget(self.page_title)
+        self.page_title.setVisible(False)
         self.page_sub = self._label("", "small")
         self.page_sub.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        header.addWidget(self.page_sub, 1)
-        self.help_inline = self._btn(header, _tr("msg.9be774c9f42e"), None, _tr("msg.335eb79e60ab"), self._context_help, "link")
-        rlay.addLayout(header)
+        self.page_sub.setVisible(False)
+        self.help_inline = self._btn(None, _tr("msg.9be774c9f42e"), None, _tr("msg.335eb79e60ab"), self._context_help, "link")
+        self.help_inline.setVisible(False)
+        self._workspace_model = WorkspaceModel(VIEW_ORDER)
+        self.workspace = WorkspaceTabs(self._workspace_model, right, title_for=self._workspace_title)
+        self.workspace.setObjectName("workspaceTabs")
+        self.workspace.viewRequested.connect(self._on_workspace_view_requested)
+        self.workspace.stateChanged.connect(self._on_workspace_state_changed)
+        self.side_restore_btn = QToolButton()
+        self.side_restore_btn.setObjectName("sideRestore")
+        self.side_restore_btn.setProperty("icon_name", "panel")
+        self.side_restore_btn.setIcon(icon("panel", self.colors.get("text", "#222222")))
+        self.side_restore_btn.setIconSize(QSize(16, 16))
+        self.side_restore_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.side_restore_btn.setText(_tr("ui.sidebar.expand"))
+        self.side_restore_btn.setToolTip(_tr("ui.sidebar.expand_tip"))
+        self.side_restore_btn.setAccessibleName(_tr("ui.sidebar.expand"))
+        self.side_restore_btn.clicked.connect(self._toggle_side)
+        self.side_restore_btn.setVisible(False)
+        self.workspace.layout().insertWidget(0, self.side_restore_btn)
+        rlay.addWidget(self.workspace)
 
         self.vsplit = QSplitter(Qt.Vertical)
+        self.vsplit.setObjectName("vsplit")
         self.vsplit.setHandleWidth(3)
         self.vsplit.setChildrenCollapsible(False)
         rlay.addWidget(self.vsplit, 1)
 
         self.stack = QStackedWidget()
+        self.stack.setObjectName("workspaceStack")
         self.vsplit.addWidget(self.stack)
         self._build_pages()
+        for _i in range(self.stack.count()):
+            _page = self.stack.widget(_i)
+            _page.setProperty("workspacePage", True)
+            _page.setAttribute(Qt.WA_StyledBackground, True)
         self._build_log_panel()
         self.vsplit.setStretchFactor(0, 1)
         self.vsplit.setSizes([560, 120])
@@ -486,12 +591,15 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ sidebar | ZH: ------------------------------------------------------------------ 侧边栏
     def _build_sidebar(self):
         self.side = QWidget()
+        self.side.setObjectName("sidePanel")
+        self.side.setProperty("merged", False)
+        self.side.setAttribute(Qt.WA_StyledBackground, True)
         self.side.setMinimumWidth(215)
         self.side.setMaximumWidth(360)
         sl = QVBoxLayout(self.side)
         sl.setContentsMargins(8, 4, 8, 6)
         sl.setSpacing(4)
-        sl.addWidget(self._label(_tr("msg.01f2c16cda65"), "small"))
+        sl.addWidget(self._label(_tr("msg.01f2c16cda65"), "section"))
         self.tree = QTreeWidget()
         self.tree.setHeaderHidden(True)
         self.tree.setIndentation(12)
@@ -514,13 +622,13 @@ class MainWindow(QMainWindow):
         sl.addWidget(self.ext_discovery_note)
 
         row = QHBoxLayout()
-        self.btn_experience = QPushButton(_tr("msg.32486aa113e6"))
+        self.btn_experience = QPushButton(_tr("ui.sidebar.offline_tour"))
         self.btn_experience.setObjectName("primary")
         self.btn_experience.setToolTip(_tr("msg.61b42af9cfe2"))
         self.btn_experience.clicked.connect(self._experience_offline)
         row.addWidget(self.btn_experience)
         self.btn_add_sim = QToolButton()
-        self.btn_add_sim.setText(_tr("msg.3afa04ba8d4e"))
+        self.btn_add_sim.setText(_tr("ui.sidebar.add_sim"))
         self.btn_add_sim.setPopupMode(QToolButton.InstantPopup)
         menu = QMenu(self.btn_add_sim)
         for label, preset in ((_tr("msg.521946ca0df8"), "l1_usb1"), (_tr("msg.081b0b0c8487"), "l1_usb2"),
@@ -535,29 +643,35 @@ class MainWindow(QMainWindow):
         sl.addLayout(row)
 
         row2 = QHBoxLayout()
-        self.btn_connect_serial = QPushButton(_tr("msg.3666ebc46463"))
+        self.btn_connect_serial = QPushButton(_tr("ui.sidebar.connect"))
         self.btn_connect_serial.setToolTip(_tr("msg.cbfa5db3c521"))
         self.btn_connect_serial.clicked.connect(self._open_device_dialog)
         row2.addWidget(self.btn_connect_serial)
-        self.btn_open_record = QPushButton(_tr("msg.6b24219aab3a"))
+        self.btn_open_record = QPushButton(_tr("ui.sidebar.open_record"))
         self.btn_open_record.clicked.connect(self._open_record_dialog)
         row2.addWidget(self.btn_open_record)
         sl.addLayout(row2)
 
-        row3 = QHBoxLayout()
-        row3.addWidget(self._label(_tr("msg.b7518ad52fb7"), "small"))
+        # ZH: 次要示例收进“示例…”菜单，连接与记录等常用操作保持常驻。
+        # EN: Secondary samples live in the Examples menu while frequent Connect/Records actions stay visible.
+        self.btn_demos = QToolButton()
+        self.btn_demos.setObjectName("demoMenu")
+        self.btn_demos.setText(_tr("ui.sidebar.examples"))
+        self.btn_demos.setToolTip(_tr("ui.sidebar.examples_tip"))
+        self.btn_demos.setAccessibleName(_tr("ui.sidebar.examples"))
+        self.btn_demos.setPopupMode(QToolButton.InstantPopup)
+        demo_menu = QMenu(self.btn_demos)
         for nm, fn in ((_tr("msg.5181316d90b6"), "dialogue.bin"), (_tr("msg.638b70041b8d"), "sim_2x3_both.bin"),
                        (_tr("msg.5b1268fc8c6f"), "sim_24x40_both.bin")):
-            b = QPushButton(nm)
-            b.setObjectName("link")
-            b.setToolTip(_tr("msg.c46897c4eeef") + fn + _tr("msg.59cb97b40780"))
-            b.clicked.connect(lambda checked=False, f=fn: self.open_demo_named(f))
-            row3.addWidget(b)
-        sl.addLayout(row3)
+            act = demo_menu.addAction(nm)
+            act.setToolTip(_tr("msg.c46897c4eeef") + fn + _tr("msg.59cb97b40780"))
+            act.triggered.connect(lambda checked=False, f=fn: self.open_demo_named(f))
+        self.btn_demos.setMenu(demo_menu)
+        sl.addWidget(self.btn_demos, 0, Qt.AlignLeft)
         self.side_info = self._label(_tr("msg.999955a9ec32"), "tiny")
         self.side_info.setWordWrap(True)
         sl.addWidget(self.side_info)
-        sl.addWidget(self._label(_tr("msg.c67aa9f06d5c"), "small"))
+        sl.addWidget(self._label(_tr("msg.c67aa9f06d5c"), "section"))
         form = QGridLayout()
         form.setHorizontalSpacing(4)
         form.addWidget(QLabel(_tr("msg.ed0eea8f20ba")), 0, 0)
@@ -575,8 +689,10 @@ class MainWindow(QMainWindow):
         self.single_check = QCheckBox(_tr("msg.fe8c4f4db264"))
         form.addWidget(self.single_check, 1, 0, 1, 2)
         self.dir_combo = QComboBox()
-        self.dir_combo.addItem(_tr("msg.c92dadaea3a4"), 1)
-        self.dir_combo.addItem(_tr("msg.9026edbc8654"), 2)
+        # ZH: 窄控件用简明方向缩写，完整说明（行发列收/反向）放在当前方向提示中。
+        # EN: Narrow control uses concise direction abbreviations while the full explanation stays in the current-direction tooltip.
+        self.dir_combo.addItem(_tr("ui.controls.dir.fwd_short"), 1)
+        self.dir_combo.addItem(_tr("ui.controls.dir.rev_short"), 2)
         self.dir_combo.currentIndexChanged.connect(self._dir_changed)
         form.addWidget(self.dir_combo, 1, 2, 1, 2)
         sl.addLayout(form)
@@ -585,17 +701,18 @@ class MainWindow(QMainWindow):
         sl.addWidget(self.sim_hint)
         self.hsplit.addWidget(self.side)
         self.hsplit.setStretchFactor(1, 1)
-        self.hsplit.setSizes([248, 1000])
+        self.hsplit.setSizes([260, 1000])
 
     # ------------------------------------------------------------------ log + status | ZH: ------------------------------------------------------------------ 日志+状态
     def _build_log_panel(self):
         self.logframe = QFrame()
         self.logframe.setObjectName("log")
         ll = QVBoxLayout(self.logframe)
-        ll.setContentsMargins(4, 2, 4, 2)
+        ll.setContentsMargins(8, 2, 8, 8)
         ll.setSpacing(1)
         head = QHBoxLayout()
-        head.addWidget(self._label(_tr("msg.ded698ae1e7e"), "small"))
+        head.setSpacing(4)
+        head.addWidget(self._label(_tr("msg.ded698ae1e7e"), "panelTab"))
         self.log_filter = QComboBox()
         self.log_filter.addItems([_tr("msg.778fc8f99453"), _tr("msg.7da9db841b34")])
         self.log_filter.currentIndexChanged.connect(self._rebuild_log_view)
@@ -604,11 +721,12 @@ class MainWindow(QMainWindow):
         self.log_unread = self._label("", "tiny")
         head.addWidget(self.log_unread)
         for text, tip, cb in ((_tr("msg.4edd1d00875d"), _tr("msg.8f0e75da63ef"), self._copy_log),
-                              (_tr("msg.84fcd70d4280"), _tr("msg.8cc29e850a05"), self._clear_log),
                               (_tr("msg.188896795f1d"), _tr("msg.1bc914a3714a"), self._export_log),
-                              (_tr("msg.5d5815647c76"), _tr("msg.c1ec11ca03a9"), self._toggle_log)):
+                              (_tr("msg.84fcd70d4280"), _tr("msg.8cc29e850a05"), self._clear_log),
+                              (_tr("msg.5d5815647c76"), _tr("ui.log.collapse_panel"), self._toggle_log)):
             b = QPushButton(text)
             b.setToolTip(tip)
+            b.setAccessibleName(tip)
             b.clicked.connect(lambda checked=False, c=cb: c())
             head.addWidget(b)
         ll.addLayout(head)
@@ -618,8 +736,26 @@ class MainWindow(QMainWindow):
         self.log.setMinimumHeight(28)
         ll.addWidget(self.log, 1)
         self.vsplit.addWidget(self.logframe)
+        # ZH: 折叠后的输出条保留未读数与恢复入口；只有输出时才显示，不虚构终端等栏目。
+        # EN: The collapsed output bar keeps the unread count and a restore entry; it only appears for output and invents no terminal columns.
+        self.logbar = QFrame()
+        self.logbar.setObjectName("logBar")
+        self.logbar.setFixedHeight(26)
+        lb = QHBoxLayout(self.logbar)
+        lb.setContentsMargins(8, 0, 6, 0)
+        lb.setSpacing(4)
+        lb.addWidget(self._label(_tr("msg.ded698ae1e7e"), "panelTab"))
+        self.logbar_label = ElidedLabel(_tr("ui.log.no_unread"))
+        self.logbar_label.setObjectName("small")
+        lb.addWidget(self.logbar_label, 1)
+        self.log_show_btn = QPushButton(_tr("ui.log.show_panel"))
+        self.log_show_btn.setToolTip(_tr("ui.log.show_panel"))
+        self.log_show_btn.setAccessibleName(_tr("ui.log.show_panel"))
+        self.log_show_btn.clicked.connect(self._toggle_log)
+        lb.addWidget(self.log_show_btn)
+        self.logbar.setVisible(False)
+        self.vsplit.addWidget(self.logbar)
         self.log_choice = None
-
     def _build_statusbar(self):
         self.statusbar = QFrame()
         self.statusbar.setObjectName("status")
@@ -634,25 +770,37 @@ class MainWindow(QMainWindow):
         self.sb_update.setCursor(Qt.PointingHandCursor)
         sb.addWidget(self.sb_update)
         self.sb_items = {}
-        for name in ("board", "proto", "mode", "request", "rate", "recv", "draw", "gap", "record"):
-            lab = QLabel("—")
+
+        def add_item(name, text="—"):
+            # ZH: 状态栏条目按名字保存，便于保留既有语义与测试引用。
+            # EN: Status items are kept by name so existing semantics and test references remain intact.
+            lab = QLabel(text)
             lab.setObjectName("sb_" + name)
             sb.addWidget(lab)
             self.sb_items[name] = lab
+            return lab
+
+        # ZH: 左组优先目标、来源、运行状态（含数据年龄/异常）、录制与常驻更新；右组放协议/速率细节、温度和主题。
+        # EN: Left group prioritises target, source, run state (with data age/anomalies), recording and the permanent update chip; right group holds protocol/rate details, temperature and theme.
+        for name in ("board", "source", "proto"):
+            add_item(name)
+        self.sb_state = QLabel(_tr("msg.b796f2d4ca85"))
+        self.sb_state.setObjectName("sb_state")
+        sb.addWidget(self.sb_state)
+        add_item("record")
         sb.addStretch(1)
+        for name in ("mode", "request", "rate", "recv", "draw", "gap"):
+            add_item(name)
         self.sb_temp = QPushButton(_tr("msg.689ec7aa8099"))
         self.sb_temp.setFlat(True)
         self.sb_temp.setToolTip(_tr("msg.296ca7eaf617"))
         self.sb_temp.clicked.connect(lambda: self._set_page(PAGE_HEALTH))
         sb.addWidget(self.sb_temp)
-        self.sb_state = QLabel(_tr("msg.b796f2d4ca85"))
-        sb.addWidget(self.sb_state)
         self.sb_theme = QPushButton(_tr("msg.e848ddd48253"))
         self.sb_theme.setFlat(True)
         self.sb_theme.clicked.connect(self._open_theme_picker)
         sb.addWidget(self.sb_theme)
         self.statusbar.setFixedHeight(24)
-
     # ------------------------------------------------------------------ page builders are below (part 2) | ZH: ------------------------------------------------------------------ 页面构建器如下（第 2 部分）
 
     # ------------------------------------------------------------------ PAGE BUILDERS | ZH: ------------------------------------------------------------------ 页面构建器
@@ -667,14 +815,62 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self._build_firmware_page())
         self.stack.addWidget(self._build_help_page())
         self.stack.addWidget(self._build_extensions_page())
+        # ZH: 空工作区页只作为“所有视图都关闭”后的可恢复占位，不在十个页面编号内。
+        # EN: The empty workspace page is only a recoverable placeholder after every view closes; it is outside the ten page indices.
+        self.empty_index = self.stack.addWidget(self._build_empty_workspace())
+
+    def _build_empty_workspace(self):
+        page = QWidget()
+        page.setObjectName("emptyWorkspace")
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(32, 24, 32, 24)
+        lay.setSpacing(8)
+        lay.addStretch(1)
+        lay.addWidget(self._label(_tr("ui.workspace.empty_title"), "heading"))
+        body = self._label(_tr("ui.workspace.empty_body"), "")
+        body.setWordWrap(True)
+        body.setMaximumWidth(680)
+        lay.addWidget(body)
+        self.empty_target = self._label("", "summary")
+        self.empty_target.setWordWrap(True)
+        lay.addWidget(self.empty_target)
+        row = QHBoxLayout()
+        self.empty_restore_btn = QPushButton(_tr("ui.workspace.restore_last"))
+        self.empty_restore_btn.clicked.connect(self._reopen_closed_view)
+        row.addWidget(self.empty_restore_btn)
+        self.empty_open_btn = QToolButton()
+        self.empty_open_btn.setText(_tr("ui.workspace.open_view"))
+        self.empty_open_btn.setAccessibleName(_tr("ui.workspace.open_view"))
+        self.empty_open_btn.setToolTip(_tr("ui.workspace.empty_body"))
+        self.empty_open_btn.setPopupMode(QToolButton.InstantPopup)
+        self.empty_open_btn.setMenu(self._build_empty_open_menu())
+        row.addWidget(self.empty_open_btn)
+        row.addStretch(1)
+        lay.addLayout(row)
+        hint = self._label(_tr("ui.workspace.tab_help_hint"), "tiny")
+        hint.setWordWrap(True)
+        lay.addWidget(hint)
+        lay.addStretch(1)
+        return page
+
+    def _build_empty_open_menu(self):
+        "ZH: 空工作区“打开视图”菜单：按稳定 ID 遍历全部页面并走统一导航入口。 EN: Empty-workspace Open View menu: iterate all pages by stable ID through the unified navigation entry."
+        menu = QMenu(self.empty_open_btn)
+        for vid in VIEW_ORDER:
+            act = menu.addAction(WORKSPACE_TITLES[VIEW_PAGE[vid]])
+            act.setData(vid)
+            act.triggered.connect(lambda checked=False, v=vid: self._set_page(VIEW_PAGE[v]))
+        return menu
 
     def _build_welcome(self):
+        "ZH: 欢迎页按参考的留白与左右两组内容组织：左侧开始/打开记录/连接/模拟/示例，右侧真实最近记录与底部语言提示。 EN: Welcome page follows the reference spacing and two content groups: Start/Open Record/Connect/Simulate/Example on the left, real Recent Records and language tips below."
         w = QWidget()
         lay = QVBoxLayout(w)
-        lay.setContentsMargins(32, 22, 32, 22)
-        lay.addStretch(1)
+        lay.setContentsMargins(36, 24, 36, 20)
+        lay.setSpacing(12)
+        self.welcome_layout = lay
         self.welcome_header = QHBoxLayout()
-        self.welcome_header.setSpacing(12)
+        self.welcome_header.setSpacing(16)
         self.welcome_heading = QVBoxLayout()
         self.welcome_heading.setSpacing(2)
         self.welcome_title = self._label("ArrayReader", "heading")
@@ -691,38 +887,98 @@ class MainWindow(QMainWindow):
         self.welcome_wordmark.setProperty("brandRole", "welcome")
         self.welcome_header.addWidget(self.welcome_wordmark, 0, Qt.AlignRight | Qt.AlignVCenter)
         lay.addLayout(self.welcome_header)
-        intro = self._label(_tr("msg.18ca3608bfc3"), "")
+        intro = self._label(_tr("msg.18ca3608bfc3"), "small")
         intro.setWordWrap(True)
+        intro.setMaximumWidth(920)
+        self.welcome_intro = intro
         lay.addWidget(intro)
-        grid = QGridLayout()
-        grid.setSpacing(8)
-        opts = [(_tr("msg.32486aa113e6"), _tr("msg.dfdf0854e06f"), self._experience_offline, "primary"),
-                (_tr("msg.aa6f706b0571"), _tr("msg.d0386f8d96bb"), self._open_device_dialog, "paletteButton"),
-                (_tr("msg.1fd3294031cd"), _tr("msg.67b2b59e0f63"), self._open_record_dialog, "paletteButton"),
-                (_tr("msg.adf465ebf0e6"), _tr("msg.5c67468e2e7d"), lambda: self._set_page(PAGE_HELP), "paletteButton")]
+        columns = QHBoxLayout()
+        columns.setSpacing(44)
+        left = QVBoxLayout()
+        left.setSpacing(2)
+        self.welcome_start_label = self._label(_tr("ui.welcome.start"), "heading")
+        left.addWidget(self.welcome_start_label)
+        left.addSpacing(4)
         self.welcome_buttons = []
-        for i, (title, desc, cb, role) in enumerate(opts):
-            b = QPushButton(f"{title}\n{desc}")
-            _i18n.record_composite_binding(b, "text", None, title, desc)
-            b.setObjectName(role)
-            b.setMinimumHeight(62)
+        actions = [(_tr("ui.welcome.start_action"), "play", self._experience_offline, _tr("msg.61b42af9cfe2")),
+                   (_tr("ui.welcome.open_record_action"), "records", self._open_record_dialog, _tr("msg.67b2b59e0f63")),
+                   (_tr("ui.welcome.connect_action"), "devices", self._open_device_dialog, _tr("msg.d0386f8d96bb"))]
+        for title, ic, cb, tip in actions:
+            b = QPushButton(title)
+            b.setObjectName("welcomeAction")
+            b.setProperty("icon_name", ic)
+            b.setIcon(icon(ic, self.colors.get("text", "#222222")))
+            b.setIconSize(QSize(18, 18))
+            b.setToolTip(tip)
+            b.setAccessibleName(title)
+            b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             b.clicked.connect(lambda checked=False, c=cb: c())
-            grid.addWidget(b, i // 2, i % 2)
+            left.addWidget(b)
             self.welcome_buttons.append(b)
-        lay.addLayout(grid)
-        lay.addWidget(self._label(_tr("msg.9950ff540d34"), "small"))
-        row = QHBoxLayout()
-        for label, fn in ((_tr("msg.d8edadf36364"), "dialogue.bin"),
-                          (_tr("msg.61655f20651d"), "sim_2x3_both.bin"),
-                          (_tr("msg.c0f3bdb78951"), "sim_24x40_both.bin")):
-            b = QPushButton(label)
-            b.setToolTip(_tr("msg.d268aa4ea4fa") + fn)
-            b.clicked.connect(lambda checked=False, f=fn: self.open_demo_named(f))
-            row.addWidget(b)
-        row.addStretch(1)
-        lay.addLayout(row)
+        self.welcome_add_sim = QToolButton()
+        self.welcome_add_sim.setObjectName("welcomeAction")
+        self.welcome_add_sim.setProperty("icon_name", "chip")
+        self.welcome_add_sim.setIcon(icon("chip", self.colors.get("text", "#222222")))
+        self.welcome_add_sim.setIconSize(QSize(18, 18))
+        self.welcome_add_sim.setText(_tr("ui.welcome.add_sim_action"))
+        self.welcome_add_sim.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.welcome_add_sim.setPopupMode(QToolButton.InstantPopup)
+        self.welcome_add_sim.setToolTip(_tr("msg.dfdf0854e06f"))
+        self.welcome_add_sim.setAccessibleName(_tr("ui.welcome.add_sim_action"))
+        sim_menu = QMenu(self.welcome_add_sim)
+        for label, preset in ((_tr("msg.521946ca0df8"), "l1_usb1"), (_tr("msg.081b0b0c8487"), "l1_usb2"),
+                              (_tr("msg.3cab369e23b0"), "l1_dual"), (_tr("msg.506ed6298441"), "l1_b"),
+                              (_tr("msg.cf53ca709702"), "sim23"), (_tr("msg.7a3cd59d7ef4"), "sim24"),
+                              (_tr("msg.693fd3baafc9"), "sim32"), ("SIM · 100×100", "sim100"),
+                              (_tr("msg.929e3ef0b559"), "l1_old")):
+            act = sim_menu.addAction(label)
+            act.triggered.connect(lambda checked=False, p=preset: self._add_sim_preset(p))
+        self.welcome_add_sim.setMenu(sim_menu)
+        left.addWidget(self.welcome_add_sim)
+        self.welcome_buttons.append(self.welcome_add_sim)
+        self.welcome_examples = QToolButton()
+        self.welcome_examples.setObjectName("welcomeAction")
+        self.welcome_examples.setProperty("icon_name", "folder")
+        self.welcome_examples.setIcon(icon("folder", self.colors.get("text", "#222222")))
+        self.welcome_examples.setIconSize(QSize(18, 18))
+        self.welcome_examples.setText(_tr("ui.welcome.examples_action"))
+        self.welcome_examples.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.welcome_examples.setPopupMode(QToolButton.InstantPopup)
+        self.welcome_examples.setToolTip(_tr("msg.9950ff540d34"))
+        self.welcome_examples.setAccessibleName(_tr("ui.welcome.examples_action"))
+        ex_menu = QMenu(self.welcome_examples)
+        for nm, fn in ((_tr("msg.5181316d90b6"), "dialogue.bin"), (_tr("msg.638b70041b8d"), "sim_2x3_both.bin"),
+                       (_tr("msg.5b1268fc8c6f"), "sim_24x40_both.bin")):
+            act = ex_menu.addAction(nm)
+            act.setToolTip(_tr("msg.c46897c4eeef") + fn + _tr("msg.59cb97b40780"))
+            act.triggered.connect(lambda checked=False, f=fn: self.open_demo_named(f))
+        self.welcome_examples.setMenu(ex_menu)
+        left.addWidget(self.welcome_examples)
+        self.welcome_buttons.append(self.welcome_examples)
+        left.addStretch(1)
+        right = QVBoxLayout()
+        right.setSpacing(4)
+        self.welcome_recent_label = self._label(_tr("ui.welcome.recent"), "heading")
+        right.addWidget(self.welcome_recent_label)
+        self.welcome_recent = QListWidget()
+        self.welcome_recent.setObjectName("welcomeRecent")
+        self.welcome_recent.setMinimumHeight(150)
+        self.welcome_recent.setMaximumHeight(320)
+        self.welcome_recent.setWordWrap(True)
+        self.welcome_recent.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.welcome_recent.itemDoubleClicked.connect(self._recent_record_activated)
+        self.welcome_recent.setToolTip(_tr("ui.welcome.recent_tip"))
+        right.addWidget(self.welcome_recent, 1)
+        self.welcome_recent_note = self._label(_tr("ui.welcome.recent_tip"), "small")
+        self.welcome_recent_note.setWordWrap(True)
+        right.addWidget(self.welcome_recent_note)
+        right.addStretch(1)
+        columns.addLayout(left, 1)
+        columns.addLayout(right, 1)
+        lay.addLayout(columns, 1)
         note = self._label(_tr("msg.17ea95bda99d"), "small")
         note.setWordWrap(True)
+        self.welcome_note = note
         lay.addWidget(note)
         lrow = QHBoxLayout()
         lrow.addWidget(self._label(_tr("ui.welcome.language_label"), "small"))
@@ -738,7 +994,6 @@ class MainWindow(QMainWindow):
         lrow.addStretch(1)
         lay.addLayout(lrow)
         self._sync_language_buttons()
-        lay.addStretch(1)
         return w
 
     def _build_heatmap_page(self):
@@ -759,24 +1014,60 @@ class MainWindow(QMainWindow):
         self.hm_exit_btn.clicked.connect(self._exit_replay)
         self.hm_exit_btn.setVisible(False)
         bar.addWidget(self.hm_exit_btn)
-        bar.addStretch(1)
+        # ZH: 摘要（省略显示、悬停可读全文）与方向/回放操作、帮助图标并为一行。
+        # EN: The summary (elided with full tooltip), mode/replay actions and help icon share one row.
+        _hm_stats_text = _tr("msg.77666972ba6d")
+        self.hm_stats = ElidedLabel(_hm_stats_text)
+        # ZH: 自绘省略标签注册显式消息绑定，语言切换时默认摘要也能即时重译。
+        # EN: Register an explicit message binding for the custom elided label so even the default summary retranslates immediately.
+        _i18n.record_translated_binding(self.hm_stats, "text", None, _hm_stats_text)
+        self.hm_stats.setObjectName("small")
+        bar.addWidget(self.hm_stats, 1)
+        self.hm_help_btn = QToolButton()
+        self.hm_help_btn.setObjectName("linkIcon")
+        self.hm_help_btn.setProperty("icon_name", "help")
+        self.hm_help_btn.setAutoRaise(True)
+        self.hm_help_btn.setIconSize(QSize(16, 16))
+        self.hm_help_btn.setFixedSize(26, 26)
+        self.hm_help_btn.setToolTip(_tr("msg.335eb79e60ab"))
+        self.hm_help_btn.setAccessibleName(_tr("msg.9be774c9f42e"))
+        self.hm_help_btn.clicked.connect(self._context_help)
+        bar.addWidget(self.hm_help_btn)
+        self.hm_inspect_toggle = QToolButton()
+        self.hm_inspect_toggle.setObjectName("detailsToggle")
+        self.hm_inspect_toggle.setProperty("icon_name", "panel")
+        self.hm_inspect_toggle.setIcon(icon("panel", self.colors.get("text", "#222222")))
+        self.hm_inspect_toggle.setIconSize(QSize(16, 16))
+        self.hm_inspect_toggle.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.hm_inspect_toggle.setText(_tr("ui.heat.details"))
+        self.hm_inspect_toggle.setToolTip(_tr("ui.heat.details_tip"))
+        self.hm_inspect_toggle.setAccessibleName(_tr("ui.heat.details_tip"))
+        self.hm_inspect_toggle.setCheckable(True)
+        self.hm_inspect_toggle.toggled.connect(self._toggle_inspector)
+        bar.addWidget(self.hm_inspect_toggle)
         v.addLayout(bar)
-        self.hm_stats = self._label(_tr("msg.77666972ba6d"), "small")
-        self.hm_stats.setWordWrap(True)
-        v.addWidget(self.hm_stats)
         body = QHBoxLayout()
         body.setSpacing(0)
         self.heat = HeatmapWidget()
         self.heat.cellChanged.connect(self._heat_cell_changed)
+        self.heat.setToolTip(_tr("ui.workspace.zoom_hint"))
+        self.heat.setAccessibleName(_tr("msg.66606228cf51"))
+        self.heat.setAccessibleDescription(_tr("ui.workspace.zoom_hint"))
         body.addWidget(self.heat, 1)
         det = QFrame()
         det.setObjectName("details")
-        det.setMinimumWidth(190)
-        det.setMaximumWidth(260)
         dl = QVBoxLayout(det)
         dl.setContentsMargins(12, 8, 8, 8)
         dl.setSpacing(3)
-        dl.addWidget(self._label(_tr("msg.59621bf03b6d"), "small"))
+        self.hm_inspect_title = self._label(_tr("msg.59621bf03b6d"), "small")
+        self.hm_inspect_title.setWordWrap(True)
+        dl.addWidget(self.hm_inspect_title)
+        # ZH: 矮窗口下矩阵说明从底部移到这里，展开详情即可查看；常规高度不额外占用详情空间。
+        # EN: At short heights the matrix note moves here from the bottom so opening Details reveals it; at regular heights it does not add extra detail clutter.
+        self.hm_matrix_note = self._label("", "tiny")
+        self.hm_matrix_note.setWordWrap(True)
+        self.hm_matrix_note.setVisible(False)
+        dl.addWidget(self.hm_matrix_note)
         self.hm_coord = self._label("R— / C—", "heading")
         dl.addWidget(self.hm_coord)
         self.hm_value = self._label("—", "figure")
@@ -804,12 +1095,23 @@ class MainWindow(QMainWindow):
         self.hm_quality.setWordWrap(True)
         dl.addWidget(self.hm_quality)
         dl.addStretch(1)
-        b = QPushButton(_tr("msg.b39f529ae4ee"))
+        b = QPushButton(_tr("ui.heat.view_trend"))
         b.clicked.connect(lambda: self._set_page(PAGE_TREND))
         dl.addWidget(b)
         self.hm_help = self._label(_tr("msg.0ed294b03d62"), "tiny")
+        self.hm_help.setWordWrap(True)
         dl.addWidget(self.hm_help)
-        body.addWidget(det)
+        # ZH: 检查器放入纵向滚动区，矮窗口下不裁切/重叠；小屏默认收起，可由摘要行“详情”重新展开。
+        # EN: The inspector lives in a vertical scroll area so short windows never clip or overlap; it starts collapsed on small screens and the Details toggle reopens it.
+        self.hm_inspect_scroll = QScrollArea()
+        self.hm_inspect_scroll.setObjectName("detailsScroll")
+        self.hm_inspect_scroll.setWidgetResizable(True)
+        self.hm_inspect_scroll.setFrameShape(QFrame.NoFrame)
+        self.hm_inspect_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.hm_inspect_scroll.setMinimumWidth(236)
+        self.hm_inspect_scroll.setMaximumWidth(300)
+        self.hm_inspect_scroll.setWidget(det)
+        body.addWidget(self.hm_inspect_scroll)
         v.addLayout(body, 1)
         controls = QHBoxLayout()
         controls.addWidget(QLabel(_tr("msg.8f07b9fd9783")))
@@ -823,16 +1125,23 @@ class MainWindow(QMainWindow):
         self.hm_lock.toggled.connect(self.heat.set_lock)
         controls.addWidget(self.hm_lock)
         controls.addStretch(1)
+        # ZH: 矮窗口下坏点数量使用独立的页脚标签，避免与矩阵说明或色标底部挤在一起。
+        # EN: At short heights the bad-pixel count uses its own footer label so it never crowds the matrix note or the colour-bar footer.
+        self.hm_bad = self._label("", "tiny")
+        self.hm_bad.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.hm_bad.setVisible(False)
+        controls.addWidget(self.hm_bad)
         self.hm_caption = self._label("", "tiny")
         controls.addWidget(self.hm_caption)
         v.addLayout(controls)
+        self.heat.resized.connect(self._arrange_heat_footer)
         return page
 
     def _build_trend_page(self):
         page = QWidget()
         v = QVBoxLayout(page)
         v.setContentsMargins(8, 4, 8, 4)
-        self.tr_sel_label = self._label(_tr("msg.a5aed04f25c4"), "heading")
+        self.tr_sel_label = self._label(_tr("msg.a5aed04f25c4"), "summary")
         v.addWidget(self.tr_sel_label)
         self.tr_plot = LinePlot()
         self.tr_plot.setMinimumHeight(210)
@@ -850,7 +1159,6 @@ class MainWindow(QMainWindow):
         page = QWidget()
         v = QVBoxLayout(page)
         v.setContentsMargins(8, 4, 8, 4)
-        v.addWidget(self._label(_tr("msg.8e628abeb363"), "heading"))
         desc = self._label(_tr("msg.ed76f6b4d296"), "small")
         desc.setWordWrap(True)
         v.addWidget(desc)
@@ -869,7 +1177,7 @@ class MainWindow(QMainWindow):
         row.addWidget(self.cal_method)
         self.cal_method.currentIndexChanged.connect(self._cal_method_changed)
         v.addLayout(row)
-        self.cal_summary = self._label(_tr("msg.2b01a67352be"), "heading")
+        self.cal_summary = self._label(_tr("msg.2b01a67352be"), "summary")
         self.cal_summary.setWordWrap(True)
         v.addWidget(self.cal_summary)
         self.cal_msg = self._label("", "small")
@@ -886,7 +1194,6 @@ class MainWindow(QMainWindow):
         page = QWidget()
         v = QVBoxLayout(page)
         v.setContentsMargins(8, 4, 8, 4)
-        v.addWidget(self._label(_tr("msg.10a07ff49261"), "heading"))
         row = QHBoxLayout()
         b = QPushButton(_tr("msg.f077fff10e94"))
         b.clicked.connect(self._open_record_dialog)
@@ -945,7 +1252,7 @@ class MainWindow(QMainWindow):
         page = QWidget()
         v = QVBoxLayout(page)
         v.setContentsMargins(8, 4, 8, 4)
-        self.health_title = self._label(_tr("msg.de62d2da5d06"), "heading")
+        self.health_title = self._label(_tr("msg.de62d2da5d06"), "summary")
         v.addWidget(self.health_title)
         self.health_body = self._label(_tr("msg.ba1403455672"), "")
         self.health_body.setWordWrap(True)
@@ -990,7 +1297,6 @@ class MainWindow(QMainWindow):
         page = QWidget()
         v = QVBoxLayout(page)
         v.setContentsMargins(8, 4, 8, 4)
-        v.addWidget(self._label(_tr("msg.e0b478941707"), "heading"))
         row = QHBoxLayout()
         for text, cb in ((_tr("msg.3dd48602ad9b"), self._request_status),
                          (_tr("msg.023cc368be53"), self._request_info),
@@ -1017,7 +1323,7 @@ class MainWindow(QMainWindow):
         page = QWidget()
         v = QVBoxLayout(page)
         v.setContentsMargins(8, 4, 8, 4)
-        self.fw_device_label = self._label(_tr("msg.7cd8dfb23fa9"), "heading")
+        self.fw_device_label = self._label(_tr("msg.7cd8dfb23fa9"), "summary")
         self.fw_device_label.setWordWrap(True)
         v.addWidget(self.fw_device_label)
         row = QHBoxLayout()
@@ -1122,6 +1428,12 @@ class MainWindow(QMainWindow):
         self.hw_duration.valueChanged.connect(self._save_alert_settings)
         self._side_override = None
         self._log_override = None
+        self._inspect_override = None
+
+    def _toggle_inspector(self, checked=False):
+        "ZH: 摘要行“详情”开关：显式显示或隐藏检查器（只影响界面，不切板/不发命令）。 EN: The summary-row Details toggle explicitly shows or hides the inspector (UI only; no board or command changes)."
+        self._inspect_override = bool(checked)
+        self._arrange()
 
     def _save_alert_settings(self, *a):
         s = self.settings
@@ -1138,10 +1450,99 @@ class MainWindow(QMainWindow):
                         ("Ctrl+B", self._toggle_side),
                         ("Ctrl+J", self._toggle_log),
                         ("F1", self._context_help),
-                        ("Ctrl+,", self._open_theme_picker)):
+                        ("Ctrl+,", self._open_theme_picker),
+                        # ZH: VS Code 式页签快捷键；保留既有命令面板、主题、侧栏与输出快捷键。
+                        # EN: VS Code style tab shortcuts while keeping the existing palette, theme, sidebar and output shortcuts.
+                        ("Ctrl+Tab", lambda: self._mru_step(1)),
+                        ("Ctrl+Shift+Tab", lambda: self._mru_step(-1)),
+                        ("Ctrl+PgDown", lambda: self._cycle_visual(1)),
+                        ("Ctrl+PgUp", lambda: self._cycle_visual(-1)),
+                        ("Ctrl+W", self._close_active_view),
+                        ("Ctrl+Shift+T", self._reopen_closed_view)):
             sc = QShortcut(QKeySequence(seq), self)
             sc.activated.connect(cb)
             self.shortcuts.append(sc)
+
+    def _shortcut_modal_blocked(self) -> bool:
+        "ZH: 模态对话框打开时页签快捷键保持安静。 EN: Tab shortcuts stay quiet while a modal dialog is open."
+        try:
+            return QApplication.activeModalWidget() is not None
+        except Exception:
+            return False
+
+    def _editable_focus(self) -> bool:
+        "ZH: 输入控件正在编辑时 Ctrl+W 保留给文本编辑，不关闭页签。 EN: While an editable control has focus, Ctrl+W belongs to text editing and does not close a tab."
+        fw = QApplication.focusWidget()
+        if isinstance(fw, QLineEdit):
+            return True
+        if isinstance(fw, (QPlainTextEdit, QTextEdit)):
+            return not fw.isReadOnly()
+        if isinstance(fw, QAbstractSpinBox):
+            return True
+        if isinstance(fw, QComboBox):
+            return bool(fw.isEditable())
+        return False
+
+    def _end_mru_cycle(self):
+        "ZH: 松开 Ctrl 或窗口失焦时结束本次最近使用循环；不依赖计时窗口。 EN: End the recent-use cycle when Ctrl is released or the window loses activation; no time window is used."
+        self._mru_cycle = None
+        self._mru_cycling = False
+
+    def _mru_step(self, step: int) -> None:
+        "ZH: Ctrl+Tab/Ctrl+Shift+Tab：本次 Ctrl 按住期间按最近使用顺序循环；新的完整快捷键总是先到最近另一个页面，按住多次 Tab 再遍历其余页面。 EN: Ctrl+Tab/Ctrl+Shift+Tab cycle the recent-use order while Ctrl stays held; a fresh complete shortcut first moves to the second-most-recent page and repeated Tabs traverse the rest."
+        if self._shortcut_modal_blocked():
+            return
+        model = self._workspace_model
+        active = model.active
+        if not active or len(model.mru) < 2:
+            return
+        cyc = getattr(self, "_mru_cycle", None)
+        if cyc and active == cyc["order"][cyc["pos"]]:
+            order = cyc["order"]
+            pos = (cyc["pos"] + (1 if step >= 0 else -1)) % len(order)
+        else:
+            order = list(model.mru)
+            if active in order:
+                order.remove(active)
+            order.insert(0, active)
+            if len(order) < 2:
+                return
+            pos = 1
+        vid = order[pos]
+        cyc = {"order": list(order), "pos": pos}
+        self._mru_cycling = True
+        try:
+            self._set_page(VIEW_PAGE[vid])
+        finally:
+            self._mru_cycling = False
+            self._mru_cycle = cyc
+
+    def _cycle_visual(self, step: int) -> None:
+        "ZH: Ctrl+PageDown/PageUp 按页签显示顺序循环（包含固定项）。 EN: Ctrl+PageDown/PageUp cycle the visual tab order, including pinned views."
+        if self._shortcut_modal_blocked():
+            return
+        ids = self._workspace_model.open_ids
+        if not ids:
+            return
+        active = self._workspace_model.active
+        pos = ids.index(active) if active in ids else (0 if step > 0 else len(ids) - 1)
+        target = ids[(pos + (1 if step > 0 else -1)) % len(ids)]
+        self._set_page(VIEW_PAGE[target])
+
+    def _close_active_view(self):
+        "ZH: Ctrl+W 关闭当前普通页；固定项或文本编辑焦点下不动页签。 EN: Ctrl+W closes the active ordinary tab; pinned tabs and editable-text focus are left alone."
+        if self._shortcut_modal_blocked() or self._editable_focus():
+            return
+        model = self._workspace_model
+        vid = model.active
+        if vid and vid not in model.pinned:
+            self.workspace.request_close(vid)
+
+    def _reopen_closed_view(self):
+        "ZH: Ctrl+Shift+T 恢复最近关闭的视图并经统一导航入口激活。 EN: Ctrl+Shift+T restores the most recently closed view and activates it through the unified navigation entry."
+        if self._shortcut_modal_blocked():
+            return
+        self.workspace.restore_last_closed()
 
     def _shortcut_in_textbox(self):
         fw = QApplication.focusWidget()
@@ -1155,12 +1556,41 @@ class MainWindow(QMainWindow):
         data = resolve(key, self.themes)
         c = data.get("colors", {})
         self.colors = c
-        self.setStyleSheet(theme_qss(c))
+        kind = str(data.get("kind", ""))
+        qss_colors = dict(c)
+        qss_colors["_kind"] = kind
+        self.setStyleSheet(theme_qss(qss_colors))
         for b in self.findChildren(QPushButton):
             ic = b.property("icon_name")
             if ic:
                 on_acc = b.objectName() in ("mainAction", "primary", "danger")
                 b.setIcon(icon(ic, c.get("onAccent", "#ffffff") if on_acc else c.get("text", "#222222")))
+        for b in self.findChildren(QToolButton):
+            ic = b.property("icon_name")
+            if ic:
+                on_acc = b.objectName() in ("mainAction", "primary", "danger")
+                b.setIcon(icon(ic, c.get("onAccent", "#ffffff") if on_acc else c.get("text", "#222222")))
+        try:
+            # ZH: 页签用主题语义色派生配色；旧主题无专用键也可回退，且不动测量色标。
+            # EN: Tabs derive colours from theme semantics with fallback for older themes and leave measurement colours untouched.
+            self.workspace.set_theme(c, kind)
+        except Exception:
+            pass
+        try:
+            hc = kind.startswith("hc")
+            for rb in list(self.rail_buttons) + [self.rail_extensions, self.rail_more, self.rail_settings]:
+                if hasattr(rb, "apply_theme"):
+                    rb.apply_theme(c, hc)
+                    _ic = rb.property("icon_name")
+                    if _ic:
+                        rb.setIcon(icon(_ic, c.get("text", "#222222")))
+                    rb.setIconSize(QSize(RAIL_ICON_SIZE, RAIL_ICON_SIZE))
+        except Exception:
+            pass
+        try:
+            self._retranslate_workspace_aux()
+        except Exception:
+            pass
         for w in (self.heat, self.tr_plot, self.tr_temp_plot, self.health_plot):
             try:
                 w.set_theme(c)
@@ -1268,6 +1698,14 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
         self.refresh()
+        try:
+            self._arrange_status_items()
+        except Exception:
+            pass
+        try:
+            self._arrange()
+        except Exception:
+            pass
 
     def _retranslate_extensions_static(self):
         # ZH: 扩展页的下拉/占位/表头不来自绑定构造器，语言切换时显式重设。 EN: Extensions page combo/placeholder/header text is not constructor-bound; reset it explicitly on language change.
@@ -1290,6 +1728,9 @@ class MainWindow(QMainWindow):
         self.ext_import_btn.setText(_tr("ui.extensions.import"))
         self.rail_extensions.setToolTip(_tr("ui.extensions.title"))
         self.rail_extensions.setAccessibleName(_tr("ui.extensions.title"))
+        if hasattr(self, "dir_combo") and self.dir_combo.count() >= 2:
+            self.dir_combo.setItemText(0, _tr("ui.controls.dir.fwd_short"))
+            self.dir_combo.setItemText(1, _tr("ui.controls.dir.rev_short"))
         self._refresh_extensions(True, force=True)
 
     def _switch_language_dialog(self) -> None:
@@ -1297,6 +1738,54 @@ class MainWindow(QMainWindow):
         dlg = LanguageDialog(self)
         dlg.exec()
         dlg.deleteLater()
+
+    def _save_workspace_state(self):
+        "ZH: 保存打开项/活动项/固定项的无副作用界面状态，仅供显式恢复上次会话使用；启动不自动恢复。 EN: Persist open/active/pinned harmless UI state for explicit last-session restore only; startup never restores it automatically."
+        try:
+            self.settings.setValue("workspace/state", json.dumps(self._workspace_model.snapshot(), ensure_ascii=False))
+            self.settings.sync()
+        except Exception:
+            pass
+
+    def _restore_last_session_workspace(self):
+        "ZH: 显式恢复上次会话的视图布局（仅界面状态，不自动启动采集、录制、回放或固件操作）。 EN: Explicitly restore the last session view layout (UI state only; never starts capture, recording, playback or firmware actions)."
+        try:
+            raw = self.settings.value("workspace/state", "")
+            data = json.loads(str(raw)) if raw else None
+        except Exception:
+            data = None
+        if not data or not self._workspace_model.restore_snapshot(data):
+            return False
+        model = self._workspace_model
+        self.workspace.refresh()
+        if model.active:
+            self.workspace.activate(model.active)
+            self._activate_page(VIEW_PAGE[model.active])
+        else:
+            self._show_empty_workspace()
+        self._save_workspace_state()
+        return True
+
+    def _restore_default_layout(self):
+        "ZH: 恢复默认布局：重置面板可见性与分隔条、解除固定，保留已打开视图与运行状态，不发任何设备命令。 EN: Reset layout: restore panel visibility and splitters, unpin views, keep open views and running state, and send no device commands."
+        self._side_override = None
+        self._log_override = None
+        self._inspect_override = None
+        self._unread_count = 0
+        if hasattr(self, "log_unread"):
+            self.log_unread.setText("")
+        for vid in list(self._workspace_model.pinned):
+            self._workspace_model.unpin(vid)
+        self._workspace_model.clear_history()
+        if hasattr(self, "hsplit"):
+            self.hsplit.setSizes([260, max(320, self.width() - 280)])
+        if hasattr(self, "vsplit"):
+            self.vsplit.setSizes([max(220, self.height() - 240), 140])
+        if hasattr(self, "workspace"):
+            self.workspace.refresh()
+        self._arrange()
+        self._save_workspace_state()
+        self.refresh()
 
     def _open_palette(self):
         # ZH: 面板关闭后才执行所选项一次；Esc/取消/无匹配时 choice 为 None，不执行任何动作。
@@ -1320,6 +1809,9 @@ class MainWindow(QMainWindow):
 
     def _toggle_log(self):
         self._log_override = not self.logframe.isVisible()
+        if self._log_override:
+            self._unread_count = 0
+            self.log_unread.setText("")
         self._arrange()
 
     def _arrange(self):
@@ -1327,29 +1819,381 @@ class MainWindow(QMainWindow):
             return
         if not hasattr(self, 'sb_items'):
             return
-        small = self.width() < 900 or self.height() < 560
+        # ZH: 按实际客户区选择完整/紧凑/抽屉布局；不覆盖用户拖动过的分隔条尺寸。
+        # EN: Choose full/compact/drawer layout from the actual client area; never overwrite user-dragged splitter sizes.
+        small = self.width() < 1050 or self.height() < 600
         self.side.setVisible(self._side_override if self._side_override is not None else not small)
         if hasattr(self, "top_version"):
             try:
                 self.top_version.setVisible((not self.side.isVisible()) and self._current_board() is not None)
             except Exception:
                 pass
-        if self._log_override is None:
-            self.logframe.setVisible(self.height() >= 520)
-        else:
-            self.logframe.setVisible(self._log_override)
-        cramped = self.width() < 830
-        self.page_sub.setVisible(not cramped)
-        self.cur_label.setVisible(self.width() >= 980)
-        self.search_btn.setText(_tr("msg.b114b91547d7") if cramped else _tr("msg.f339b6438fd1"))
-        self.help_btn.setText("F1" if cramped else _tr("msg.bf939021425b"))
-        self.theme_btn.setVisible(self.width() >= 700)
-        self.sb_theme.setVisible(self.width() >= 760)
-        for nm in ("proto", "mode", "request", "draw", "gap", "rate"):
-            self.sb_items[nm].setVisible(self.width() >= 1000)
-        self.sb_items["record"].setVisible(self.width() >= 760)
+        show_log = self._log_override if self._log_override is not None else self.height() >= 560
+        self.logframe.setVisible(bool(show_log))
+        if hasattr(self, "logbar"):
+            self.logbar.setVisible(not bool(show_log))
+        if show_log:
+            self._unread_count = 0
+            self.log_unread.setText("")
+        if hasattr(self, "welcome_layout"):
+            _wsmall = self.width() < 1050 or self.height() < 600
+            self.welcome_layout.setContentsMargins(20 if _wsmall else 36, 12 if _wsmall else 24,
+                                                    20 if _wsmall else 36, 10 if _wsmall else 20)
+            self.welcome_layout.setSpacing(6 if _wsmall else 12)
+            self.welcome_intro.setVisible(self.height() >= 560)
+            self.welcome_recent.setMinimumHeight(64 if _wsmall else 150)
+            self.welcome_recent.setMaximumHeight(104 if _wsmall else 320)
+        self._arrange_status_items()
         self.rail.setVisible(self.width() >= 620)
-        self.hsplit.setSizes([240, max(300, self.width() - 300)])
+        if hasattr(self, "side_restore_btn"):
+            self.side_restore_btn.setVisible(not self.side.isVisible())
+        self._style_workbench_corners()
+        # ZH: 小屏或矮窗口默认收起检查器，摘要行“详情”可展开；保留手动选择。
+        # EN: On small/short windows the inspector starts collapsed and Details can reopen it; an explicit user choice is preserved.
+        if hasattr(self, "hm_inspect_scroll"):
+            default_inspect = self.width() >= 1050 and self.height() >= 600
+            show_inspect = self._inspect_override if self._inspect_override is not None else default_inspect
+            self.hm_inspect_scroll.setVisible(bool(show_inspect))
+            self.hm_inspect_toggle.blockSignals(True)
+            self.hm_inspect_toggle.setChecked(bool(show_inspect))
+            self.hm_inspect_toggle.blockSignals(False)
+        self._arrange_rail()
+        if hasattr(self, "rail") and self.rail.isVisible():
+            QTimer.singleShot(0, self._arrange_rail)
+        self._update_log_bar()
+        self._arrange_heat_footer()
+        self._refresh_stop_all_button()
+        self._fit_top_bar(force=True)
+        if self.page == -1:
+            self._update_empty_workspace(self._current_board() if self.engine.boards else None)
+
+    def _arrange_heat_footer(self):
+        "ZH: 按热图控件实际可用高度重排底部信息：高度不足时把坏点数量放入独立页脚标签，并把次要矩阵说明移入详情与悬停提示；空间充足时保持色标下的坏点行和底部矩阵说明。 EN: Reflow the heatmap footer by the heat widget's actual available height: when height is short, put the bad-pixel count in a dedicated footer label and move the secondary matrix note into details and tooltips; when roomy, keep the bad-pixel line under the colour bar and the matrix note beside the controls."
+        if not all(hasattr(self, x) for x in ("heat", "hm_bad", "hm_caption", "hm_matrix_note")):
+            return
+        h = int(self.heat.height())
+        compact = bool(0 < h < HEAT_FOOTER_COMPACT_BELOW)
+        self._heat_compact = compact
+        has_codes = self.heat.codes is not None
+        cap = self.hm_caption.text()
+        bad_text = _tr("msg.b2a77fafd7ba", _0=self.heat.bad_count) if has_codes else ""
+        if self.hm_bad.text() != bad_text:
+            self.hm_bad.setText(bad_text)
+            self.hm_bad.setAccessibleName(bad_text)
+        self.hm_bad.setVisible(bool(compact and has_codes and bad_text))
+        self.hm_caption.setVisible(not compact)
+        note_text = cap if compact else ""
+        if self.hm_matrix_note.text() != note_text:
+            self.hm_matrix_note.setText(note_text)
+        self.hm_matrix_note.setVisible(bool(compact and cap))
+        # ZH: 紧凑模式把矩阵说明放入详情时，同时写入“详情”按钮的悬停提示，未展开详情也能发现该信息。
+        # EN: When compact mode moves the matrix note into Details, include it in the Details button tooltip so the information is discoverable before expanding.
+        details_tip = _tr("ui.heat.details_tip") + ((" — " + cap) if (compact and cap) else "")
+        if self.hm_inspect_toggle.toolTip() != details_tip:
+            self.hm_inspect_toggle.setToolTip(details_tip)
+        self.heat.set_bad_in_footer(compact)
+
+    def _set_top_search_mode(self, mode):
+        "ZH: 按完整/短文本/纯图标三档设置搜索按钮，并保持完整命令面板提示；不改变快捷键行为。 EN: Set the search button in full/short/icon-only mode while keeping the full Command Palette tooltip; shortcut behaviour is unchanged."
+        self._top_search_mode = mode
+        sb = self.search_btn
+        sb.setIcon(icon("search", self.colors.get("text", "#222222")))
+        sb.setIconSize(QSize(16, 16))
+        sb.setToolTip(_tr("msg.c566fd18de95"))
+        sb.setAccessibleName(_tr("msg.c566fd18de95"))
+        sb.setMinimumWidth(0)
+        sb.setMaximumWidth(16777215)
+        if mode == "icon":
+            sb.setText("")
+            sb.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+            width = max(34, sb.sizeHint().width())
+            sb.setFixedWidth(width)
+            return
+        sb.setText(_tr("msg.f339b6438fd1") if mode == "full" else _tr("ui.search.short"))
+        sb.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        width = max(44, sb.sizeHint().width())
+        sb.setMinimumWidth(min(420, width))
+        sb.setMaximumWidth(420)
+
+    def _top_fits(self):
+        "ZH: 以布局完成后的真实矩形、按钮所需文本宽度和互不相交判定顶栏是否放得下；不只检查窗口内。 EN: Decide whether the top bar fits from completed layout rectangles, required text widths and pairwise non-intersection; being inside the window alone is not enough."
+        try:
+            self.top.layout().activate()
+        except Exception:
+            pass
+        width, height = self.top.width(), self.top.height()
+        if width <= 0 or height <= 0:
+            return False
+        visible = []
+        for wd in (self.logo_btn, self.search_btn, self.badge, self.cur_label, self.top_version,
+                   self.main_btn, self.stop_all_btn, self.record_btn, self.theme_btn, self.help_btn, self.top_more_btn):
+            if not wd.isVisible():
+                continue
+            g = wd.geometry()
+            if g.left() < 0 or g.top() < 0 or g.right() >= width or g.bottom() >= height:
+                return False
+            required = wd.sizeHint().width()
+            if wd.maximumWidth() < required:
+                required = wd.maximumWidth()
+            if wd.width() + 1 < required:
+                return False
+            visible.append((wd, g))
+        for i in range(len(visible)):
+            for j in range(i + 1, len(visible)):
+                if visible[i][1].intersects(visible[j][1]):
+                    return False
+        return True
+
+    def _fit_top_bar(self, force=False):
+        "ZH: 按可用宽度为顶栏分配控件：始终保留来源、目标尾号、停止当前板与固件短入口；依次缩短搜索、隐藏快捷键、把主题/记录/帮助/开始移入“更多”，再退到纯图标搜索；后台采集停止标签仅在实测完整文案放不下时缩为保留目标尾号与 BG 的短文案，完整含义保留在提示与无障碍名。 EN: Allocate top-bar controls by available width: always keep source, target tail, Stop Current and a short firmware entry; shorten search/hide shortcut hints, move Theme/Record/Help/Start into More, then fall back to icon-only search; the background-stop label shrinks to a short form that keeps the target tail and BG only when the measured full text does not fit, with the full meaning kept in tooltip/accessibility."
+        if not hasattr(self, "top_more_btn") or not hasattr(self, "top"):
+            return
+        b = self._current_board() if self.engine.boards else None
+        bg = getattr(self, "_main_bg_variants", None)
+        main_sig = bg["full"] if bg else self.main_btn.text()
+        sig = (self.width(), self.height(), _i18n.current_language(), self.side.isVisible(), self.theme_id,
+               self.badge.text(), self.cur_label.text(), main_sig, self.main_btn.isEnabled(),
+               self.top_version.text() if self.top_version.isVisible() else "", bool(self.top_version.isVisible()),
+               self.stop_all_btn.text(), self.stop_all_btn.isEnabled(), self.record_btn.text(), self.record_btn.isEnabled(),
+               self.top.width())
+        if bg:
+            sig = sig + (bg["short"],)
+        if not force and sig == getattr(self, "_top_fit_sig", None):
+            return
+        self._top_fit_sig = sig
+        fw_visible = bool(b is not None and not self.side.isVisible())
+        self.top_version.setVisible(fw_visible)
+        for wd in (self.logo_btn, self.search_btn, self.badge, self.cur_label, self.main_btn,
+                   self.stop_all_btn, self.record_btn, self.theme_btn, self.help_btn):
+            wd.setVisible(True)
+        self.top_more_btn.setVisible(False)
+        self.top_hidden = set()
+        self._set_top_search_mode("full")
+        if bg:
+            # ZH: 每次重排从完整后台采集文案开始，再按实测宽度决定是否缩短，避免残留上一次的短标签。
+            # EN: Start each reflow from the full background-acquisition label, then decide by measured width so no stale short label survives a resize.
+            self._main_bg_mode = "full"
+            self.main_btn.setText(bg["full"])
+        steps = [("search", "short"), ("hide", "theme"), ("hide", "help"), ("hide", "record"),
+                 ("search", "icon"), ("hide", "logo")]
+        if not self._top_fits():
+            for kind, value in steps:
+                if kind == "search":
+                    self._set_top_search_mode(value)
+                else:
+                    target = {"theme": self.theme_btn, "record": self.record_btn,
+                              "logo": self.logo_btn, "help": self.help_btn}.get(value)
+                    if target is not None:
+                        target.setVisible(False)
+                        self.top_hidden.add(value)
+                    self.top_more_btn.setVisible(bool(self.top_hidden))
+                if self._top_fits():
+                    break
+        if bg:
+            # ZH: 对后台采集文案采用严格实测宽度（不靠 1px 容差）；完整文案放不下时改用保留目标尾号与 BG 的短文案。
+            # EN: Require the full background-acquisition label to fit strictly (no 1px tolerance); if it does not, switch to the short form that keeps the target tail and BG.
+            full_ok = self.main_btn.width() >= self.main_btn.sizeHint().width() and self._top_fits()
+            if not full_ok:
+                self._main_bg_mode = "short"
+                self.main_btn.setText(bg["short"])
+                try:
+                    self.top.layout().activate()
+                except Exception:
+                    pass
+        self.top_more_btn.setVisible(bool(self.top_hidden))
+        more_tip = _tr("ui.top.more") + " — " + _tr("ui.top.more_tip")
+        self.top_more_btn.setToolTip(more_tip)
+        self.top_more_btn.setAccessibleName(more_tip)
+        try:
+            self.top.layout().activate()
+        except Exception:
+            pass
+
+    def _build_top_more_menu(self):
+        "ZH: 构建顶栏“更多”菜单，列出被收起但可用的开始、记录、主题与帮助动作。 EN: Build the top-bar More menu listing hidden but available Start, Record, Theme and Help actions."
+        menu = QMenu(self.top_more_btn)
+        menu.setToolTipsVisible(True)
+        ink = self.colors.get("text", "#222222")
+        if "logo" in self.top_hidden:
+            act = menu.addAction(icon("logo", ink), _tr("msg.79cc871ca992"))
+            act.triggered.connect(lambda checked=False: self._set_page(PAGE_WELCOME))
+        if "record" in self.top_hidden:
+            act = menu.addAction(icon("record", ink), self.record_btn.text())
+            act.setEnabled(self.record_btn.isEnabled())
+            act.setToolTip(self.record_btn.toolTip())
+            act.triggered.connect(lambda checked=False: self._toggle_record())
+        if "theme" in self.top_hidden:
+            act = menu.addAction(icon("palette", ink), _tr("msg.e848ddd48253"))
+            act.triggered.connect(lambda checked=False: self._open_theme_picker())
+        if "help" in self.top_hidden:
+            act = menu.addAction(icon("help", ink), _tr("msg.bf939021425b"))
+            act.setToolTip(self.help_btn.toolTip())
+            act.triggered.connect(lambda checked=False: self._context_help())
+        if not menu.actions():
+            none = menu.addAction(_tr("ui.top.more"))
+            none.setEnabled(False)
+        return menu
+
+    def _show_top_more_menu(self):
+        "ZH: 弹出顶栏更多菜单，执行被收起控件的同一动作。 EN: Pop up the top-bar More menu, invoking the same actions as the hidden controls."
+        menu = self._build_top_more_menu()
+        self._top_more_menu = menu
+        menu.exec(self.top_more_btn.mapToGlobal(self.top_more_btn.rect().bottomLeft()))
+        menu.deleteLater()
+
+    def _arrange_status_items(self):
+        "ZH: 按实际宽度与字体度量动态决定状态栏细节，优先保留更新、目标、来源、状态、录制与温度，空间不足时隐藏细节而不是截断核心文案。 EN: Fit status items using actual width and font metrics: keep update, target, source, state, recording and temperature first; hide secondary details instead of clipping core copy."
+        if not hasattr(self, "sb_items"):
+            return
+        for nm in ("proto", "mode", "request", "recv", "draw", "gap"):
+            if nm in self.sb_items:
+                self.sb_items[nm].setVisible(False)
+        self.sb_theme.setVisible(False)
+        source = self.sb_items.get("source")
+        if source is not None:
+            source.setVisible(self.width() >= 700)
+        self.sb_items["record"].setVisible(self.width() >= 760)
+        base = [self.sb_update, self.sb_items["board"], self.sb_state, self.sb_items["record"], self.sb_temp]
+        if source is not None and source.isVisible():
+            base.append(source)
+        used = sum(max(0, w.sizeHint().width()) + 6 for w in base) + 10
+        # ZH: 给运行状态/来源文案的长度变化预留余量，避免刷新时反复重排或挤压更新入口。
+        # EN: Reserve room for changing state/source text so refreshes neither reflow repeatedly nor squeeze the update chip.
+        remaining = int(self.width()) - used - 110
+        if remaining <= 0:
+            return
+        for nm in ("recv", "draw", "gap", "mode", "rate", "request", "proto"):
+            w = self.sb_items.get(nm)
+            if w is None:
+                continue
+            need = max(0, w.sizeHint().width()) + 6
+            if need <= remaining:
+                w.setVisible(True)
+                remaining -= need
+        theme_need = max(0, self.sb_theme.sizeHint().width()) + 6
+        if self.width() >= 1000 and theme_need <= remaining:
+            self.sb_theme.setVisible(True)
+            remaining -= theme_need
+
+    def _style_workbench_corners(self):
+        "ZH: 根据侧栏状态切换活动栏/设备树合并圆角，并在收起时由宿主留出 4px 窄缝。 EN: Toggle merged rail/sidebar corners from sidebar visibility and leave a 4px host gap when the sidebar is collapsed."
+        if not hasattr(self, "rail") or not hasattr(self, "side") or not hasattr(self, "split_host_layout"):
+            return
+        merged = bool(self.side.isVisible() and self.rail.isVisible())
+        for w in (self.rail, self.side):
+            if bool(w.property("merged")) != merged:
+                w.setProperty("merged", merged)
+                try:
+                    w.style().unpolish(w)
+                    w.style().polish(w)
+                except Exception:
+                    pass
+                w.update()
+        gap = 4 if (self.rail.isVisible() and not self.side.isVisible()) else 0
+        self.split_host_layout.setContentsMargins(gap, 0, 0, 0)
+
+    def _run_deferred_rail_arrange(self):
+        "ZH: 活动栏实际尺寸变化后重新计算溢出，避免在布局尚未完成时误判容量。 EN: Recompute overflow after the rail actually resizes so capacity is never judged before layout completes."
+        self._rail_resize_pending = False
+        self._arrange_rail()
+
+    def _arrange_rail(self):
+        "ZH: 按活动栏内容区实际高度与同一按钮尺寸计算容量，优先保留当前页和常用入口，其余收进更多菜单。 EN: Compute capacity from the rail content area and shared button size, keep the active view and frequent entries, and collect the rest in More."
+        if not hasattr(self, "rail_more") or not hasattr(self, "_rail_page_buttons"):
+            return
+        if not self.rail.isVisible():
+            return
+        h = int(self.rail.height())
+        if h < 80:
+            if not getattr(self, "_rail_resize_pending", False):
+                self._rail_resize_pending = True
+                QTimer.singleShot(0, self._run_deferred_rail_arrange)
+            return
+        margins = self.rail_layout.contentsMargins()
+        inner_h = max(0, h - margins.top() - margins.bottom() - 2)
+        max_rows = max(2, (inner_h + RAIL_BUTTON_GAP) // RAIL_PITCH)
+        all_pages = list(range(len(self._rail_page_buttons)))
+        if len(all_pages) + 1 <= max_rows:
+            visible_pages = set(all_pages)
+            show_more = False
+        else:
+            cap_pages = max(1, max_rows - 2)
+            visible = []
+            for page in self._rail_priority:
+                if len(visible) < cap_pages:
+                    visible.append(page)
+            active_page = self.page if 0 <= getattr(self, "page", -1) < len(self._rail_page_buttons) else None
+            if active_page is not None and active_page not in visible:
+                visible[-1] = active_page
+            visible_pages = set(visible)
+            show_more = True
+        for page in all_pages:
+            self._rail_page_buttons[page].setVisible(page in visible_pages)
+        hidden = sorted(set(all_pages) - visible_pages)
+        self._rail_hidden = hidden
+        self.rail_more.setVisible(bool(show_more and hidden))
+        active_hidden = bool(getattr(self, "page", -1) in hidden)
+        self.rail_more.setProperty("attention", active_hidden)
+        tip = (_tr("ui.rail.more_hidden", _0=len(hidden)) + " — " + _tr("ui.rail.overflow_hint")) if hidden else _tr("ui.rail.more")
+        self.rail_more.setToolTip(tip)
+        self.rail_more.setAccessibleName(tip)
+        self.rail_more.update()
+        # ZH: 真实布局后再核对最下面的可见项与底部设置是否相撞；若样式或字体令行高超出预算，继续收起最低优先级项。
+        # EN: Verify the bottom visible row against Settings after real layout; if style/font makes rows exceed the budget, collect the lowest-priority entries too.
+        for _ in range(4):
+            self.rail_layout.activate()
+            rows = []
+            for i in range(self.rail_layout.count()):
+                w = self.rail_layout.itemAt(i).widget()
+                if w is not None and w is not self.rail_settings and w.isVisible():
+                    rows.append(w)
+            if not rows or rows[-1].geometry().bottom() < self.rail_settings.geometry().top():
+                break
+            removable = [p for p in reversed(self._rail_priority) if p in visible_pages and p != getattr(self, "page", -1)]
+            if not removable:
+                break
+            drop = removable[0]
+            visible_pages.discard(drop)
+            self._rail_page_buttons[drop].setVisible(False)
+            hidden = sorted(set(all_pages) - visible_pages)
+            self._rail_hidden = hidden
+            self.rail_more.setVisible(bool(hidden))
+            if hidden:
+                tip = _tr("ui.rail.more_hidden", _0=len(hidden)) + " — " + _tr("ui.rail.overflow_hint")
+                self.rail_more.setToolTip(tip)
+                self.rail_more.setAccessibleName(tip)
+            self.rail_more.update()
+
+    def _build_rail_more_menu(self):
+        "ZH: 溢出菜单列出被收起的页面目标，并用可勾选项标出当前视图。 EN: Overflow menu lists hidden page targets and marks the current view with a checkable item."
+        menu = QMenu(self.rail_more)
+        menu.setToolTipsVisible(True)
+        pages = list(getattr(self, "_rail_hidden", []))
+        for page in pages:
+            if 0 <= page < len(self._rail_page_buttons):
+                title = PAGE_TITLES[page] if page < len(PAGE_TITLES) else WORKSPACE_TITLES[page]
+                act = menu.addAction(icon(view_icon(VIEW_ORDER[page]), self.colors.get("text", "#222222")), title)
+                act.setCheckable(True)
+                act.setChecked(bool(getattr(self, "page", -1) == page))
+                act.setToolTip(title)
+                act.triggered.connect(lambda checked=False, p=page: self._set_page(p))
+        return menu
+
+    def _show_rail_more(self):
+        "ZH: 点击活动栏更多按钮弹出溢出菜单。 EN: Clicking the rail More button pops up the overflow menu."
+        menu = self._build_rail_more_menu()
+        self._rail_more_menu = menu
+        menu.exec(self.rail_more.mapToGlobal(self.rail_more.rect().bottomLeft()))
+        menu.deleteLater()
+
+    def _update_log_bar(self):
+        "ZH: 折叠输出条显示未读数或已收起状态。 EN: The collapsed output bar shows the unread count or hidden state."
+        if not hasattr(self, "logbar_label"):
+            return
+        if getattr(self, "_unread_count", 0) > 0:
+            self.logbar_label.setText(_tr("ui.log.collapsed_label", _0=self._unread_count))
+        else:
+            self.logbar_label.setText(_tr("ui.log.no_unread"))
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
@@ -1381,12 +2225,21 @@ class MainWindow(QMainWindow):
         return res
 
     def _set_page(self, i: int):
-        # ZH: 页面号只接受整数（绝不把 clicked(bool) 当页码）；点击当前页也保持唯一选中态。
-        # EN: Only an integer page index is accepted (never treated as clicked(bool)); clicking the current page keeps one unique highlight.
+        # ZH: 统一导航入口：校验页码 → 打开/聚焦稳定视图 ID → 激活真实页面；信号不会递归。
+        # EN: Unified navigation entry: validate page index → open/focus stable view ID → activate the real page; no signal recursion.
         if isinstance(i, bool) or not isinstance(i, int):
             return
-        if not (0 <= i < self.stack.count()):
+        if not (0 <= i < len(VIEW_ORDER)):
             return
+        self.workspace.activate(VIEW_ORDER[i])
+        self._activate_page(i)
+        try:
+            self._save_workspace_state()
+        except Exception:
+            pass
+
+    def _activate_page(self, i: int):
+        "ZH: 内部激活已由导航入口打开的页面并刷新既有约定副作用，不新增页签或切板。 EN: Activate a page already opened by the navigation entry and run its existing side effects; never opens tabs or switches boards."
         self.page = i
         self.stack.setCurrentIndex(i)
         self.page_title.setText(PAGE_TITLES[i])
@@ -1395,11 +2248,18 @@ class MainWindow(QMainWindow):
             b.setChecked(k == i)
         if hasattr(self, "rail_extensions"):
             self.rail_extensions.setChecked(i == PAGE_EXTENSIONS)
+        try:
+            if hasattr(self, "rail") and self.rail.isVisible():
+                self._arrange_rail()
+        except Exception:
+            pass
+        if not self._mru_cycling:
+            self._mru_cycle = None
         if i == PAGE_HELP:
             self._load_help_index()
         if i == PAGE_FW:
             self._force_fw_refresh = True
-        if i == PAGE_REC:
+        if i in (PAGE_REC, PAGE_WELCOME):
             self._refresh_recent_records()
         if i == PAGE_EXTENSIONS:
             try:
@@ -1408,6 +2268,92 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
         self.refresh()
+
+    def _workspace_title(self, vid: str) -> str:
+        "ZH: 页签标题按稳定视图 ID 取当前语言短名称。 EN: Tab titles resolve current-language short names by stable view ID."
+        return WORKSPACE_TITLES[VIEW_PAGE[vid]]
+
+    def _on_workspace_view_requested(self, vid: str):
+        "ZH: 页签点击/菜单/键盘触发唯一导航入口 _set_page。 EN: Tab click/menu/keyboard requests go through the single navigation entry _set_page."
+        if vid in VIEW_PAGE:
+            self._set_page(VIEW_PAGE[vid])
+
+    def _on_workspace_state_changed(self):
+        "ZH: 关闭/固定/重排后的主窗口同步：按模型活动项切内容，空工作区显示可恢复页。 EN: Window sync after close/pin/reorder: show the model active page, or the recoverable empty workspace."
+        model = self._workspace_model
+        vid = model.active
+        if vid is None:
+            self._show_empty_workspace()
+        elif self.page != VIEW_PAGE[vid]:
+            self.workspace.activate(vid)
+            self._activate_page(VIEW_PAGE[vid])
+        else:
+            self.workspace.refresh()
+        self._save_workspace_state()
+
+    def _show_empty_workspace(self):
+        "ZH: 关闭最后一个视图后显示可恢复空工作区；顶栏目标与停止按钮保持可用。 EN: Show the recoverable empty workspace after the last view closes; the top-bar target and Stop remain usable."
+        self.page = -1
+        self.stack.setCurrentIndex(getattr(self, "empty_index", 0))
+        empty_title = _tr("ui.workspace.empty_title")
+        self.page_title.setText(empty_title)
+        self._bind_page_title(empty_title)
+        for b in self.rail_buttons:
+            b.setChecked(False)
+        if hasattr(self, "rail_extensions"):
+            self.rail_extensions.setChecked(False)
+        self._mru_cycle = None
+        self.refresh()
+
+    def _update_empty_workspace(self, b=None):
+        # ZH: 空工作区显示当前目标与可恢复状态；不重新打开视图、不发命令。 EN: Empty workspace shows the target and recovery availability without reopening views or sending commands.
+        if not hasattr(self, "empty_target"):
+            return
+        if b is not None:
+            self.empty_target.setText(_tr("ui.workspace.empty_target", _0=self.engine.board_display(b)))
+        else:
+            self.empty_target.setText(_tr("ui.workspace.empty_target", _0=_tr("msg.8c8350da7605")))
+        can_restore = bool(self._workspace_model.closed)
+        self.empty_restore_btn.setEnabled(can_restore)
+        self.empty_restore_btn.setToolTip("" if can_restore else _tr("ui.workspace.no_closed"))
+
+    def _retranslate_workspace_aux(self):
+        # ZH: 语言/主题变化后刷新页签、空工作区菜单、活动栏溢出提示与折叠日志条。 EN: Refresh tabs, empty-workspace menu, rail overflow hints and collapsed output bar after language/theme changes.
+        if hasattr(self, "workspace"):
+            self.workspace.retranslate()
+            self.workspace.refresh()
+        if hasattr(self, "empty_open_btn"):
+            self.empty_open_btn.setText(_tr("ui.workspace.open_view"))
+            self.empty_open_btn.setAccessibleName(_tr("ui.workspace.open_view"))
+            self.empty_open_btn.setToolTip(_tr("ui.workspace.empty_body"))
+            old_menu = self.empty_open_btn.menu()
+            self.empty_open_btn.setMenu(self._build_empty_open_menu())
+            if old_menu is not None:
+                old_menu.deleteLater()
+        if hasattr(self, "rail_more"):
+            self.rail_more.setToolTip(_tr("ui.rail.more"))
+            self.rail_more.setAccessibleName(_tr("ui.rail.more"))
+        if hasattr(self, "side_restore_btn"):
+            self.side_restore_btn.setText(_tr("ui.sidebar.expand"))
+            self.side_restore_btn.setToolTip(_tr("ui.sidebar.expand_tip"))
+            self.side_restore_btn.setAccessibleName(_tr("ui.sidebar.expand"))
+        if hasattr(self, "rail_more"):
+            self._arrange_rail()
+        try:
+            self._refresh_stop_all_button()
+        except Exception:
+            pass
+        if hasattr(self, "logbar_label"):
+            self._update_log_bar()
+        if getattr(self, "page", -2) in (PAGE_REC, PAGE_WELCOME) and hasattr(self, "rec_list"):
+            try:
+                self._refresh_recent_records()
+            except Exception:
+                pass
+        try:
+            self._update_empty_workspace(self._current_board() if self.engine.boards else None)
+        except Exception:
+            pass
 
     # ------------------------------------------------------------------ board helpers | ZH: ------------------------------------------------------------------ 董事会帮手
     def _current_board(self):
@@ -1474,9 +2420,51 @@ class MainWindow(QMainWindow):
             return
         if self.selected_key:
             self._save_capture_controls(self.selected_key)
+            self._save_board_view_state(self.selected_key)
         self.selected_key = key
         self._controls_key = key
         self._load_capture_controls(key)
+        self._restore_board_view_state(key)
+
+    def _save_board_view_state(self, key):
+        "ZH: 按设备内部稳定 key 保存热图选点、矩阵缩放与色标（对数/线性、锁定范围、上下限）；不涉及设备切换命令。 EN: Save heatmap selection, matrix zoom and colour scale (log/linear, range lock, bounds) per internal device key; no device commands are issued."
+        if not key or not hasattr(self, "heat"):
+            return
+        self._board_view_state[key] = {
+            "r": int(self.heat.sel_r), "c": int(self.heat.sel_c),
+            "scale": str(self.heat.scale), "lock": bool(self.heat.lock_range),
+            "lo": self.heat.lo, "hi": self.heat.hi, "zoom": float(self.heat.zoom),
+        }
+
+    def _restore_board_view_state(self, key):
+        "ZH: 切板时恢复该设备上次的选点、缩放与色标；只更新视图控件，不修改采集对象。 EN: Restore the device view selection, zoom and colour scale on board switch; only view widgets change, never capture objects."
+        if not hasattr(self, "heat"):
+            return
+        st = self._board_view_state.get(key) or {}
+        scale = st.get("scale", "log")
+        if scale not in ("log", "linear"):
+            scale = "log"
+        lock = bool(st.get("lock", False))
+        heat = self.heat
+        heat.set_scale(scale)
+        heat.set_lock(lock)
+        heat.set_zoom(float(st.get("zoom", 1.0)))
+        heat.sel_r = int(st.get("r", 0))
+        heat.sel_c = int(st.get("c", 0))
+        if heat.rows and heat.cols:
+            heat.sel_r = min(max(0, heat.sel_r), heat.rows - 1)
+            heat.sel_c = min(max(0, heat.sel_c), heat.cols - 1)
+        if lock and st.get("lo") is not None and st.get("hi") is not None:
+            heat.lo, heat.hi = st.get("lo"), st.get("hi")
+        idx = self.hm_scale.findData(scale)
+        self.hm_scale.blockSignals(True)
+        if idx >= 0:
+            self.hm_scale.setCurrentIndex(idx)
+        self.hm_scale.blockSignals(False)
+        self.hm_lock.blockSignals(True)
+        self.hm_lock.setChecked(lock)
+        self.hm_lock.blockSignals(False)
+        heat.update()
 
     def _save_capture_controls(self, key):
         self.capture_settings[key] = (self.mode_combo.currentData(), self.rate_combo.currentData(),
@@ -1689,6 +2677,192 @@ class MainWindow(QMainWindow):
         self.refresh()
 
     # ------------------------------------------------------------------ capture actions | ZH: ------------------------------------------------------------------ 捕捉动作
+    def _stop_all_identity(self, board):
+        "ZH: 记录停止目标的稳定设备键与采集会话/本次启动身份；同板重连或重新启动后身份必变。 EN: Record a stop target's stable device key plus capture-session or this-start identity; reconnect or restart on the same board always changes the identity."
+        sess = getattr(board, "session", None)
+        if sess is not None and bool(getattr(sess, "active", False)):
+            return ("session", board.key, id(board), id(sess), int(getattr(sess, "sid", 0)),
+                    float(getattr(sess, "started_at", 0.0)), int(getattr(sess, "owner_generation", 0)))
+        return ("start", board.key, id(board), str(board.state),
+                float(getattr(board, "state_changed_at", 0.0)), int(getattr(board, "boot", 0) or 0))
+
+    def _stop_all_target_entry(self, kind, board):
+        "ZH: 生成菜单与动作共用的目标条目快照（显示文案、状态、设备键和会话身份）。 EN: Build one target entry used by both menu and action (display copy, state, device key and session identity)."
+        return {"key": board.key, "kind": kind, "token": self._stop_all_identity(board),
+                "name": self.engine.board_display(board), "label": self._stop_all_target_label(board, kind),
+                "state": board.state, "uid_hex": board.uid_hex}
+
+    def _stop_all_snapshot(self):
+        "ZH: 在菜单打开/动作触发前生成一份完整目标快照；可停止与只报告项分开，只有可停止项计入停止数量。 EN: Capture one complete target snapshot when the menu opens or before an action; actionable and report-only entries are separated, and only actionable entries count as stoppable targets."
+        actionable = []
+        report_only = []
+        for kind, board in self._stop_all_targets():
+            entry = self._stop_all_target_entry(kind, board)
+            (actionable if kind == "stop" else report_only).append(entry)
+        return {"actionable": actionable, "report_only": report_only}
+
+    @staticmethod
+    def _stop_all_public(snapshot):
+        "ZH: 把内部快照转成可记录/可 JSON 的清单，不暴露对象身份但也足以核对菜单与跳过项。 EN: Convert an internal snapshot to a log/JSON-safe list for comparing menu contents and skipped entries without exposing object identities."
+        return [{k: e.get(k) for k in ("key", "kind", "name", "label", "state")}
+                for group in ("actionable", "report_only") for e in (snapshot or {}).get(group, [])]
+
+    @staticmethod
+    def _stop_all_signature(snapshot):
+        "ZH: 用设备键+类别+完整会话/启动身份构成比较签名，不使用数量、尾号或顺序判等。 EN: Compare snapshots by device key + kind + full session/start identity, never by count, UID suffix or order."
+        return {(str(e.get("key")), str(e.get("kind")), e.get("token"))
+                for group in ("actionable", "report_only") for e in (snapshot or {}).get(group, [])}
+
+    def _stop_all_targets(self):
+        "ZH: 返回采集状态板卡（保持旧接口）：采集/等待/启动中可发送停止，停止中/未确认只报告而不再发命令。 EN: Return capture-state boards (legacy interface): active/starting captures may receive STOP, while stopping/unconfirmed boards are reported without another command."
+        rows = []
+        for _key, board in list(self.engine.boards.items()):
+            if board.state in ("capturing", "waiting_first", "starting"):
+                rows.append(("stop", board))
+            elif board.state in ("stopping", "stop_unconfirmed"):
+                rows.append(("unconfirmed", board))
+        return rows
+
+    def _stop_all_target_label(self, board, kind):
+        "ZH: 目标菜单中列明设备名称、来源标识与当前状态。 EN: List each target's device name, source tag and current state in the menu."
+        state = STATE_CN.get(board.state, board.state)
+        return self.engine.board_display(board) + " · " + str(state)
+
+    def _build_stop_all_menu(self):
+        "ZH: 用同一份打开时快照构建菜单：可停止目标及数量、只报告的停止中/未确认项、一个带快照的批量动作。 EN: Build the menu from one open-time snapshot: stoppable targets/count, report-only stopping/unconfirmed entries and one batch action bound to that snapshot."
+        menu = QMenu(self.stop_all_btn)
+        menu.setToolTipsVisible(True)
+        snapshot = self._stop_all_snapshot()
+        self._stop_all_menu_snapshot = snapshot
+        actionable = snapshot["actionable"]
+        report_only = snapshot["report_only"]
+        title = menu.addAction(_tr("ui.capture.stop_all_menu_title", _0=len(actionable)))
+        title.setEnabled(False)
+        for entry in actionable:
+            item = menu.addAction(entry["label"])
+            item.setEnabled(False)
+            item.setToolTip(entry["name"] + " · " + entry["uid_hex"])
+        if not actionable and not report_only:
+            none = menu.addAction(_tr("ui.capture.stop_all_none"))
+            none.setEnabled(False)
+        if report_only:
+            menu.addSeparator()
+            rtitle = menu.addAction(_tr("ui.capture.stop_all_report_only", _0=len(report_only)))
+            rtitle.setEnabled(False)
+            for entry in report_only:
+                item = menu.addAction(entry["label"])
+                item.setEnabled(False)
+                item.setToolTip(entry["name"] + " · " + entry["uid_hex"])
+        if actionable:
+            menu.addSeparator()
+            act = menu.addAction(_tr("ui.capture.stop_all_action", _0=len(actionable)))
+            act.setIcon(icon("stop_all", self.colors.get("error", "#A52A1A")))
+            act.triggered.connect(lambda checked=False, s=snapshot: self._stop_all_captures(s))
+        return menu
+
+    def _show_stop_all_menu(self):
+        "ZH: 打开菜单时清掉旧提示并立即取目标快照；菜单动作只使用这份快照，执行前再核对。 EN: Clear any old notice and snapshot targets immediately when opening; the menu action uses only this snapshot and re-validates before acting."
+        if not self.stop_all_btn.isEnabled():
+            return
+        self._stop_all_notice = ""
+        menu = self._build_stop_all_menu()
+        self._stop_all_menu = menu
+        menu.exec(self.stop_all_btn.mapToGlobal(self.stop_all_btn.rect().bottomLeft()))
+        menu.deleteLater()
+
+    def _refresh_stop_all_button(self):
+        "ZH: 按可停止目标刷新停止全部的数量/启用态/提示与紧凑模式；停止中或未确认只报告，不计入“可停止 N 个”。 EN: Refresh Stop All count/enabled state/tooltip/compact mode from actionable targets; stopping/unconfirmed entries are report-only and never counted as stoppable targets."
+        if not hasattr(self, "stop_all_btn"):
+            return
+        snapshot = self._stop_all_snapshot()
+        actionable = snapshot["actionable"]
+        report_only = snapshot["report_only"]
+        n = len(actionable)
+        label = _tr("ui.capture.stop_all")
+        full = label + (" (%d)" % n if n else "")
+        self.stop_all_btn.setText(full)
+        self.stop_all_btn.setEnabled(bool(n))
+        self.stop_all_btn.setToolButtonStyle(Qt.ToolButtonIconOnly if self.width() < 1120 else Qt.ToolButtonTextBesideIcon)
+        sep = "、" if _i18n.current_language() == "zh-CN" else ", "
+        names = sep.join(e["name"] for e in actionable)
+        tip = _tr("ui.capture.stop_all_tip")
+        if n:
+            tip += " · " + str(n) + " · " + names
+        if report_only:
+            tip += " · " + _tr("ui.capture.stop_all_report_only", _0=len(report_only))
+        notice = str(getattr(self, "_stop_all_notice", "") or "")
+        if notice:
+            tip = notice + " · " + tip
+        self.stop_all_btn.setToolTip(tip)
+        self.stop_all_btn.setAccessibleName((notice + " · " if notice else "") + full + " — " + _tr("ui.capture.stop_all_tip"))
+
+    def _stop_all_captures(self, snapshot=None):
+        "ZH: 仅对快照仍完全匹配的板卡/会话执行逐板停止并报告请求、失败、未确认；触发前目标集合或会话变化即取消并提示重新确认，不使用新目标补停。 EN: Stop only boards whose keys and sessions still exactly match the snapshot, reporting requested/failed/unconfirmed; any target/session change before triggering cancels the action with a re-confirm notice and never stops newly appeared targets."
+        snapshot = self._stop_all_snapshot() if snapshot is None else snapshot
+        current = self._stop_all_snapshot()
+        if self._stop_all_signature(snapshot) != self._stop_all_signature(current):
+            self._stop_all_notice = _tr("ui.capture.stop_all_changed")
+            self._last_stop_all_result = []
+            self._last_stop_all_cancel = {
+                "reason": "target_or_session_changed",
+                "notice": self._stop_all_notice,
+                "snapshot": self._stop_all_public(snapshot),
+                "current": self._stop_all_public(current),
+            }
+            self._log("WARN", _tr("ui.capture.stop_all"), self._stop_all_notice)
+            try:
+                self.refresh()
+            except Exception:
+                pass
+            return []
+        self._stop_all_notice = ""
+        self._last_stop_all_cancel = None
+        results = []
+        requested = failed = unconfirmed = 0
+        for entry in snapshot["actionable"]:
+            board = self.engine.boards.get(entry["key"])
+            name = entry["name"]
+            if board is None or self._stop_all_identity(board) != entry["token"]:
+                failed += 1
+                results.append({"key": entry["key"], "name": name, "kind": "stop", "outcome": "failed",
+                                "ok": False, "message": _tr("ui.capture.stop_all_changed"),
+                                "state_before": entry["state"], "state_after": "missing_or_changed"})
+                continue
+            before = board.state
+            try:
+                ok, message = self.engine.stop_capture(board.key)
+            except Exception as exc:
+                ok, message = False, str(exc)
+            if ok:
+                requested += 1
+                outcome = "requested"
+                detail = message or STATE_CN.get(board.state, board.state)
+            else:
+                failed += 1
+                outcome = "failed"
+                detail = message or STATE_CN.get(board.state, board.state)
+            results.append({"key": board.key, "name": name, "kind": "stop", "outcome": outcome,
+                            "ok": outcome == "requested", "message": detail,
+                            "state_before": before, "state_after": board.state})
+        for entry in snapshot["report_only"]:
+            unconfirmed += 1
+            detail = STATE_CN.get(entry["state"], entry["state"])
+            results.append({"key": entry["key"], "name": entry["name"], "kind": "unconfirmed", "outcome": "unconfirmed",
+                            "ok": False, "message": detail, "state_before": entry["state"], "state_after": entry["state"]})
+        summary = _tr("ui.capture.stop_all_report", _0=requested, _1=failed, _2=unconfirmed)
+        details = "; ".join(item["name"] + ": " + item["message"] for item in results if item["outcome"] != "requested")
+        if results:
+            level = "WARN" if (failed or unconfirmed) else "INFO"
+            self._log(level, _tr("ui.capture.stop_all"), summary + (" — " + details if details else ""))
+        else:
+            self._log("INFO", _tr("ui.capture.stop_all"), _tr("ui.capture.stop_all_none"))
+        self._last_stop_all_result = results
+        try:
+            self.refresh()
+        except Exception:
+            pass
+        return results
+
     def _main_action(self):
         b = self._current_board()
         if b is None:
@@ -1784,12 +2958,16 @@ class MainWindow(QMainWindow):
     def _refresh_log(self):
         new = self.engine.events_since(self._last_log_no)
         if not new:
+            if self.logframe.isHidden():
+                self._update_log_bar()
             return
         for ev in new:
             self._last_log_no = max(self._last_log_no, ev.no)
             self._append_log_text(ev)
-        if self.logframe.isHidden() or self.log_unread.text():
-            self.log_unread.setText(_tr("msg.7208582ee4b4", _0=len(new)))
+        if self.logframe.isHidden():
+            self._unread_count = getattr(self, "_unread_count", 0) + len(new)
+            self.log_unread.setText(_tr("msg.7208582ee4b4", _0=self._unread_count))
+        self._update_log_bar()
 
     def _rebuild_log_view(self, *a):
         self.log.clear()
@@ -2089,6 +3267,8 @@ class MainWindow(QMainWindow):
                 self._refresh_diag(b)
             elif self.page == PAGE_FW:
                 self._refresh_fw_view()
+            elif self.page == -1:
+                self._update_empty_workspace(b)
             self._refresh_statusbar(b)
             self._tick_n += 1
         except Exception as exc:
@@ -2173,22 +3353,47 @@ class MainWindow(QMainWindow):
             self._load_capture_controls(self.selected_key)
 
     def _refresh_top(self, b):
+        # ZH: 先生成当前后台采集停止标签的长短候选；回放期间捕获变化时按实际测量宽度选择，其余状态清空候选项。
+        # EN: Build long/short background-stop label candidates first; replay-with-capture picks by measured width, and other states clear the candidates.
+        prev_bg_state = getattr(self, "_main_bg_state", None)
+        prev_bg_mode = getattr(self, "_main_bg_mode", "full")
+        self._main_bg_variants = None
+        self._main_bg_state = None
+        self._main_bg_mode = "full"
+        # ZH: 紧凑宽度下来源徽标改用短名称，完整含义仍由状态栏/提示保留，避免文案被截断。
+        # EN: At compact widths the source badge uses a short name while the status bar/tooltip keep the full meaning, so text is never clipped.
+        compact = self.width() < 1200
         if self.demo is not None:
-            badge, style = _tr("msg.67f1db6e19f2"), "badgeWarn"
+            long_badge, short_badge, style = _tr("msg.67f1db6e19f2"), _tr("msg.b7518ad52fb7"), "badgeWarn"
         elif self.recording is not None:
-            badge, style = _tr("msg.4f0637adba1f"), "badgeWarn"
+            long_badge, short_badge, style = _tr("msg.4f0637adba1f"), _tr("msg.747545e4a7a0"), "badgeWarn"
         elif b is not None:
-            badge = _tr("msg.6437cfa33f3a") if b.source == "sim" else _tr("msg.8669fc9247cd")
-            style = "badgeWarn" if b.source == "sim" else "badgeOk"
+            simulated = b.source == "sim"
+            long_badge = _tr("msg.6437cfa33f3a") if simulated else _tr("msg.8669fc9247cd")
+            short_badge = _tr("msg.b63d8b5e42b9") if simulated else _tr("msg.8669fc9247cd")
+            style = "badgeWarn" if simulated else "badgeOk"
         else:
-            badge, style = _tr("msg.211357d22f4d"), "badge"
+            long_badge = short_badge = _tr("msg.211357d22f4d")
+            style = "badge"
+        badge = short_badge if compact else long_badge
         self.badge.setText(badge)
+        self.badge.setAccessibleName(long_badge)
         self._set_object(self.badge, style)
         if b is not None:
-            self.cur_label.setText(f"{self.engine.board_display(b)} · {short_uid(b.uid_hex)}")
+            # ZH: 宽屏显示完整目标；紧凑时保留目标词和可辨识尾号，完整信息在提示中。
+            # EN: Wide layouts show the full target; compact layouts keep the target word and recognizable tail, with full details in the tooltip.
+            tail = b.uid_hex[-4:].upper()
+            if self.width() < 1200:
+                self.cur_label.setText(_tr("ui.target.current") + " #" + tail)
+            else:
+                self.cur_label.setText(_tr("ui.target.current") + ": " + self.engine.board_display(b))
+            self.cur_label.setToolTip(self.engine.board_display(b) + " · " + b.uid_hex)
         else:
             self.cur_label.setText(_tr("msg.8c8350da7605"))
+            self.cur_label.setToolTip(self.cur_label.text())
         short = self._board_short(b) if b is not None else ""
+        if b is not None and self.width() < 700:
+            short = "#" + b.uid_hex[-4:].upper()
         active = b is not None and b.state in ("capturing", "waiting_first", "starting")
         busy = b is not None and b.state in ("capturing", "waiting_first", "starting", "stopping", "stop_unconfirmed")
         replay = self.demo is not None or self.recording is not None
@@ -2198,10 +3403,18 @@ class MainWindow(QMainWindow):
         if replay:
             if busy:
                 # ZH: 回放期间的后台采集仍始终提供有目标的停止入口。 EN: A background capture during replay still always offers a target-labelled stop.
-                self.main_btn.setText(_tr("msg.a6754bde283e") + short + _tr("msg.b81b85b75d1e"))
+                full_bg = _tr("msg.a6754bde283e") + short + _tr("msg.b81b85b75d1e")
+                short_bg = _tr("ui.capture.stop_bg_short", _0=short)
+                bg_tip = _tr("ui.capture.stop_bg_tip", _0=self.engine.board_display(b))
+                new_bg_state = (full_bg, short_bg, bg_tip)
+                bg_mode = "short" if (prev_bg_state == new_bg_state and prev_bg_mode == "short") else "full"
+                self._main_bg_variants = {"full": full_bg, "short": short_bg}
+                self._main_bg_state = new_bg_state
+                self._main_bg_mode = bg_mode
+                self.main_btn.setText(short_bg if bg_mode == "short" else full_bg)
                 self._set_object(self.main_btn, "danger")
                 self._set_btn_icon(self.main_btn, "stop", True)
-                main_enabled = True; mtip = _tr("msg.3d1d2d6aefc5")
+                main_enabled = True; mtip = bg_tip
             else:
                 self.main_btn.setText(_tr("msg.05258cb0c6b4") + (_tr("msg.b7518ad52fb7") if self.demo is not None else _tr("msg.747545e4a7a0")))
                 self._set_object(self.main_btn, "mainAction")
@@ -2236,7 +3449,11 @@ class MainWindow(QMainWindow):
         rec_on = b is not None and b.recorder is not None
         self.record_btn.setText(_tr("msg.9aa72a2a599b") if rec_on else _tr("msg.9058a1c2c59e"))
         record_enabled = (not replay) and b is not None and (rec_on or (b.session is not None and b.session.active))
-        self.record_btn.setEnabled(record_enabled)
+        # ZH: 仅在门控值变化时更新启用态，避免每个刷新周期无条件撤销控件的样式状态。
+        # EN: Update enabled state only when the gating value changes so refreshes never invalidate the control style unconditionally.
+        if getattr(self, "_record_enabled_state", None) != record_enabled:
+            self.record_btn.setEnabled(record_enabled)
+            self._record_enabled_state = record_enabled
         if replay:
             rtip = _tr("ui.controls.record.disabled.replay")
         elif b is None:
@@ -2250,9 +3467,11 @@ class MainWindow(QMainWindow):
         # direction combo only editable for simulated bidirectional board | ZH: 方向组合仅可编辑模拟双向板
         bi = b.info.bidir is not None if b is not None and b.info is not None else False
         dir_enabled = (not replay) and (not busy) and bool(bi) and b is not None and b.source == "sim"
-        self.dir_combo.setEnabled(dir_enabled)
+        if getattr(self, "_dir_enabled_state", None) != dir_enabled:
+            self.dir_combo.setEnabled(dir_enabled)
+            self._dir_enabled_state = dir_enabled
         if dir_enabled:
-            dtip = _tr("msg.c92dadaea3a4")
+            dtip = _tr("msg.9026edbc8654") if int(self.dir_combo.currentData() or 1) == 2 else _tr("msg.c92dadaea3a4")
         elif replay:
             dtip = _tr("ui.controls.dir.disabled.replay")
         elif busy:
@@ -2293,14 +3512,33 @@ class MainWindow(QMainWindow):
         # when the device sidebar is collapsed. | ZH: 当设备侧边栏折叠时。
         if b is not None:
             vtxt = self._version_decision(b).text
-            self.top_version.setText(vtxt)
+            # ZH: 紧凑宽度下顶部版本标签只显示版本号，完整原因/更新源保留在工具提示；固件状态始终有短入口。
+            # EN: At compact widths the top version label shows only the version number while the full reason/source stays in the tooltip; firmware status always keeps a short entry.
+            if self.width() < 1200:
+                first = vtxt.split(" · ")[0]
+                toks = [tok for tok in first.replace("·", " ").split() if tok.startswith("v") and any(ch.isdigit() for ch in tok)]
+                show_v = toks[-1] if toks else first
+            elif self.width() < 1500:
+                show_v = vtxt.split(" · ")[0]
+            else:
+                show_v = vtxt
+            self.top_version.setText(show_v)
             self.top_version.setToolTip(vtxt + _tr("msg.2c62d69229fd"))
+            self.top_version.setAccessibleName(vtxt)
         self.top_version.setVisible(b is not None and not self.side.isVisible())
+        if self.page == -1:
+            self._update_empty_workspace(b)
+        self._refresh_stop_all_button()
+        try:
+            self._fit_top_bar()
+        except Exception:
+            pass
 
     def _refresh_statusbar(self, b):
         if self.demo is not None:
             fresh = self.demo.sessions[self.demo_session_i]
             self.sb_items["board"].setText(_tr("msg.b26852beccbd") + self.demo.name)
+            self.sb_items["source"].setText(_tr("msg.67f1db6e19f2"))
             self.sb_items["proto"].setText(_tr("msg.5184c7d94dfa"))
             self.sb_items["mode"].setText(_tr("msg.493226a91a1f") + fresh.direction_name)
             self.sb_items["request"].setText("—")
@@ -2312,6 +3550,7 @@ class MainWindow(QMainWindow):
         elif self.recording is not None:
             r = self.recording
             self.sb_items["board"].setText(_tr("msg.1bcac3d38e94") + Path(r.path).name)
+            self.sb_items["source"].setText(_tr("msg.4f0637adba1f"))
             self.sb_items["proto"].setText(_tr("msg.c844d0e6ba8b") + str(r.manifest.get("app_version", "")))
             self.sb_items["mode"].setText((r.manifest.get("session") or {}).get("direction", "—"))
             self.sb_items["request"].setText("—")
@@ -2322,12 +3561,14 @@ class MainWindow(QMainWindow):
             self.sb_state.setText(_tr("msg.8aea5cfc7258", _0=self.replay_t))
         elif b is None:
             self.sb_items["board"].setText(_tr("msg.8c8350da7605"))
-            for k in ("proto", "mode", "request", "rate", "recv", "gap", "record"):
+            for k in ("source", "proto", "mode", "request", "rate", "recv", "gap", "record"):
                 self.sb_items[k].setText("—")
             self.sb_state.setText(_tr("msg.ecc263c35c9c"))
         else:
             info = b.info
             self.sb_items["board"].setText(self.engine.board_display(b))
+            self.sb_items["board"].setToolTip(self.engine.board_display(b) + " · " + b.uid_hex)
+            self.sb_items["source"].setText(_tr("msg.6437cfa33f3a") if b.source == "sim" else _tr("msg.8669fc9247cd"))
             self.sb_items["proto"].setText(_tr("msg.007b35eb08ce", _0=info.minor if info else 0))
             s = b.session
             if s is not None and s.active:
@@ -2466,6 +3707,7 @@ class MainWindow(QMainWindow):
                 self.heat.set_data(None, 0, 0)
                 self._qcounts = [0] * 5
             self.hm_caption.setText("")
+            self.hm_caption.setToolTip("")
         rows, cols = self.heat.rows, self.heat.cols
         codes = self.heat.codes
         if self.heat.codes is None:
@@ -2478,6 +3720,9 @@ class MainWindow(QMainWindow):
             self.hm_pressure.setText(_tr("msg.c2a8705381df"))
             self.hm_range.setText("—")
             self.hm_quality.setText("—")
+            self.hm_caption.setText("")
+            self.hm_caption.setToolTip("")
+            self._arrange_heat_footer()
             return
         assert rows * cols == self.heat.codes.size
         r, c = self.heat.sel_r, self.heat.sel_c
@@ -2496,7 +3741,12 @@ class MainWindow(QMainWindow):
         qc = self._qcounts
         self._refresh_heat_stats(b, view, codes, rows, cols, qc)
         # marker when invalid | ZH: 标记无效时
-        self.hm_caption.setText(_tr("msg.6461ca0d710d", _0=rows, _1=cols, _2=_tr("msg.b63d8b5e42b9") if (view is None and b is not None and b.source == 'sim') or (view and view['kind']=='demo') else (_tr("msg.8669fc9247cd") if view is None else _tr("msg.be78b2058534"))))
+        cap = _tr("msg.6461ca0d710d", _0=rows, _1=cols, _2=_tr("msg.b63d8b5e42b9") if (view is None and b is not None and b.source == 'sim') or (view and view['kind']=='demo') else (_tr("msg.8669fc9247cd") if view is None else _tr("msg.be78b2058534")))
+        if self.heat.zoom > 1.0001:
+            cap += " · " + _tr("ui.workspace.zoom_label", _0=int(round(self.heat.zoom * 100)))
+        self.hm_caption.setText(cap)
+        self.hm_caption.setToolTip(cap)
+        self._arrange_heat_footer()
 
     def _refresh_heat_stats(self, b, view, codes, rows, cols, qc):
         valid = int(qc[0])
@@ -2742,7 +3992,7 @@ class MainWindow(QMainWindow):
             self._refresh_health_history()
             return
         if b is None or b.info is None:
-            self.health_title.setText(_tr("msg.de62d2da5d06"))
+            self.health_title.setText(_tr("ui.health.summary"))
             self.health_body.setText(_tr("msg.ba1403455672"))
             self.health_plot.set_series([], _tr("msg.402620e1284e"), "°C")
             return
@@ -3073,6 +4323,17 @@ class MainWindow(QMainWindow):
             it = QListWidgetItem(_tr("msg.bd7171c8eb99"))
             it.setFlags(it.flags() & ~Qt.ItemIsSelectable)
             self.rec_list.addItem(it)
+        if hasattr(self, "welcome_recent"):
+            self.welcome_recent.clear()
+            for p in found[:12]:
+                it = QListWidgetItem(f"{p.name}  ·  {p.parent}")
+                it.setData(Qt.UserRole, str(p))
+                it.setToolTip(str(p))
+                self.welcome_recent.addItem(it)
+            if not found:
+                it = QListWidgetItem(_tr("ui.welcome.recent_empty"))
+                it.setFlags(it.flags() & ~Qt.ItemIsSelectable)
+                self.welcome_recent.addItem(it)
 
     def _recent_record_activated(self, item):
         p = item.data(Qt.UserRole)
@@ -3254,8 +4515,19 @@ class MainWindow(QMainWindow):
             self._fw_for_board(b)
 
     def eventFilter(self, obj, ev):
-        "ZH: 单击设备行的下（版本）行可打开其固件中心。\n\nEN: Single click on the lower (version) line of a device row opens its firmware center."
+        "ZH: 单击设备行的下（版本）行可打开其固件中心；活动栏实际尺寸变化后重排溢出。\n\nEN: Single click on the lower (version) line of a device row opens its firmware center; rail resize triggers a fresh overflow layout."
         try:
+            # ZH: 应用级事件过滤器捕获 Ctrl 松开与窗口失焦，立即结束 Ctrl+Tab 循环。 EN: The application filter catches Ctrl release and window deactivation to end the Ctrl+Tab cycle immediately.
+            if ev.type() == QEvent.KeyRelease and ev.key() == Qt.Key_Control:
+                self._end_mru_cycle()
+            elif ev.type() in (QEvent.WindowDeactivate, QEvent.ApplicationDeactivate):
+                if obj is self or ev.type() == QEvent.ApplicationDeactivate:
+                    self._end_mru_cycle()
+            if hasattr(self, "rail") and obj is self.rail and ev.type() == QEvent.Resize:
+                if not getattr(self, "_rail_resize_pending", False):
+                    self._rail_resize_pending = True
+                    QTimer.singleShot(0, self._run_deferred_rail_arrange)
+                return super().eventFilter(obj, ev)
             # ZH: 纯说明子项不可选中，点击时吞掉按下事件以保持当前板卡选中行。 EN: Pure-info children are not selectable; swallow presses so the current board row keeps selection.
             if obj is self.tree.viewport() and ev.type() == QEvent.MouseButtonPress and ev.button() == Qt.LeftButton:
                 pos = ev.position().toPoint() if hasattr(ev, "position") else ev.pos()
@@ -4872,6 +6144,14 @@ class MainWindow(QMainWindow):
             pass
         self._closed = True
         try:
+            if getattr(self, "_mru_filter_installed", False):
+                app = QApplication.instance()
+                if app is not None:
+                    app.removeEventFilter(self)
+                self._mru_filter_installed = False
+        except Exception:
+            pass
+        try:
             for key, cid in list(self._locked_boards.items()):
                 self.components.release_lock(cid, key)
             self._locked_boards.clear()
@@ -5079,8 +6359,9 @@ class CommandPalette(QDialog):
             (_tr("ui.language.set_en"), lambda: w.set_language("en-US")),
             (_tr("msg.901cb4d3c6c4"), w._toggle_side),
             (_tr("msg.f804e4bf2cb2"), w._toggle_log),
-            (_tr("msg.583686f8a947"), lambda: (setattr(w, "_side_override", None),
-                                         setattr(w, "_log_override", None), w._arrange())),
+            (_tr("msg.583686f8a947"), w._restore_default_layout),
+            (_tr("ui.workspace.restore_closed"), w._reopen_closed_view),
+            (_tr("ui.workspace.restore_session"), w._restore_last_session_workspace),
             (_tr("msg.2ec2c8ab677d"), w._experience_offline),
             (_tr("msg.109b17c9b017"), lambda: w._add_sim_preset("l1_usb1")),
             (_tr("msg.98f6675fc1d3"), lambda: w._add_sim_preset("l1_usb2")),

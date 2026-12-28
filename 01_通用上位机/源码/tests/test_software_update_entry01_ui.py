@@ -62,7 +62,7 @@ def _settings(folder):
     return QSettings(str(Path(folder) / "settings.ini"), QSettings.IniFormat)
 
 
-def _catalog_doc(version="1.3.0"):
+def _catalog_doc(version="1.4.0"):
     "ZH: 测试软件目录（Windows x64 安装版/便携版，协议 1.0）。\n\nEN: Test software catalog (Windows x64 installer/portable, protocol 1.0)."
     assets = []
     for form, filename, fmt, data in (("installer", "ArrayReader-%s-win-x64-setup.exe" % version, "exe-installer", ASSET_INSTALLER),
@@ -74,7 +74,7 @@ def _catalog_doc(version="1.3.0"):
             "notes": {"zh-CN": "中文测试说明：仅本地测试。", "en-US": "English test notes: local test only."}, "assets": assets}], "revoked": []}
 
 
-def _write_source(folder, version="1.3.0", *, sign_key=KEY, corrupt=False):
+def _write_source(folder, version="1.4.0", *, sign_key=KEY, corrupt=False):
     "ZH: 写本地隔离签名目录和两个测试资产，返回 stable.json 路径。\n\nEN: Write a local isolated signed catalog and two test assets; return stable.json."
     folder = Path(folder); (folder / "assets").mkdir(parents=True, exist_ok=True)
     for filename, data in (("ArrayReader-%s-win-x64-setup.exe" % version, ASSET_INSTALLER), ("ArrayReader-%s-win-x64.zip" % version, ASSET_PORTABLE)):
@@ -256,7 +256,7 @@ def test_states_source_trust_and_extension_independence():
 def test_update_available_details_download_language_and_sizes():
     "ZH: 立即检查进入发现新版，底栏文案与中英切换、详情（版本/平台/大小/文件/SHA-256/双语说明）、下载核验与打开目录；1366×768 与 800×480 主要状态不截断。\n\nEN: Manual check reaches update-available; bottom-bar copy and zh/en switching; details (version/platform/size/file/SHA-256/bilingual notes), verified download and open folder; primary states fit at 1366x768 and 800x480."
     with tempfile.TemporaryDirectory() as tmp:
-        source = _write_source(Path(tmp) / "source", "1.3.0")
+        source = _write_source(Path(tmp) / "source", "1.4.0")
         official = {"stable": {"url": str(source), "launched": True}}
         qs, svc = _service(tmp, official_sources=official, allow_network=False)
         w = _window(tmp, qs, svc)
@@ -265,16 +265,16 @@ def test_update_available_details_download_language_and_sizes():
             dlg = UI.SoftwareUpdatesDialog(w); dlg.show(); T.pump(timeout=0.1)
             dlg._check_now(); assert _wait(lambda: not svc.checking and svc.catalog is not None, 4.0), svc.error
             T.pump(timeout=0.25); dlg._refresh_state()
-            assert dlg._dec.get("state") == "update_available" and dlg._dec["target"]["version"] == "1.3.0", dlg._dec
-            assert "1.3.0" in dlg.detail.text() and "Windows" in dlg.detail.text() and "/ x64 / portable" in dlg.detail.text()
+            assert dlg._dec.get("state") == "update_available" and dlg._dec["target"]["version"] == "1.4.0", dlg._dec
+            assert "1.4.0" in dlg.detail.text() and "Windows" in dlg.detail.text() and "/ x64 / portable" in dlg.detail.text()
             asset = dlg._dec["target"]["_asset"]
-            assert asset["filename"] == "ArrayReader-1.3.0-win-x64.zip" and asset["sha256"] in dlg.detail.text()
+            assert asset["filename"] == "ArrayReader-1.4.0-win-x64.zip" and asset["sha256"] in dlg.detail.text()
             assert "中文测试说明" in dlg.notes.toPlainText() and "English test notes" in dlg.notes.toPlainText()
             assert dlg.btn_download.isEnabled() and dlg.btn_skip.isEnabled() and not dlg.btn_open.isEnabled()
             w.refresh(); T.pump(timeout=0.1)
-            zh_chip = w.sb_update.text(); assert "发现新版 1.3.0" in zh_chip, zh_chip
+            zh_chip = w.sb_update.text(); assert "发现新版 1.4.0" in zh_chip, zh_chip
             w.set_language("en-US", persist=True); T.pump(timeout=0.15); T.pump(timeout=0.1)
-            en_chip = w.sb_update.text(); assert "1.3.0" in en_chip and en_chip != zh_chip, (zh_chip, en_chip)
+            en_chip = w.sb_update.text(); assert "1.4.0" in en_chip and en_chip != zh_chip, (zh_chip, en_chip)
             w.set_language("zh-CN", persist=True); T.pump(timeout=0.15)
             # ZH: 点击下载并核验；只打开所在目录，不启动安装器。 EN: Click download-and-verify; only open the folder, never run an installer.
             opened = []
@@ -304,7 +304,7 @@ def test_update_available_details_download_language_and_sizes():
             assert dlg2.status.isVisible() and dlg2.status.text().strip() and dlg2.lbl_source_hint.isVisible()
             assert dlg2.btn_download.isEnabled(), "update details should remain actionable at 800x480"
             dlg2._refresh_state(); T.pump(timeout=0.1)
-            assert "1.3.0" in dlg2.detail.text()
+            assert "1.4.0" in dlg2.detail.text()
             dlg2.accept(); dlg2.deleteLater(); T.pump(timeout=0.1)
             return {"manual_check_update_available": True, "zh_chip": zh_chip, "en_chip": en_chip,
                     "details_sha_notes_ok": True, "download_verified": True, "open_folder_only": True,
@@ -317,15 +317,15 @@ def test_update_available_details_download_language_and_sizes():
 def test_startup_auto_check_and_state_mapping():
     "ZH: 已授权且源/信任可用时启动自动检查（24h 节流仍由服务处理）进入新版；各状态短文案不把失败显示为最新。\n\nEN: Startup auto-check enters update-available when consent/source/trust are usable (24h throttle remains in service); short state labels never show failure as latest."
     with tempfile.TemporaryDirectory() as tmp:
-        source = _write_source(Path(tmp) / "source", "1.3.0")
+        source = _write_source(Path(tmp) / "source", "1.4.0")
         official = {"stable": {"url": str(source), "launched": True}}
         qs, svc = _service(tmp, official_sources=official, allow_network=True)
         w = _window(tmp, qs, svc, suppress_auto=False)
         try:
             assert _wait(lambda: svc.last_attempt > 0 and not svc.checking and svc.catalog is not None, 5.0), (svc.error, svc.checking, svc.last_attempt)
             T.pump(timeout=0.2); w.refresh(); T.pump(timeout=0.1)
-            d = svc.decision(); assert d["state"] == "update_available" and d["target"]["version"] == "1.3.0", d
-            assert "发现新版 1.3.0" in w.sb_update.text(), w.sb_update.text()
+            d = svc.decision(); assert d["state"] == "update_available" and d["target"]["version"] == "1.4.0", d
+            assert "发现新版 1.4.0" in w.sb_update.text(), w.sb_update.text()
             w.set_language("zh-CN", persist=False)
             mapping = {
                 "no_source": ("ui.update.chip.no_source", {"state": "no_source", "reason": "custom_source_empty"}),
@@ -333,10 +333,10 @@ def test_startup_auto_check_and_state_mapping():
                 "no_trust": ("ui.update.chip.no_trust", {"state": "error", "reason": "no_trust"}),
                 "not_checked": ("ui.update.chip.not_checked", {"state": "not_checked"}),
                 "up_to_date": ("ui.update.chip.up_to_date", {"state": "up_to_date"}),
-                "update_available": ("ui.update.chip", {"state": "update_available", "target": {"version": "1.3.0"}}),
+                "update_available": ("ui.update.chip", {"state": "update_available", "target": {"version": "1.4.0"}}),
                 "error": ("ui.update.chip.error", {"state": "error", "reason": "bad_signature"}),
                 "checking": ("ui.update.chip.checking", {"state": "checking"}),
-                "skipped": ("ui.update.chip.skipped", {"state": "skipped", "reason": "1.3.0"}),
+                "skipped": ("ui.update.chip.skipped", {"state": "skipped", "reason": "1.4.0"}),
                 "waiting_for_stable": ("ui.update.chip.waiting_for_stable", {"state": "waiting_for_stable"}),
                 "expired_catalog": ("ui.update.chip.expired_catalog", {"state": "expired_catalog"}),
                 "invalid_catalog": ("ui.update.chip.invalid_catalog", {"state": "invalid_catalog", "reason": "bad"}),
@@ -346,7 +346,7 @@ def test_startup_auto_check_and_state_mapping():
             seen = {}
             for name, (key, dec) in mapping.items():
                 text = w._software_chip_text(dec)
-                expected = tr(key, _0="1.3.0") if "{_0}" in tr(key) else tr(key)
+                expected = tr(key, _0="1.4.0") if "{_0}" in tr(key) else tr(key)
                 assert text == expected and text.strip(), (name, text, expected)
                 assert text != tr("ui.update.chip.up_to_date") or name in ("up_to_date",), (name, text)
                 seen[name] = text
