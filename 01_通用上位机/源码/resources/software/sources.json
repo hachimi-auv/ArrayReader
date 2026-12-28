@@ -1,0 +1,18 @@
+{
+ "schema": 1,
+ "note": "官方软件更新源（按通道；已标记上线的条目才会被请求，未上线/空地址不得轮询，不得回退到其他通道）。 / Official software update sources per channel; only launched entries are polled, planned/empty addresses must not be polled and must never fall back to another channel.",
+ "channels": {
+  "stable": {
+   "url": "https://raw.githubusercontent.com/hachimi-auv/ArrayReader/main/distribution/software/stable.json",
+   "planned_url": "https://raw.githubusercontent.com/hachimi-auv/ArrayReader/main/distribution/software/stable.json",
+   "launched": true,
+   "status": "live"
+  },
+  "beta": {
+   "url": null,
+   "planned_url": "https://raw.githubusercontent.com/hachimi-auv/ArrayReader/main/distribution/software/beta.json",
+   "launched": false,
+   "status": "not_launched"
+  }
+ }
+}

@@ -2,6 +2,34 @@
 
 English · [简体中文](CHANGELOG.zh-CN.md)
 
+## 1.2.2 · 2026-12-28
+
+Windows x64 software-update release. The desktop app uses 1.2.2; the L1 V1-mini firmware remains the independently versioned 1.0.1 candidate. Protocol 1.0, the recording format and firmware/component trust are unchanged. The published 1.2.1 and earlier releases and assets are unchanged.
+
+### Added
+
+- **Software update entry**: a permanent bottom-bar software-update status, Ctrl+Shift+P "Software Updates…" command and a settings/theme dialog button open the same dialog. Network consent is off by default and independent from firmware/components; opening, ticking or switching channels sends no request.
+- **Official Stable source and software-only trust**: Stable is configured to `https://raw.githubusercontent.com/hachimi-auv/ArrayReader/main/distribution/software/stable.json` and marked launched; Beta is not launched and never falls back to Stable. Production public key `arrayreader-software-prod-2026` (fingerprint `3f581758f7f82609d3f980142b88027c575a237ed2fce0eaf83e4ba941327cb4`) is embedded for software updates only, separate from firmware/component trust. Signed Stable catalog sequence 1 (issued 2026-12-28, expires 2027-06-26) lists the 1.2.2 installer and portable ZIP.
+- **Install-form-aware downloads**: installer selects `setup.exe`, portable selects `.zip`; catalog, digest, size and signature are verified, then the file is downloaded for manual installation only. Stale download state is cleared on source/channel/target/consent changes while downloaded files remain; an expired higher sequence does not replace the last usable cache.
+- **Maintainer preflight and offline tool**: the read-only preflight uses candidate-bundled trust/sources, verifies exact assets/URLs and reports material readiness, declared-target applicability (Windows x64, protocol 1.0, Windows 10.0.22631 by default; explicit target version/protocol/OS overrides) and `online_live_verified` separately; the offline release tool covers encrypted key generation/export/backup, pending/signing, independent verification, renewal, key rotation and menu confirmations `y/yes/是` and `n/no/否`.
+
+### Changed and fixed
+
+- Long bilingual release notes preserve scroll position, selection and focus across the dialog's refresh timer; target/channel changes replace or clear old content.
+- App/version metadata, manuals, source READMEs and build scripts are updated to 1.2.2; PowerShell build scripts use UTF-8 BOM for Windows PowerShell 5.1 compatibility.
+- Users of 1.2.0/1.2.1 must update manually once to 1.2.2, then enable online checks in Software Updates. The first official catalog lists 1.2.2, so a successful first check reports the installed 1.2.2 as up to date; a future higher release is needed to test the newer-version prompt.
+
+### Verification
+
+- Software-update entry 01/02/03 regressions: core 6/6, 3/3 and 1/1; UI 5/5, 5/5 and 1/1; tool 3/3, 3/3 and 1/1. C shared contract suite 65/65 (software 29, component 22, update service 12, firmware 2) plus 2 additional checks; update/extension source suites: software 16/16, components 7/7, integration 4/4, 02 core 5/5, 02 UI 12/12, 03 rework 8/8 and 04 rework 4/4.
+- Retained regressions: bilingual core 13/13, state 6/6, rework 23/23, validator 16/16, paths 13/13, themes 12/12, binding 6/6, branding 21/21 and feedback 3/3; 1,280 message pairs, 10 help-page pairs, 405 docstrings and 640 comment blocks checked; 20 installer static checks; self-check 10/10 in each language.
+- 60 s simulated dual-board recording (500 Hz + 10 Hz) through 12 update/theme/language rounds: 30,135 + 602 frames, zero gaps and bad CRCs; offscreen geometry 288/288; signed Stable catalog signature verified with the production key fingerprint; release ZIP/installer hashes match the signed catalog.
+- Package 1.2.2: installer 51,923,872 bytes (SHA-256 `3474b809abf95ed1c06a58eac6b84bc12baa2d7bef66c78505f31cc68176e7c7`), portable ZIP 75,390,469 bytes (SHA-256 `33aaa14495886b6bc4b532a9a3bf5cb3a3f441b935736da835f46bf43e7e64d7`), package EXE 6,681,531 bytes (SHA-256 `50b6188596a50a4ad318973d75e8790eb3e24b9766e1f6fc53a94b3086cbdee9`). Extracted EXE reports `ArrayReader 1.2.2 (2026-12-28) protocol 1.0`; ZIP has 339 entries, all CRC-checked; installer ProductVersion 1.2.2 and NotSigned.
+
+### Not verified
+
+Real L1 hardware, USB/UART transport, hot-plug, measurement accuracy and long-term stability; actual installer install/upgrade/uninstall or visually checking the additional-tasks page; real mixed-DPI displays; macOS/Linux/arm64; real HTTPS catalogue redirect/certificate edge cases; an installed-copy online upgrade from 1.2.2 to a future higher version; component updates on hardware; multi-hour/day runs. Known open issues: H03, H04 (host), F06, F07 (firmware).
+
 ## 1.2.1 · 2026-12-27
 
 Windows x64 UI and simulation fix release (Feedback-fix 01) on top of 1.2.0. The desktop app uses 1.2.1; the L1 V1-mini firmware remains the independently versioned 1.0.1 candidate. The published 1.2.0, 1.1.0 and earlier releases and assets are unchanged; protocol 1.0, the recording format and update logic are unchanged.

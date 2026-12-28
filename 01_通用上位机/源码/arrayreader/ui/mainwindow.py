@@ -163,7 +163,9 @@ class MainWindow(QMainWindow):
                           or (Path.home() / ".arrayreader"))
         self.fw = firmware_service or FirmwareService(cache_root / "firmware")
         self._cache_root = cache_root
-        self.software = software_service or SoftwareUpdateService(self.settings, cache_root / "software_updates", trust=self.fw.trust)
+        # ZH: 软件更新只读软件专用公钥资源；固件/组件继续使用各自的信任范围。
+        # EN: Software updates read only the software-only public-key resource; firmware/components keep their own trust scopes.
+        self.software = software_service or SoftwareUpdateService(self.settings, cache_root / "software_updates")
         self.components = components_manager or ComponentManager(cache_root / "components", trust=self.fw.trust)
         self._match_cache = {}
         self._locked_boards = {}
@@ -175,6 +177,8 @@ class MainWindow(QMainWindow):
         self._ext_install_state = {}
         self._disc_sig = None
         self._software_auto_checked = False
+        self._software_dialog = None
+        self._software_chip_sig = None
         self._component_transfer = None
         self._ext_catalog_generation = 0
         self._ext_install_generation = 0
@@ -626,7 +630,8 @@ class MainWindow(QMainWindow):
         self.sb_update.setFlat(True)
         self.sb_update.setObjectName("sb_update")
         self.sb_update.clicked.connect(self._open_software_updates)
-        self.sb_update.setVisible(False)
+        self.sb_update.setVisible(True)
+        self.sb_update.setCursor(Qt.PointingHandCursor)
         sb.addWidget(self.sb_update)
         self.sb_items = {}
         for name in ("board", "proto", "mode", "request", "rate", "recv", "draw", "gap", "record"):
@@ -1174,11 +1179,16 @@ class MainWindow(QMainWindow):
         old = self.theme_id
         dlg = ThemePicker(self, self.theme_id)
         dlg.exec()
+        requested_updates = bool(getattr(dlg, "update_requested", False))
         if dlg.choice:
             self._apply_theme(dlg.choice)
         else:
             self._apply_theme(old, persist=False)
         dlg.deleteLater()
+        if requested_updates:
+            # ZH: 从设置/主题类对话框进入同一个软件更新流程；先关闭临时预览，不复制第二套对话框。
+            # EN: Enter the same software-update flow from the settings/theme-style dialog after closing the temporary preview; never duplicate the dialog logic.
+            self._open_software_updates()
 
     def _install_language_file(self):
         try:
@@ -3441,25 +3451,76 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
 
+    @staticmethod
+    def _software_network_cache_blocked(dec):
+        "ZH: 远程源有已验证缓存但未授权联网时，缓存可查看但必须提示未联网并禁用下载。\n\nEN: A verified cache from a remote source stays viewable without consent, but network-off is shown and download stays disabled."
+        return bool(str(dec.get("source") or "").lower().startswith("https://") and not dec.get("allow_network", False)
+                    and dec.get("state") in ("update_available", "up_to_date", "skipped", "waiting_for_stable", "expired_catalog", "invalid_catalog"))
+
+    def _software_chip_text(self, dec):
+        "ZH: 把真实服务状态压缩为底栏短文案；无源、未授权、未检查、最新、新版、失败和信任问题互不混淆。\n\nEN: Compress the real service state into a compact bottom-bar label; no-source, no-consent, not-checked, latest, update, failure and trust problems stay distinct."
+        state = dec.get("state")
+        target = dec.get("target") or {}
+        if self._software_network_cache_blocked(dec):
+            return _tr("ui.update.chip.network_disabled")
+        if state == "update_available" and target.get("version"):
+            return _tr("ui.update.chip", _0=target.get("version"))
+        if state == "network_disabled":
+            return _tr("ui.update.chip.network_disabled")
+        if state == "no_source":
+            return _tr("ui.update.chip.no_source")
+        if state == "error":
+            reason = dec.get("reason") or ""
+            if reason == "no_trust":
+                return _tr("ui.update.chip.no_trust")
+            if reason == "no_network":
+                return _tr("ui.update.chip.network_disabled")
+            return _tr("ui.update.chip.error")
+        if state == "not_checked":
+            return _tr("ui.update.chip.not_checked")
+        if state == "checking":
+            return _tr("ui.update.chip.checking")
+        if state == "up_to_date":
+            if dec.get("asset_state") == "no_platform_asset" or dec.get("reason") == "no_platform_asset":
+                return _tr("ui.update.chip.no_platform_asset")
+            return _tr("ui.update.chip.up_to_date")
+        if state == "skipped":
+            return _tr("ui.update.chip.skipped", _0=str(dec.get("reason") or ""))
+        if state == "waiting_for_stable":
+            return _tr("ui.update.chip.waiting_for_stable")
+        if state == "expired_catalog":
+            return _tr("ui.update.chip.expired_catalog")
+        if state == "invalid_catalog":
+            return _tr("ui.update.chip.invalid_catalog")
+        if state == "invalid_current_version":
+            return _tr("ui.update.chip.invalid_current_version")
+        if state == "no_catalog":
+            return _tr("ui.update.chip.no_catalog")
+        return str(state or _tr("ui.update.chip.no_catalog"))
+
     def _refresh_software_chip(self):
         if not hasattr(self, "sb_update"):
             return
         try:
             dec = self.software.decision(self.components.installed_versions())
-            state = dec.get("state")
-            target = dec.get("target")
-            if state == "update_available" and target:
-                text = _tr("ui.update.chip", _0=target.get("version", ""))
-                tip = _tr("ui.update.state.update_available", _0=target.get("version", ""))
-                if self.sb_update.text() != text:
-                    self.sb_update.setText(text)
-                self.sb_update.setToolTip(tip)
-                if self.sb_update.isHidden():
-                    self.sb_update.setVisible(True)
-            elif not self.sb_update.isHidden():
-                self.sb_update.setVisible(False)
+            text = self._software_chip_text(dec)
+            detail = SoftwareUpdatesDialog._state_text(None, dec)
+            if self._software_network_cache_blocked(dec):
+                detail = _tr("ui.update.state.no_network") + "\n" + _tr("ui.update.cached") + " · " + detail
+            tip = detail + "\n" + _tr("ui.update.chip.tip")
         except Exception:
-            pass
+            dec = {"state": "error", "reason": "decision_error"}
+            text = _tr("ui.update.chip.error")
+            tip = text + "\n" + _tr("ui.update.chip.tip")
+        sig = (text, tip)
+        if sig != self._software_chip_sig:
+            self._software_chip_sig = sig
+            self.sb_update.setText(text)
+            self.sb_update.setToolTip(tip)
+            self.sb_update.setAccessibleName(text)
+            self.sb_update.setAccessibleDescription(tip)
+        if self.sb_update.isHidden():
+            self.sb_update.setVisible(True)
 
     def _software_auto_check(self):
         if self._closed or self._software_auto_checked:
@@ -3471,9 +3532,23 @@ class MainWindow(QMainWindow):
             pass
 
     def _open_software_updates(self):
+        "ZH: 唯一的软件更新入口流程；对话已打开时复用并激活，不创建第二个窗口。\n\nEN: The single software-update entry flow; reuse and raise the open dialog instead of creating a second window."
+        current = getattr(self, "_software_dialog", None)
+        if current is not None:
+            try:
+                if current.isVisible():
+                    current.raise_()
+                    current.activateWindow()
+                    return current
+            except RuntimeError:
+                self._software_dialog = None
         dlg = SoftwareUpdatesDialog(self)
-        dlg.exec()
-        dlg.deleteLater()
+        self._software_dialog = dlg
+        try:
+            dlg.exec()
+        finally:
+            self._software_dialog = None
+            dlg.deleteLater()
         self._refresh_software_chip()
         self._disc_sig = None
         try:
@@ -3481,6 +3556,7 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
         self.refresh()
+        return dlg
 
     def _absorb_cached_catalog_revocations(self):
         # ZH: 只从当前管理器中仍能验签/校验/未过期的目录缓存吸收撤回，不把损坏缓存当可信信息。
@@ -3498,7 +3574,9 @@ class MainWindow(QMainWindow):
         explicit = str(self.settings.value("extensions/catalog_source", "") or "")
         if explicit.strip():
             return explicit.strip()
-        src = str(self.software.source or "")
+        # ZH: 只从用户自定义的软件源兼容推导旧组件目录；内置官方软件源绝不自动变成组件源。
+        # EN: Only a user-configured custom software source may derive a legacy component catalog; the built-in official software source never becomes a component source.
+        src = str(getattr(self.software, "custom_source", "") or "") if getattr(self.software, "source_mode", "custom") == "custom" else ""
         low = src.replace("\\", "/")
         if low.endswith("/software/stable.json"):
             return src[:len(src) - len("/software/stable.json")] + "/boards/catalog.json"
@@ -4879,6 +4957,7 @@ class ThemePicker(QDialog):
         self.win = win
         self.current = current
         self.choice = None
+        self.update_requested = False
         self.setWindowTitle(_tr("msg.493a43b98cf7"))
         self.setModal(True)
         names = theme_names(win.themes)
@@ -4894,6 +4973,16 @@ class ThemePicker(QDialog):
         lay.setSpacing(5)
         lay.addWidget(self.edit)
         lay.addWidget(self.items)
+        # ZH: 设置/主题类对话框中常驻可见的软件更新入口；离线首启、无设备或尚无更新时也可点击。
+        # EN: Permanent software-update entry in the settings/theme-style dialog; clickable offline on first run, without devices or before any update exists.
+        self.update_btn = QPushButton(_tr("ui.update.settings_entry"))
+        self.update_btn.setObjectName("paletteButton")
+        self.update_btn.setAutoDefault(False)
+        self.update_btn.setToolTip(_tr("ui.update.chip.tip"))
+        self.update_btn.setAccessibleName(_tr("ui.update.settings_entry"))
+        self.update_btn.setAccessibleDescription(_tr("ui.update.trust.tip"))
+        self.update_btn.clicked.connect(self._request_updates)
+        lay.addWidget(self.update_btn)
         self.resize(min(510, max(320, win.width() - 24)), min(344, max(200, win.height() - 68)))
         self.edit.textChanged.connect(self.filter)
         self.edit.returnPressed.connect(self.confirm)
@@ -4902,6 +4991,13 @@ class ThemePicker(QDialog):
         self.items.itemActivated.connect(self.confirm)
         self.filter("")
         self.edit.setFocus()
+
+    def _request_updates(self):
+        # ZH: 关闭主题选择器并回到未保存的预览主题；主窗口随后打开唯一的软件更新对话框。
+        # EN: Close the theme picker and restore the unsaved preview theme; the main window then opens the one software-update dialog.
+        self.update_requested = True
+        self.choice = None
+        self.accept()
 
     def eventFilter(self, obj, e):
         if obj == self.edit and e.type() == QEvent.KeyPress and e.key() in (Qt.Key_Up, Qt.Key_Down):
@@ -4977,6 +5073,7 @@ class CommandPalette(QDialog):
             cmds.append((_tr("msg.216db2d90b09", _0=n), lambda i=i: w._set_page(i)))
         cmds += [
             (_tr("msg.985be15301f4"), w._open_theme_picker),
+            (_tr("ui.update.settings_entry"), w._open_software_updates),
             (_tr("ui.settings.language"), w._switch_language_dialog),
             (_tr("ui.language.set_zh"), lambda: w.set_language("zh-CN")),
             (_tr("ui.language.set_en"), lambda: w.set_language("en-US")),
@@ -5111,78 +5208,144 @@ class DeviceDialog(QDialog):
 
 
 class SoftwareUpdatesDialog(QDialog):
-    """ZH: 软件更新设置与详情：当前版本、Stable/Beta、联网授权、更新源、上次检查、立即检查、恢复跳过、下载核验与打开目录。
-    EN: Software update settings and details: current version, Stable/Beta, network consent, source, last check, manual check, restore-skipped, verified download and open folder."""
+    """ZH: 软件更新设置与详情：当前版本、Stable/Beta、联网授权、官方/自定义更新源、上次检查、立即检查、恢复跳过、下载核验与打开目录。
+    EN: Software update settings and details: current version, Stable/Beta, network consent, official/custom sources, last check, manual check, restore-skipped, verified download and open folder."""
+
+    @staticmethod
+    def _network_cache_blocked(dec):
+        "ZH: 远程源的已验证缓存但未授权联网时，显示未联网并禁用下载。\n\nEN: Verified remote cache without network consent shows network-off and disables download."
+        return bool(str(dec.get("source") or "").lower().startswith("https://") and not dec.get("allow_network", False)
+                    and dec.get("state") in ("update_available", "up_to_date", "skipped", "waiting_for_stable", "expired_catalog", "invalid_catalog"))
 
     def __init__(self, win):
         super().__init__(win)
         self.win = win
         self.svc = win.software
         self.setWindowTitle(_tr("ui.update.title"))
-        self.resize(660, 600)
+        # ZH: 对话框高度不超过主窗口，保证 800×480 下设置、真实状态与操作按钮可见；详情区可滚动。
+        # EN: Keep the dialog within the main window height so settings, honest status and actions fit at 800x480; the detail area scrolls.
+        self.resize(max(480, min(720, int(win.width()) - 32)), max(360, min(640, int(win.height()) - 16)))
+        self.setMinimumSize(460, 340)
+        self._updating = False
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(12, 12, 12, 12)
+        lay.setContentsMargins(10, 10, 10, 10)
+        lay.setSpacing(5)
         form = QGridLayout()
+        form.setSpacing(4)
+        top = QHBoxLayout()
         self.lbl_current = QLabel(_tr("ui.update.current") + ": " + str(self.svc.host_version))
-        form.addWidget(self.lbl_current, 0, 0, 1, 2)
+        top.addWidget(self.lbl_current)
+        top.addStretch(1)
+        top.addWidget(QLabel(_tr("ui.update.channel")))
         self.channel = QComboBox()
         self.channel.addItem(_tr("ui.update.channel.stable"), "stable")
         self.channel.addItem(_tr("ui.update.channel.beta"), "beta")
         self.channel.setCurrentIndex(0 if self.svc.channel == "stable" else 1)
-        form.addWidget(QLabel(_tr("ui.update.channel")), 1, 0)
-        form.addWidget(self.channel, 1, 1)
+        self.channel.setToolTip(_tr("ui.update.channel"))
+        self.channel.setAccessibleName(_tr("ui.update.channel"))
+        top.addWidget(self.channel)
         self.allow_net = QCheckBox(_tr("ui.update.allow_network"))
         self.allow_net.setChecked(bool(self.svc.allow_network))
-        form.addWidget(self.allow_net, 2, 0, 1, 2)
-        form.addWidget(QLabel(_tr("ui.update.source")), 3, 0)
+        self.allow_net.setToolTip(_tr("ui.update.settings_autosave_hint"))
+        self.allow_net.setAccessibleName(_tr("ui.update.allow_network"))
+        self.allow_net.setAccessibleDescription(_tr("ui.update.settings_autosave_hint"))
+        top.addWidget(self.allow_net)
+        form.addLayout(top, 0, 0, 1, 3)
+        self.lbl_autosave = QLabel(_tr("ui.update.settings_autosave_hint"))
+        self.lbl_autosave.setWordWrap(True)
+        self.lbl_autosave.setToolTip(_tr("ui.update.settings_autosave_hint"))
+        self.lbl_autosave.setAccessibleName(_tr("ui.update.settings_autosave_hint"))
+        form.addWidget(self.lbl_autosave, 1, 0, 1, 3)
+        form.addWidget(QLabel(_tr("ui.update.source")), 2, 0)
         self.source = QLineEdit(self.svc.source)
         self.source.setPlaceholderText(_tr("ui.update.source.placeholder"))
-        form.addWidget(self.source, 3, 1)
+        self.source.setToolTip(_tr("ui.update.source.tooltip"))
+        self.source.setAccessibleName(_tr("ui.update.source"))
+        self.source.setAccessibleDescription(_tr("ui.update.source.hint"))
+        form.addWidget(self.source, 2, 1)
+        self.btn_official = QPushButton(_tr("ui.update.restore_official"))
+        self.btn_official.setToolTip(_tr("ui.update.source.tooltip"))
+        self.btn_official.setAccessibleName(_tr("ui.update.restore_official"))
+        self.btn_official.setAutoDefault(False)
+        form.addWidget(self.btn_official, 2, 2)
+        self.lbl_source_mode = QLabel("")
+        form.addWidget(self.lbl_source_mode, 3, 0, 1, 3)
+        self.lbl_source_hint = QLabel("")
+        self.lbl_source_hint.setWordWrap(True)
+        self.lbl_source_hint.setToolTip(_tr("ui.update.trust.tip"))
+        self.lbl_source_hint.setAccessibleName(_tr("ui.update.trust.tip"))
+        self.lbl_trust = self.lbl_source_hint
+        form.addWidget(self.lbl_source_hint, 4, 0, 1, 3)
         self.lbl_last = QLabel("")
-        form.addWidget(self.lbl_last, 4, 0, 1, 2)
+        self.lbl_last.setWordWrap(True)
+        form.addWidget(self.lbl_last, 5, 0, 1, 3)
         lay.addLayout(form)
         row = QHBoxLayout()
         self.btn_check = QPushButton(_tr("ui.update.check_now"))
+        self.btn_check.setToolTip(_tr("ui.update.check_now"))
+        self.btn_check.setAccessibleName(_tr("ui.update.check_now"))
         self.btn_check.clicked.connect(self._check_now)
         row.addWidget(self.btn_check)
         self.btn_restore = QPushButton(_tr("ui.update.restore_skipped"))
+        self.btn_restore.setAccessibleName(_tr("ui.update.restore_skipped"))
         self.btn_restore.clicked.connect(self._restore_skipped)
         row.addWidget(self.btn_restore)
         row.addStretch(1)
         self.btn_close = QPushButton(_tr("ui.update.close"))
+        self.btn_close.setAutoDefault(False)
         self.btn_close.clicked.connect(self.accept)
         row.addWidget(self.btn_close)
         lay.addLayout(row)
+        # ZH: 详情/中英说明放入可滚动区，主导航、真实状态与下载/打开按钮始终固定在可见区域。
+        # EN: Details/bilingual notes live in a scroll area while main state and download/open actions remain fixed and visible.
+        self._detail_scroll = QScrollArea()
+        self._detail_scroll.setWidgetResizable(True)
+        self._detail_scroll.setFrameShape(QFrame.NoFrame)
+        self._detail_scroll.setMinimumHeight(56)
+        self._detail_content = QWidget()
+        dl = QVBoxLayout(self._detail_content)
+        dl.setContentsMargins(0, 0, 0, 0)
+        dl.setSpacing(3)
         self.detail = QLabel("")
         self.detail.setWordWrap(True)
         self.detail.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        lay.addWidget(self.detail)
+        dl.addWidget(self.detail)
         self.badge = QLabel("")
         self.badge.setStyleSheet("font-weight:600;")
         self.badge.setVisible(False)
-        lay.addWidget(self.badge)
+        dl.addWidget(self.badge)
         self.notes = QTextBrowser()
         self.notes.setOpenLinks(False)
         self.notes.setOpenExternalLinks(False)
-        lay.addWidget(self.notes, 1)
+        self.notes.setMinimumHeight(60)
+        dl.addWidget(self.notes)
         self.warnings = QLabel("")
         self.warnings.setWordWrap(True)
-        lay.addWidget(self.warnings)
+        dl.addWidget(self.warnings)
+        dl.addStretch(1)
+        self._detail_scroll.setWidget(self._detail_content)
+        lay.addWidget(self._detail_scroll, 1)
         self.status = QLabel("")
         self.status.setWordWrap(True)
+        self.status.setTextInteractionFlags(Qt.TextSelectableByMouse)
         lay.addWidget(self.status)
         act = QHBoxLayout()
         self.btn_skip = QPushButton(_tr("ui.update.skip"))
+        self.btn_skip.setAccessibleName(_tr("ui.update.skip"))
         self.btn_skip.clicked.connect(self._skip)
         act.addWidget(self.btn_skip)
         self.btn_download = QPushButton(_tr("ui.update.download"))
+        self.btn_download.setAccessibleName(_tr("ui.update.download"))
         self.btn_download.clicked.connect(self._start_download)
         act.addWidget(self.btn_download)
         self.btn_cancel = QPushButton(_tr("ui.update.cancel"))
+        self.btn_cancel.setAccessibleName(_tr("ui.update.cancel"))
         self.btn_cancel.clicked.connect(self._cancel_download)
         self.btn_cancel.setEnabled(False)
         act.addWidget(self.btn_cancel)
         self.btn_open = QPushButton(_tr("ui.update.open_folder"))
+        self.btn_open.setToolTip(_tr("ui.update.instructions"))
+        self.btn_open.setAccessibleName(_tr("ui.update.open_folder"))
         self.btn_open.clicked.connect(self._open_folder)
         self.btn_open.setEnabled(False)
         act.addWidget(self.btn_open)
@@ -5190,34 +5353,127 @@ class SoftwareUpdatesDialog(QDialog):
         lay.addLayout(act)
         self.instructions = QLabel(_tr("ui.update.instructions"))
         self.instructions.setWordWrap(True)
+        self.instructions.setToolTip(_tr("ui.update.instructions"))
         lay.addWidget(self.instructions)
         self._dec = {}
         self._downloaded_path = None
-        self._download = {"running": False, "cancel": threading.Event(), "progress": 0, "result": None}
+        self._download = {"running": False, "cancel": threading.Event(), "progress": 0, "result": None, "message": "", "identity": None}
+        self._display_text_cache = {}
         self.channel.currentIndexChanged.connect(self._settings_changed)
         self.allow_net.toggled.connect(self._settings_changed)
-        self.source.editingFinished.connect(self._settings_changed)
+        self.source.editingFinished.connect(self._source_edited)
+        self.btn_official.clicked.connect(self._restore_official)
+        self._current_source_channel = self.svc.channel
+        self._sync_form()
+        self._update_source_caption()
+        self._update_trust_label()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._refresh_state)
         self.timer.start(200)
         self._refresh_state()
 
-    def _settings_changed(self, *a):
-        channel = self.channel.currentData()
-        src = self.source.text().strip()
-        # ZH: 标准目录布局下切换 Stable/Beta 时同步切换源文件名（stable.json ↔ beta.json）；自定义源保持原样。
-        # EN: Under the standard layout switching Stable/Beta swaps the source filename (stable.json ↔ beta.json); custom sources are kept unchanged.
-        low = src.replace("\\", "/")
+    def _channel_name(self, channel):
+        "ZH: 通道显示名。\n\nEN: Display name of a channel."
+        return _tr("ui.update.channel." + str(channel))
+
+    def _update_source_caption(self):
+        "ZH: 显示当前来源模式（官方/自定义）与通道；未开通官方源明确标注。\n\nEN: Show the current source mode (official/custom) and channel; mark an unopened official source explicitly."
+        if self.svc.source_mode == "official":
+            if self.svc.source and self.svc.source_launched:
+                text = _tr("ui.update.source.mode_official_channel", _0=self._channel_name(self.svc.channel))
+            elif self.svc.source:
+                text = _tr("ui.update.source.mode_official_not_launched", _0=self._channel_name(self.svc.channel))
+            else:
+                text = _tr("ui.update.source.mode_official") + " · " + _tr("ui.update.source.official_unavailable")
+        else:
+            text = _tr("ui.update.source.mode_custom")
+        self.lbl_source_mode.setText(text)
+
+    def _update_trust_label(self):
+        "ZH: 同时说明更新源必须是受信任签名目录，并如实报告软件专用公钥状态。\n\nEN: Explain that sources must be trusted signed catalogs and report software-only public-key status honestly."
+        if self.svc.trust_error:
+            trust_txt = _tr("ui.update.trust.error", _0=self.svc.trust_error)
+        elif not self.svc.trust.get("keys"):
+            trust_txt = _tr("ui.update.trust.none")
+        elif self.svc.trust.get("environment") == "test":
+            trust_txt = _tr("ui.update.trust.test", _0=str(len(self.svc.trust.get("keys") or {})))
+        else:
+            trust_txt = _tr("ui.update.trust.production", _0=str(len(self.svc.trust.get("keys") or {})))
+        if (self.svc.source_mode == "official" and not self.svc.source_launched
+                and (self.svc.source or self.svc.official_source_for().get("planned_url") or self.svc.official_source_for().get("url"))):
+            trust_txt += "\n" + _tr("ui.update.source.official_not_launched_hint")
+        self.lbl_source_hint.setText(_tr("ui.update.source.hint") + "\n" + trust_txt)
+
+    def _sync_form(self):
+        "ZH: 只同步可见控件，不发起网络请求；程序化写入不触发自定义源判定。\n\nEN: Synchronise visible controls without any network request; programmatic writes do not switch to custom mode."
+        self._updating = True
+        try:
+            self.channel.blockSignals(True)
+            self.channel.setCurrentIndex(0 if self.svc.channel == "stable" else 1)
+            self.channel.blockSignals(False)
+            self.allow_net.blockSignals(True)
+            self.allow_net.setChecked(bool(self.svc.allow_network))
+            self.allow_net.blockSignals(False)
+            self.source.setText(self.svc.source or (self.svc.custom_source if self.svc.source_mode == "custom" else ""))
+            self.source.setCursorPosition(0)
+            if self.svc.source_mode == "official" and not self.svc.official_source_for().get("url"):
+                self.source.setPlaceholderText(_tr("ui.update.source.placeholder_official_unavailable"))
+            else:
+                self.source.setPlaceholderText(_tr("ui.update.source.placeholder"))
+        finally:
+            self._updating = False
+
+    def _swap_source_for_channel(self, src, channel):
+        "ZH: 仅标准目录布局下的自定义源随 Stable/Beta 切换文件名；其他自定义地址保持原样。\n\nEN: Swap stable.json/beta.json only for custom sources in the standard layout; other custom addresses stay unchanged."
+        low = str(src).replace("\\", "/")
         if channel == "beta" and low.endswith("/software/stable.json"):
-            src = src[:-len("/software/stable.json")] + "/software/beta.json"
-            self.source.setText(src)
-        elif channel == "stable" and low.endswith("/software/beta.json"):
-            src = src[:-len("/software/beta.json")] + "/software/stable.json"
-            self.source.setText(src)
-        self.svc.configure(channel=channel, allow_network=self.allow_net.isChecked(), source=src)
+            return str(src)[:-len("/software/stable.json")] + "/software/beta.json"
+        if channel == "stable" and low.endswith("/software/beta.json"):
+            return str(src)[:-len("/software/beta.json")] + "/software/stable.json"
+        return src
+
+    def _source_edited(self, *a):
+        "ZH: 用户编辑源地址后显式进入自定义模式；恢复官方源后再次编辑才会回到自定义。\n\nEN: A user-edited source enters custom mode explicitly; restoring official source keeps it until the next edit."
+        if self._updating:
+            return
+        text = self.source.text().strip()
+        if self.svc.source_mode == "official" and text == self.svc.source:
+            return
+        if self.svc.source_mode == "custom" and text == self.svc.custom_source:
+            return
+        self.svc.configure(channel=self.channel.currentData(), allow_network=self.allow_net.isChecked(), source=text)
+        self._sync_form()
+        self._update_source_caption()
+        self._update_trust_label()
+        self._refresh_state()
+
+    def _settings_changed(self, *a):
+        "ZH: 通道或联网授权变化只更新设置，不自动请求；保持原有自定义源，并在官方模式下切换到对应通道地址。\n\nEN: Channel/consent changes only update settings, never fetch automatically; keep custom sources and switch to the matching official channel address in official mode."
+        if self._updating:
+            return
+        channel = self.channel.currentData()
+        allow = self.allow_net.isChecked()
+        if self.svc.source_mode == "custom":
+            src = self._swap_source_for_channel(self.source.text().strip(), channel)
+            self.svc.configure(channel=channel, allow_network=allow, source=src)
+        else:
+            self.svc.configure(channel=channel, allow_network=allow)
+        self._sync_form()
+        self._update_source_caption()
+        self._update_trust_label()
+        self._refresh_state()
+
+    def _restore_official(self):
+        "ZH: 恢复官方源只选择当前通道的官方配置，不改变联网授权、不清除跳过记录，也不自动请求。\n\nEN: Restoring the official source only selects the current channel official config; consent, skipped versions and network requests stay untouched."
+        self.svc.configure(channel=self.channel.currentData(), allow_network=self.allow_net.isChecked(), source_mode="official")
+        self._sync_form()
+        self._update_source_caption()
+        self._update_trust_label()
         self._refresh_state()
 
     def _check_now(self):
+        "ZH: 立即检查前先提交当前表单；只有用户已授权联网且源与信任可用时，服务才允许后台请求。\n\nEN: Commit the current form before the manual check; the service permits a background request only with consent, a source and usable trust."
+        self._source_edited()
         self._settings_changed()
         self.svc.check_async(manual=True)
         self._refresh_state()
@@ -5231,11 +5487,17 @@ class SoftwareUpdatesDialog(QDialog):
         self._refresh_state()
 
     def _state_text(self, dec):
+        "ZH: 把服务状态映射为诚实的中英双语文案；缓存只在确实有缓存且可验证时出现。\n\nEN: Map service state to honest bilingual copy; cache text appears only for a real verified cache."
         state = dec.get("state")
         target = dec.get("target") or {}
         if state == "update_available":
             return _tr("ui.update.state.update_available", _0=target.get("version", ""))
         if state == "no_source":
+            reason = dec.get("reason") or dec.get("source_reason") or ""
+            if reason == "custom_source_empty":
+                return _tr("ui.update.state.no_source.custom")
+            if reason in ("official_channel_not_launched", "official_not_configured"):
+                return _tr("ui.update.state.no_source.channel")
             return _tr("ui.update.state.no_source")
         if state == "network_disabled":
             return _tr("ui.update.state.no_network")
@@ -5246,6 +5508,8 @@ class SoftwareUpdatesDialog(QDialog):
         if state == "error":
             reason = dec.get("reason") or ""
             if reason == "no_trust":
+                if dec.get("trust_error") or (dec.get("detail") and dec.get("detail") != "missing trusted software signing key"):
+                    return _tr("ui.update.state.no_trust_detail", _0=str(dec.get("trust_error") or dec.get("detail") or ""))
                 return _tr("ui.update.state.no_trust")
             if reason == "no_network":
                 return _tr("ui.update.state.no_network")
@@ -5266,33 +5530,47 @@ class SoftwareUpdatesDialog(QDialog):
             return _tr("ui.update.state.invalid_current_version", _0=dec.get("reason", ""))
         return str(state or "")
 
+    def _set_display_text(self, key, text, setter):
+        "ZH: 仅当展示文本真正变化时写入控件，保留未变化详情/说明/警告的选区、焦点与滚动位置；目标或通道变化时文本不同会正常替换。\n\nEN: Write to a widget only when its display text really changes, preserving selection, focus and scroll position for unchanged details/notes/warnings; target or channel changes produce different text and replace normally."
+        if self._display_text_cache.get(key) != text:
+            setter(text)
+            self._display_text_cache[key] = text
+
     def _refresh_state(self):
         try:
             usable = self.svc.decision(self.win.components.installed_versions())
         except Exception as exc:
             usable = {"state": "error", "reason": type(exc).__name__, "detail": str(exc)}
         self._dec = usable
+        if self._download.get("identity") is not None and self._download.get("identity") != self._download_context():
+            self._reset_download_state()
         state = usable.get("state")
         cd = usable.get("cached_decision")
         effective = usable
         if state != "update_available" and isinstance(cd, dict) and cd.get("state") == "update_available":
             effective = cd
         target = effective.get("target")
+        blocked_cached = self._network_cache_blocked(usable)
         text = self._state_text(usable)
-        if effective is not usable:
+        if blocked_cached:
+            text = _tr("ui.update.state.no_network") + "\n" + _tr("ui.update.cached")
+            if target:
+                text += " · " + _tr("ui.update.state.update_available", _0=target.get("version", ""))
+        if effective is not usable and not blocked_cached:
             text += "\n" + _tr("ui.update.cached")
         if self._download.get("running"):
-            self.status.setText(_tr("ui.update.downloading", _0=str(self._download.get("progress", 0))))
+            self._set_display_text("status", _tr("ui.update.downloading", _0=str(self._download.get("progress", 0))), self.status.setText)
         else:
             msg = self._download.get("message") or ""
-            self.status.setText(text + (("\n" + msg) if msg else ""))
+            self._set_display_text("status", text + (("\n" + msg) if msg else ""), self.status.setText)
         last = usable.get("last_success") or 0.0
         last_txt = datetime.fromtimestamp(float(last)).strftime("%Y-%m-%d %H:%M:%S") if last else _tr("ui.update.never")
-        cache_txt = _tr("ui.update.cached") if usable.get("cached") else _tr("ui.update.not_cached")
-        if usable.get("expired"):
+        cache_txt = _tr("ui.update.cached") if (usable.get("cached") or (isinstance(cd, dict) and cd.get("cached"))) else _tr("ui.update.not_cached")
+        if usable.get("expired") or (isinstance(cd, dict) and cd.get("expired")):
             cache_txt += " · " + _tr("ui.update.state.expired_catalog")
         self.lbl_last.setText(_tr("ui.update.last_success") + ": " + last_txt + " · " + cache_txt)
-        primary = state == "update_available"
+        primary = state == "update_available" and not blocked_cached
+        self._detail_scroll.setVisible(bool(target))
         if target:
             asset = target.get("_asset") or {}
             ver = target.get("version", "")
@@ -5311,33 +5589,37 @@ class SoftwareUpdatesDialog(QDialog):
                 ("%.1f KB" % (size / 1024)) if isinstance(size, int) else "—")
             lines = [_tr("ui.update.current") + ": " + str(self.svc.host_version),
                      _tr("ui.update.target") + ": " + ver,
-                     _tr("ui.update.channel") + ": " + (_tr("ui.update.channel." + chan) if chan in ("stable", "beta") else str(chan)),
+                     _tr("ui.update.channel") + ": " + (self._channel_name(chan) if chan in ("stable", "beta") else str(chan)),
                      _tr("ui.update.platform") + ": " + "%s / %s / %s" % (asset.get("os", "—"), asset.get("arch", "—"), asset.get("install_form", "—")),
                      _tr("ui.update.size") + ": " + size_txt,
+                     _tr("ui.update.asset") + ": " + str(asset.get("filename", "—")),
+                     _tr("ui.update.sha256") + ": " + str(asset.get("sha256", "—")),
                      _tr("ui.update.compatible")]
             if chan == "beta":
                 lines.append(_tr("ui.update.beta_note"))
-            self.detail.setText("\n".join(lines))
+            self._set_display_text("detail", "\n".join(lines), self.detail.setText)
             notes = target.get("notes") or {}
-            self.notes.setPlainText(_tr("ui.update.notes.zh") + "\n" + str(notes.get("zh-CN", "")) + "\n\n" +
-                                    _tr("ui.update.notes.en") + "\n" + str(notes.get("en-US", "")))
+            notes_text = (_tr("ui.update.notes.zh") + "\n" + str(notes.get("zh-CN", "")) + "\n\n" +
+                          _tr("ui.update.notes.en") + "\n" + str(notes.get("en-US", "")))
+            self._set_display_text("notes", notes_text, self.notes.setPlainText)
             warns = target.get("_warnings") or target.get("warnings") or []
             if warns:
-                self.warnings.setText(_tr("ui.update.warnings", _0=", ".join(
-                    "%s (%s)" % (w.get("id"), w.get("need") or w.get("installed") or "") for w in warns if isinstance(w, dict))))
+                warns_text = _tr("ui.update.warnings", _0=", ".join(
+                    "%s (%s)" % (w.get("id"), w.get("need") or w.get("installed") or "") for w in warns if isinstance(w, dict)))
             else:
-                self.warnings.setText("")
+                warns_text = ""
+            self._set_display_text("warnings", warns_text, self.warnings.setText)
             self.btn_skip.setEnabled(primary)
             self.btn_download.setEnabled(primary and not self._download.get("running"))
         else:
             self.badge.setVisible(False)
-            self.detail.setText("")
-            self.notes.setPlainText("")
-            self.warnings.setText("")
+            self._set_display_text("detail", "", self.detail.setText)
+            self._set_display_text("notes", "", self.notes.setPlainText)
+            self._set_display_text("warnings", "", self.warnings.setText)
             self.btn_skip.setEnabled(False)
             self.btn_download.setEnabled(False)
         if self._download.get("running"):
-            self.status.setText(_tr("ui.update.downloading", _0=str(self._download.get("progress", 0))))
+            self._set_display_text("status", _tr("ui.update.downloading", _0=str(self._download.get("progress", 0))), self.status.setText)
             self.btn_cancel.setEnabled(True)
         else:
             self.btn_cancel.setEnabled(False)
@@ -5351,35 +5633,62 @@ class SoftwareUpdatesDialog(QDialog):
                 else:
                     self._download["message"] = _tr("ui.update.download_failed", _0=res.get("error", ""))
                     self.btn_open.setEnabled(False)
-                self.status.setText(self._state_text(self._dec) + "\n" + self._download["message"])
+                self._set_display_text("status", self._state_text(self._dec) + "\n" + self._download["message"], self.status.setText)
                 self.btn_download.setEnabled(primary)
 
     def _start_download(self):
         dec = self._dec or {}
         if dec.get("state") != "update_available" or not dec.get("target"):
             return
+        if self._network_cache_blocked(dec):
+            return
         asset = dec["target"].get("_asset")
         if not asset or self._download.get("running"):
             return
         cancel = threading.Event()
-        self._download = {"running": True, "cancel": cancel, "progress": 0, "result": None, "message": ""}
+        dl = {"running": True, "cancel": cancel, "progress": 0, "result": None, "message": "",
+              "identity": self._download_context()}
+        self._download = dl
         dest = self.win._cache_root / "software_downloads"
         self.btn_download.setEnabled(False)
         self.btn_cancel.setEnabled(True)
         self.btn_open.setEnabled(False)
-        self.status.setText(_tr("ui.update.downloading", _0="0"))
-        holder = self
+        self._set_display_text("status", _tr("ui.update.downloading", _0="0"), self.status.setText)
 
         def progress(done, total):
-            holder._download["progress"] = int(done * 100 / max(1, total))
+            dl["progress"] = int(done * 100 / max(1, total))
 
         def work():
             try:
                 path = self.svc.download_asset(asset, dest, progress=progress, cancel=cancel)
-                holder._download.update({"running": False, "result": {"path": str(path)}})
+                dl.update({"running": False, "result": {"path": str(path)}})
             except Exception as exc:
-                holder._download.update({"running": False, "result": {"error": str(exc)}})
+                dl.update({"running": False, "result": {"error": str(exc)}})
         threading.Thread(target=work, name="SoftwareDownload", daemon=True).start()
+
+    def _download_context(self):
+        "ZH: 当前下载结果归属：源、通道、授权、目标版本与资产。任何变化都会让旧结果失效，但不会删除已下载文件。\n\nEN: Ownership of the current download result: source, channel, consent, target version and asset. Any change invalidates old results without deleting downloaded files."
+        dec = self._dec or {}
+        target = dec.get("target") or {}
+        asset = target.get("_asset") or {}
+        return (str(self.svc.source or ""), str(self.svc.channel or ""), bool(self.svc.allow_network),
+                str(self.svc.source_mode or ""), str(target.get("version") or ""),
+                str(asset.get("filename") or ""), str(asset.get("sha256") or ""))
+
+    def _reset_download_state(self):
+        "ZH: 取消并丢弃旧异步归属、清空当前消息/打开目录按钮；已下载文件保留在磁盘上。\n\nEN: Cancel/discard the old async ownership and clear the current message/open button; downloaded files stay on disk."
+        old = self._download
+        try:
+            old.get("cancel").set()
+        except Exception:
+            pass
+        self._download = {"running": False, "cancel": threading.Event(), "progress": 0, "result": None,
+                          "message": "", "identity": None}
+        self._downloaded_path = None
+        if hasattr(self, "btn_open"):
+            self.btn_open.setEnabled(False)
+        if hasattr(self, "btn_cancel"):
+            self.btn_cancel.setEnabled(False)
 
     def _cancel_download(self):
         try:

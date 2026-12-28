@@ -1,4 +1,4 @@
-# ArrayReader 1.2.1 · 源码与复现
+# ArrayReader 1.2.2 · 源码与复现
 
 English: [README.en.md](README.en.md)
 
@@ -44,8 +44,19 @@ AppLocalDataLocation\ArrayLab\ArrayReader\selfcheck_report.json（或 --report /
 - 温度 GET_TEMP 1 Hz、100 ms 超时、不重试；STOP/PING 优先；L1 只显示 MCU 结温 + 传感器温度 未配备。
 - 双向 START_DIR 与 TLV 0x10–0x13 仅对模拟 model 0xFF01 启用；真实串口拒发。
 - 真实固件写入对 L1 关闭（只查看与下载）；模拟更新器只写本地 ledger，不开串口。
-- 正式信任库为空；测试密钥/测试信任只在证据区的 test_source 中，不会进生产信任或 ZIP。
+- 固件正式信任库仍为空；软件专用生产信任已内置维护者公钥。测试密钥/测试信任只在证据区/test_source 中，不会进生产信任或 ZIP。
 
+
+## 软件更新入口（软件更新入口01/02/03 · 1.2.2 打包批次）
+
+- 常驻入口：底栏最左侧始终可见可点击的软件更新短状态（无源/未允许联网/未配置软件签名公钥/未检查/最新/发现新版/检查失败等真实状态）；命令面板（Ctrl+Shift+P）的“软件更新…”与设置/主题类对话框（Ctrl+,）底部的同名按钮都进入同一个单例 `_open_software_updates` 对话框。
+- 默认 Stable、联网关闭。官方源按通道配置在 `resources/software/sources.json`：只有 `launched=true` 的条目才是活动源；当前 Stable 已配置正式 GitHub Raw 地址并标记 `launched=true`，Beta 未开通（不请求、不回退 Stable）；支持“恢复官方源”，保留已有自定义源和显式授权状态。勾选联网授权后才会请求官方源；正式目录/附件尚未发布或不可读时检查会失败，不显示“已是最新”。手工填写的本地/HTTPS 源必须通过软件专用签名校验。当前源码版本为 1.2.2，已用于本机打包候选；是否已上传/发布以发布记录为准。
+- 软件更新使用独立公钥资源 `resources/software/trust/software_production_trust.json`（源码与冻结 `resources/software/...` 布局一致，见 `resources.py` 与 `ArrayReader.spec`）；当前已内置 1 把维护者软件生产公钥（key ID `arrayreader-software-prod-2026`，指纹 `3f581758f7f82609d3f980142b88027c575a237ed2fce0eaf83e4ba941327cb4`）。固件 `11_固件分发/trust/production_trust.json` 与组件信任范围保持不变，软件用途信任不能加载为固件/组件信任；正式在线更新仍取决于已签目录与附件实际发布。
+- 安装形态：`installer/install_form.json` 仅由 Inno Setup 写入安装目录；`software_update.detect_install_form()` 用该标记及旧版卸载注册表位置区分 installer/portable/source，`evaluate()` 据此选择 setup.exe 或 ZIP。规则见 `tools/validate_build_input.py` 与 `installer/ArrayReader.iss` 静态检查。
+- 离线维护者工具：`12_软件更新分发`（加密 Ed25519 密钥、公钥指纹、待签/签名、独立验签、续签、换钥合并、到期预警与上线预检），不在客户端安装包内。
+- 返修02：`software_updates/source_mode` 显式持久化，区分无 `source` 键、显式空自定义源和已有自定义地址；仅勾选/切通道/首条状态不丢官方模式，跨重启不注入授权或模式。签名有效但已过期的更高序号只记已见，不推进 `last_success`、不覆盖最后可用缓存、禁止推荐/下载并持久报告 `expired_catalog`；更高有效序号才恢复，低序号/同序号异内容仍拒。下载结果绑定来源/通道/授权/目标版本与资产，切换时取消并清空消息/打开按钮（不删除已下载文件），旧异步结果不能覆盖。正式预检改为读取候选自身软件信任/官方源并以候选实际公钥验签，独立核对精确资产/URL；`--mode development` 保留空配置运行但 `online_live_verified` 始终 false。
+- 返修03：发布预检新增 `material_ready`、`target_applicability_ready` 与 `online_live_verified` 分层；安装版/便携版分别复用客户端 `evaluate` 与资产兼容逻辑核对声明目标旧客户端能否收到指定版本（默认 Windows x64/协议 1.0/Windows 10.0.22631，可用 `--target-version`/`--target-protocol`/`--target-os-version` 覆盖），首发同版本仍核对资产适用性，提高门槛列出基线旧端影响。更新说明/详情/警告/状态仅在文本真正变化时写入控件，保留阅读选区、焦点与滚动位置；维护者菜单 4 首次确认接受 y/yes/是，后续接受 n/no/否，回车为否，无法识别重问。
+- 回归：`tests/test_software_update_entry01_{core,ui,tool}.py`、`tests/test_software_update_entry02_{core,ui,tool}.py`、`tests/test_software_update_entry03_{preflight,tool,ui}.py`；隔离证据在 `08_验证/待复验/软件更新入口01/host`、`08_验证/待复验/软件更新入口02/host` 与 `08_验证/待复验/软件更新入口03/host`。
 
 ## 双语01 / Bilingual UI
 

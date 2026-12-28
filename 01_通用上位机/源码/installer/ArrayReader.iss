@@ -72,6 +72,9 @@ Name: "changelanguage"; Description: "{cm:ChangeLanguageTask}"; Flags: unchecked
 ; ZH: 输入是 build_installer.ps1 先用 validate_build_input 校验过的候选目录。
 ; EN: Input is the candidate folder validated by validate_build_input through build_installer.ps1.
 Source: "{#ARRAYREADER_INPUT_DIR}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; ZH: 安装形态标记只由安装器写入安装目录；便携 ZIP 与打包候选不含它，客户端据此区分 setup.exe / ZIP 资产。
+; EN: The install-form marker is written only by the installer; portable ZIPs and the packaging candidate do not contain it, so the client can select setup.exe or ZIP assets reliably.
+Source: "install_form.json"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\ArrayReader"; Filename: "{app}\ArrayReader.exe"; IconFilename: "{app}\ArrayReader.exe"

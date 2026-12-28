@@ -1,6 +1,6 @@
 # Array reading software ArrayReader · Instructions for use
 
-Applicable programs: ArrayReader 1.2.1 (Feedback-fix 01 · UI and simulation fixes, Windows x64)
+Applicable programs: ArrayReader 1.2.2 (Software update entry · pre-release small fixes, Windows x64)
 Applicable hardware: L1/V1-mini 12×12 (physical capabilities are subject to the board manual and current firmware); offline simulation SIM board
 
 Related reading: [L1 / V1-mini using card](l1.md) · [Firmware update and single-line prompt](wiring.md) · [Firmware version description](versions.md) · [Error code and troubleshooting](errors.md) · [Support matrix](matrix.md)
@@ -179,7 +179,7 @@ The current version does not have any built-in sensor curves; calibration must b
 Enter from the firmware small print under the device name, right-click the device and "Open Firmware Center of this Board" or the activity bar. Entering the firmware center is an active operation by the user;
 Access, reconnection, update discovery, network disconnection, and check failure will only update the line of small characters under the device name, without pop-up windows, page jumps, focus grabs, or selection board changes.
 
-- **Network Settings**: Off by default. HTTPS requests will only be sent if "Allow Internet access to check for updates" is checked and the publishing source URL is saved.
+- **Network Settings (this section is the Firmware Center; the separate host software-update entry and consent are in section 11)**: Off by default. HTTPS requests will only be sent if "Allow Internet access to check for updates" is checked and the publishing source URL is saved.
   When the Internet is turned off, only the local verified cache can be read or snapshots can be imported offline without making any external requests.
 - After the connection board obtains valid INFO, if the network is allowed and the source has been configured, the background will automatically check the directory asynchronously (same source merge, no duplication within 12 hours, 20 s backoff);
   Does not block the palette/input/acquisition/version display, and does not pop up windows. Click the version small print at the bottom of the device tree (or the version entry in the top bar of a narrow screen) to enter the firmware center of this board.
@@ -198,14 +198,36 @@ Access, reconnection, update discovery, network disconnection, and check failure
 - The version source is tag 1 (application SemVer) and tag 2 (hardware revision) of this INFO. Missing/duplicate/illegal → Show unknown or conflicting, do not guess the historical version.
   Use SemVer 2.0.0 for comparison (1.10.0 > 1.9.9; 1.3.0 > 1.3.0-rc.1; build metadata does not participate in the comparison); pre-release is not recommended for the stable channel.- Wiring prompts are displayed when the function is turned on: single USB1, single USB2, dual port, no device, conflict, etc. have corresponding texts (see [Update and Wiring Change](wiring.md)).
 
-## 11 Diagnosis and Privacy
+## 11 Software Updates (the host application itself)
+
+Software updates refer to the ArrayReader application itself, not board firmware. They have their own version, channel, signing public key, update source, cache and skipped-version state, and never replace the Firmware Center.
+
+**Where to find it**:
+- The far left of the bottom bar always shows a clickable compact software-update status, even with no devices, offline first run, no source or no newer version: for example "No update source", "Network off", "No software public key", "Update not checked", "Up to date", "Update X · View" and "Update check failed". These are the real source/consent/trust/catalog/result states; failures or missing sources are never shown as up to date.
+- You can also open Ctrl+Shift+P and search for "Software Updates…", or open the theme/settings-style dialog (Ctrl+,) and click its permanent "Software Updates…" button. Every entry opens the same Software Updates dialog.
+- "Allow network update checks" is off by default. Software-update consent is independent from the Extensions "allow network component checks" consent and from Firmware Center network settings; toggling one never enables another. Changes in this dialog save immediately; checking "Allow network update checks" only grants consent. No request is sent before the user clicks "Check now" or the later startup check runs (24-hour throttle persisted across restarts); opening the dialog, only ticking the box, switching channels or merely reading state make zero requests. There is no automatic download or installation.
+
+**What the dialog does**:
+- Shows the current version, Stable/Beta, network consent, update source, last successful check and cache state (cached result / no cache / expired).
+- The update source must be a trusted signed catalog: a local file or HTTPS; plain HTTP is rejected. Official sources are per channel: Stable now holds the formal GitHub Raw URL and is marked live (`launched=true`); only an official source marked live becomes active. With network consent the client requests that URL without requiring a manual URL entry. If the formal catalog or attachments are not yet published, unreadable or fail verification, the check fails honestly and never shows "up to date". The official Beta source is not open yet, so an unopened channel makes no request and never falls back to Stable. An empty custom source and no available official source are reported as different reasons.
+- "Restore official source" selects the official configuration for the current channel only; it does not change network consent or clear skipped versions. Existing custom source text is retained but ignored in official mode. Editing the source manually enters custom mode.
+- Actions include Check now, Restore skipped version, Skip this version (current channel), Download and verify, and Open containing folder. Skipping applies only to that version and channel; higher versions still notify. Stable does not recommend Beta/prerelease builds. Download always requires a click, and the first phase only downloads and verifies: it never runs an installer, installs automatically or switches channels silently.
+- For an available update the dialog shows current/target version, channel, platform, install form, size, filename, SHA-256, bilingual release notes and installed-component warnings. A failed check keeps the last-success time and cache information and is never reported as up to date.
+
+**Production trust and source status (1.2.2)**: Software updates use a separate public-key resource (`01_通用上位机/源码/resources/software/trust/software_production_trust.json` in source; `resources/software/trust/` after packaging), now containing one maintainer-exported software production public key (key ID `arrayreader-software-prod-2026`). The client never fetches a first trusted key online and never trusts a test key. Official configuration in `resources/software/sources.json`: Stable is marked live (`launched=true`) and Beta is not open. Formal online updates are still usable only after the maintainer signs the catalog and publishes attachments readably; only after formal preflight and anonymous readback verification is the channel considered live.
+- Software updates, firmware and components use separate public keys and trust scopes; test keys are for isolated tests only and can never be used for the official source.
+- The installer marker/uninstall registry location distinguishes installed and portable builds: an installed copy selects the `setup.exe` asset, a portable ZIP selects the `.zip` asset, and source runs remain `source`.
+
+**Maintainer tooling**: The offline key, pending-manifest, signing, independent verification, renewal and key-rotation tool is in repository folder `12_软件更新分发` and is not part of the installer. See its Chinese/English README and key-management documents. Never put private keys or passphrases into the project, cloud sync, installer, logs or chat.
+
+## 12 Diagnosis and Privacy
 
 The Diagnostics page lists port tx/rx frames, bytes, CRC errors, pending, queue and status counts (GET_STATUS can be read manually).
 "Copy desensitization diagnostic information" only includes version, model, last 4 digits of UID and count: it does not include full UID, local path, key or experimental data.
 Logs are not automatically uploaded. Export logs and CSV to the location of your choice.
 Please preview the content before exporting the diagnostic package; do not manually send the complete UID or screenshot of the record file page to public channels.
 
-## 12 Frequently Asked Questions (Phenomena → Cause → Next Step)
+## 13 Frequently Asked Questions (Phenomena → Cause → Next Step)
 
 | Phenomenon | Cause / Next Step |
 |---|---|
@@ -225,7 +247,7 @@ Please preview the content before exporting the diagnostic package; do not manua
 
 For more error codes, see [Error Codes and Troubleshooting](errors.md).
 
-## 13 An end-to-end effective measurement (recommended process)
+## 14 An end-to-end effective measurement (recommended process)
 
 1. Confirm the current board identity, firmware version, and MCU junction temperature in device health; read "Sensor Temperature Not Equipped".
 2. Import the curve corresponding to the sensor on the calibration page (or just use Ω first). Confirm the unit, direction, and coverage area.
@@ -236,7 +258,7 @@ For more error codes, see [Error Codes and Troubleshooting](errors.md).
    First check the direction, wiring, power supply and curve. Don’t treat dead pixels as 0.
 8. When the side bar of narrow screen (such as 911×512 logical size) is retracted, the top bar still displays the current firmware version entry; the stop key, error entry and data age remain visible.
 
-## 14 Known limitations (this candidate)
+## 15 Known limitations (this candidate)
 
 - There is no real board to connect; actual measurement acquisition, USB/serial port stability, temperature absolute accuracy, etc. have not been accepted. See [Support Matrix](matrix.md).
 - Real firmware writing is closed for all L1s; only simulated updater walkthrough on isolated simulated targets.
@@ -244,7 +266,7 @@ For more error codes, see [Error Codes and Troubleshooting](errors.md).
 - The two-way front end and START_DIR are drafts and are only simulated; they will not be used in real objects before the formal agreement is frozen.
 - The temperature threshold prompt is a local text prompt, not a safety interlock.
 
-## 15 Language / 语言
+## 16 Language / 语言
 
 - The welcome page has Interface language / 语言 buttons: 简体中文 and English (the active one is checked ✓).
   Press Ctrl+Shift+P and search for Language or 语言 to use Settings · Language / 语言 or switch directly.

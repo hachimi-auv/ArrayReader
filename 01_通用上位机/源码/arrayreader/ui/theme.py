@@ -90,10 +90,15 @@ def stylesheet(c):
     # EN: Unify font sizes, padding and borders; disabled controls use neutral fills and solid borders instead of dashed outlines; input borders are derived from theme colours for clear visibility.
     c = dict(c)
     c["inputBorder"] = _mix_hex(c.get("border", "#8A8A8A"), c.get("weak", "#888888"), 0.45)
+    c["checkBorder"] = _mix_hex(c["inputBorder"], c.get("text", "#222222"), 0.28)
     return """
     QWidget {background:%(bg)s;color:%(text)s;font-family:"Segoe UI","Microsoft YaHei UI","Segoe UI Emoji";font-size:13px;}
     QFrame#work,QFrame#details,QFrame#log,QPlainTextEdit,QDialog,QListWidget,QTextBrowser,QTableWidget{background:%(panel)s;}
     QLabel,QCheckBox,QRadioButton {background:transparent;}
+    /* ZH: 未勾选方框使用与主题文字混合后的实线边框，浅色/深色下都清楚可见；勾选态保留原生对勾。 EN: Unchecked boxes use a solid border mixed with theme text so they stay visible in light/dark; checked state keeps the native tick. */
+    QCheckBox::indicator:unchecked {width:14px;height:14px;border:1px solid %(checkBorder)s;border-radius:2px;background:%(panel)s;}
+    QCheckBox::indicator:unchecked:hover {border:1px solid %(accent)s;}
+    QCheckBox::indicator:unchecked:disabled {border:1px solid %(border)s;background:%(panel)s;}
     QFrame#top{background:%(top)s;border-bottom:1px solid %(border)s;}
     QFrame#rail{background:%(nav)s;border-right:1px solid %(border)s;}
     QPushButton,QToolButton{background:%(panel)s;color:%(text)s;border:1px solid %(border)s;padding:3px 8px;border-radius:2px;min-height:20px;}

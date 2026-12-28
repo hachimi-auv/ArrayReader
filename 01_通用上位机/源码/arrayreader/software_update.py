@@ -19,15 +19,20 @@ import time
 import platform as _platform
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urljoin, urlparse
 
 from . import firmware as F
+from . import resources
 from .firmware_service import fetch_url
 from .semver import parse_semver
 from .version import APP_VERSION, PROTOCOL_VERSION
 
 SOFTWARE_SCHEMA = 1
 SOFTWARE_KIND = "software"
+SOFTWARE_TRUST_PURPOSE = "software"
 CHANNELS = ("stable", "beta")
+INSTALL_FORM_MARKER = "install_form.json"
+INSTALLER_APP_ID = "{B7A7C55F-0C65-4B4D-9B03-53A6AA88E1D1}"
 CHECK_INTERVAL = 24 * 60 * 60
 MAX_CATALOG_BYTES = 4_000_000
 MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024
@@ -78,6 +83,57 @@ class SoftwareError(ValueError):
 def _need(cond, msg, code=""):
     if not cond:
         raise SoftwareError(msg, code)
+
+
+def _is_https_url(url) -> bool:
+    "ZH: 只接受无用户名/令牌的 HTTPS 地址。\n\nEN: Accept only HTTPS URLs without embedded user names or tokens."
+    try:
+        u = urlparse(str(url or ""))
+        return u.scheme.lower() == "https" and bool(u.netloc) and u.username is None and u.password is None
+    except Exception:
+        return False
+
+
+def load_official_sources(path=None) -> dict:
+    "ZH: 读取按通道配置的官方源；null/空地址保持未开通，不借用其他通道。\n\nEN: Load per-channel official sources; null/empty addresses stay unavailable and never borrow another channel."
+    src = Path(path) if path is not None else resources.software_sources_path()
+    doc = json.loads(src.read_text(encoding="utf-8-sig"))
+    _need(isinstance(doc, dict) and doc.get("schema") == 1, "official source schema must be 1", "bad_official_sources")
+    channels = doc.get("channels")
+    _need(isinstance(channels, dict), "official source channels must be an object", "bad_official_sources")
+    out = {}
+    for ch in CHANNELS:
+        ent = channels.get(ch)
+        if not isinstance(ent, dict):
+            continue
+        url = ent.get("url")
+        planned = ent.get("planned_url")
+        if url not in (None, "") and not _is_https_url(url):
+            raise SoftwareError("official source for %s must be HTTPS" % ch, "bad_official_sources")
+        if planned not in (None, "") and not _is_https_url(planned):
+            raise SoftwareError("planned official source for %s must be HTTPS" % ch, "bad_official_sources")
+        out[ch] = {"url": str(url or ""), "planned_url": str(planned or ""),
+                   "launched": bool(ent.get("launched", False)), "status": str(ent.get("status") or ""),
+                   "note": str(ent.get("note") or "")}
+    return out
+
+
+def load_software_trust(path, *, environment="production") -> dict:
+    "ZH: 读取软件专用公钥库；必须声明 purpose=software，且环境匹配。复用固件库的公钥/schema 解析。\n\nEN: Load a software-only public-key store; purpose=software and environment must match. Reuse the firmware key/schema parser."
+    src = Path(path)
+    doc = json.loads(src.read_text(encoding="utf-8-sig"))
+    if not isinstance(doc, dict) or doc.get("schema") != F.ENVELOPE_SCHEMA:
+        raise F.TrustError("bad_trust", "software trust schema must be 1")
+    if doc.get("purpose") != SOFTWARE_TRUST_PURPOSE:
+        raise F.TrustError("wrong_purpose", "software trust must declare purpose=software")
+    if doc.get("environment") != environment:
+        raise F.TrustError("environment_mismatch", "software trust environment mismatch")
+    trust = F.load_trust(src, allow_software=True)
+    if not isinstance(trust.get("keys"), dict):
+        raise F.TrustError("bad_trust", "software trust keys must be a mapping")
+    trust["purpose"] = SOFTWARE_TRUST_PURPOSE
+    trust["trust_path"] = str(src)
+    return trust
 
 
 def _is_int(v):
@@ -159,6 +215,8 @@ def _verify_software_envelope(env, trust):
         raise F.TrustError("bad_envelope", "software envelope kind must be catalog or software")
     if env.get("schema") != F.ENVELOPE_SCHEMA:
         raise F.TrustError("bad_envelope", "software envelope schema must be 1")
+    if trust.get("purpose") == SOFTWARE_TRUST_PURPOSE and env.get("kind") != "software":
+        raise F.TrustError("wrong_purpose", "software trust accepts only software envelopes")
     if env.get("environment") != trust.get("environment"):
         raise F.TrustError("environment_mismatch", "software envelope environment does not match trust")
     key_id = env.get("key_id")
@@ -191,6 +249,8 @@ def _verify_software_envelope(env, trust):
 def verify_software_envelope(env, trust):
     """ZH: 验证软件/组件目录信封并返回（payload 字节, 对象）；不信任任何未经签名的字节。
     EN: Verify a software/component catalog envelope and return (payload bytes, object); unsigned bytes are never trusted."""
+    if trust.get("purpose") == SOFTWARE_TRUST_PURPOSE:
+        return _verify_software_envelope(env, trust)
     if isinstance(env, dict) and env.get("kind") == "catalog":
         return F.verify_envelope(env, trust)
     return _verify_software_envelope(env, trust)
@@ -343,15 +403,65 @@ def _check_requires(ctx, installed_components):
     return out
 
 
+def _installer_marker_present(exe_dir) -> bool:
+    "ZH: 只有安装器写入的 install_form.json（schema=1、installer、固定标记）才算安装版。\n\nEN: Only the installer-written install_form.json (schema=1, installer, fixed marker) identifies an installed copy."
+    try:
+        doc = json.loads((Path(exe_dir) / INSTALL_FORM_MARKER).read_text(encoding="utf-8-sig"))
+        return (isinstance(doc, dict) and doc.get("schema") == 1 and doc.get("marker") == "arrayreader.install_form"
+                and doc.get("install_form") == "installer")
+    except Exception:
+        return False
+
+
+def _legacy_installer_dir():
+    "ZH: 兼容没有标记的旧 Inno 安装：只读当前用户卸载注册表，绝不以文件夹名猜测。\n\nEN: Cover older Inno installs without the marker: read the per-user uninstall registry only, never guess from folder names."
+    if sys.platform != "win32":
+        return None
+    try:
+        import winreg
+        key = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\%s_is1" % INSTALLER_APP_ID
+        views = [winreg.KEY_READ | getattr(winreg, "KEY_WOW64_64KEY", 0),
+                 winreg.KEY_READ | getattr(winreg, "KEY_WOW64_32KEY", 0), winreg.KEY_READ]
+        for view in views:
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key, 0, view) as k:
+                    loc, _typ = winreg.QueryValueEx(k, "InstallLocation")
+                if isinstance(loc, str) and loc.strip():
+                    return Path(loc)
+            except OSError:
+                continue
+    except Exception:
+        return None
+    return None
+
+
+def detect_install_form(exe_dir=None, *, frozen=None) -> str:
+    "ZH: 源码为 source；冻结版由安装器标记（旧版回退注册表卸载位置）判定 installer，否则 portable；与目录名无关。\n\nEN: Source is source; frozen builds use the installer marker (legacy registry install location fallback) for installer, otherwise portable; never folder names."
+    is_frozen = bool(getattr(sys, "frozen", False)) if frozen is None else bool(frozen)
+    if not is_frozen:
+        return "source"
+    base = Path(exe_dir) if exe_dir is not None else Path(sys.executable).resolve().parent
+    if _installer_marker_present(base):
+        return "installer"
+    loc = _legacy_installer_dir()
+    if loc is not None:
+        try:
+            if Path(loc).resolve() == Path(base).resolve():
+                return "installer"
+        except Exception:
+            pass
+    return "portable"
+
+
 def default_platform_info():
-    """ZH: 默认使用当前操作系统/CPU 与源码或冻结形态；测试可显式提供平台参数。
-    EN: Default to the current OS/CPU and source or frozen install form; tests may supply platform fields explicitly."""
+    """ZH: 默认使用当前操作系统/CPU 与 source/installer/portable 安装形态；测试可显式提供平台参数。
+    EN: Default to the current OS/CPU and source/installer/portable install form; tests may supply platform fields explicitly."""
     sysname = sys.platform
     osname = "Windows" if sysname.startswith("win") else ("macOS" if sysname == "darwin" else "Linux")
     arch = _platform.machine().lower()
     arch = "x64" if arch in ("amd64", "x86_64") else arch
     ver = _platform.release() if osname == "Windows" else _platform.version()
-    return {"os": osname, "arch": arch, "os_version": ver, "install_form": "portable" if getattr(sys, "frozen", False) else "source"}
+    return {"os": osname, "arch": arch, "os_version": ver, "install_form": detect_install_form()}
 
 
 def evaluate(catalog: dict | None, *, current_version: str, channel: str = "stable", pinfo: dict | None = None,
@@ -458,6 +568,11 @@ def _identity_hash(source, channel):
     return hashlib.sha256((str(source) + "\n" + str(channel)).encode("utf-8")).hexdigest()[:24]
 
 
+def _catalog_digest(payload):
+    "ZH: 对已验证/已见目录载荷做稳定摘要，用于同序号不同内容的防冲突（包括过期响应）。\n\nEN: Stable digest of a verified/seen catalog payload for same-sequence conflict checks, including expired responses."
+    return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
 def _is_remote(url):
     return isinstance(url, str) and url.lower().startswith("https://")
 
@@ -477,7 +592,7 @@ def resolve_asset_url(url, source):
     return str(p if p.is_absolute() else (parent / p).resolve())
 
 
-def _download_stream(url, part, asset, *, source="", fetcher=None, allow_network=False, timeout=5.0, progress=None, cancel=None):
+def _download_stream(url, part, asset, *, source="", fetcher=None, allow_network=False, timeout=5.0, progress=None, cancel=None, cafile=None):
     # ZH: 写随机临时文件并检查取消、大小与网络授权；失败由调用者清理。 EN: Write a random temporary file while checking cancel/size/network authorisation; the caller cleans up on failure.
     expected = int(asset.get("bytes", -1))
     resolved = resolve_asset_url(url, source)
@@ -491,7 +606,7 @@ def _download_stream(url, part, asset, *, source="", fetcher=None, allow_network
         if not allow_network:
             raise SoftwareError("network access is not allowed", "no_network")
         try:
-            raw = fetch_url(resolved, timeout=timeout, max_bytes=min(MAX_DOWNLOAD_BYTES, max(1, expected + 1)))
+            raw = fetch_url(resolved, timeout=timeout, max_bytes=min(MAX_DOWNLOAD_BYTES, max(1, expected + 1)), cafile=cafile)
         except Exception as exc:
             if "too large" in str(exc).lower():
                 raise SoftwareError("download size mismatch", "size_mismatch") from exc
@@ -532,7 +647,7 @@ def _download_stream(url, part, asset, *, source="", fetcher=None, allow_network
         raise SoftwareError("download size mismatch", "size_mismatch")
 
 
-def download_verified_asset(asset, target_dir, *, source="", fetcher=None, allow_network=False, timeout=5.0, progress=None, cancel=None):
+def download_verified_asset(asset, target_dir, *, source="", fetcher=None, allow_network=False, timeout=5.0, progress=None, cancel=None, cafile=None):
     """ZH: 无副作用公共下载器：磁盘/sha/大小校验、随机临时文件、原子替换、失败清理；不读写任何 QSettings 或服务通道/跳过状态。
     EN: Side-effect-free shared downloader: disk/sha/size validation, random temporary file, atomic replace and failure cleanup; it never reads or writes QSettings or service channel/skip state."""
     if not isinstance(asset, dict):
@@ -572,7 +687,7 @@ def download_verified_asset(asset, target_dir, *, source="", fetcher=None, allow
     renamed = False
     try:
         _download_stream(asset.get("url", ""), part, asset, source=source, fetcher=fetcher, allow_network=allow_network,
-                         timeout=timeout, progress=progress, cancel=cancel)
+                         timeout=timeout, progress=progress, cancel=cancel, cafile=cafile)
         actual = F.sha256_file(part).lower()
         if actual != sha:
             raise SoftwareError("download sha256 mismatch", "sha256_mismatch")
@@ -598,13 +713,47 @@ class SoftwareUpdateService:
     EN: Software-update state machine independent of firmware; offline by default, persisted settings, threaded results invalidated by generation."""
 
     def __init__(self, settings=None, cache_dir=None, host_version=None, *, trust=None, fetcher=None, platform_info=None,
-                 protocol=None, now_fn=None, timeout=5.0, source=None, allow_network=None, channel=None):
+                 protocol=None, now_fn=None, timeout=5.0, source=None, allow_network=None, channel=None,
+                 official_sources=None, source_mode=None, cafile=None):
+        """ZH: 软件服务默读软件专用生产信任和按通道官方源；显式传入测试信任/官方源仅供隔离测试。
+        EN: By default the service reads software-only production trust and per-channel official sources; injected test trust/sources are for isolated tests only."""
         self.settings = settings
         self.cache_dir = Path(cache_dir) if cache_dir else None
         self.host_version = host_version or APP_VERSION
         self.protocol = protocol or PROTOCOL_VERSION
         self.platform_info = platform_info or default_platform_info()
-        self.trust = trust or {"environment": "test", "keys": {}}
+        self.trust_error = ""
+        self.trust = {"environment": "production", "keys": {}, "purpose": SOFTWARE_TRUST_PURPOSE}
+        if trust is None:
+            try:
+                self.trust = load_software_trust(resources.software_trust_path())
+            except Exception as exc:
+                self.trust_error = getattr(exc, "code", "") or type(exc).__name__
+        elif isinstance(trust, dict):
+            self.trust = dict(trust)
+            purpose = self.trust.get("purpose")
+            if purpose not in (None, SOFTWARE_TRUST_PURPOSE):
+                self.trust_error = "wrong_purpose"
+            if self.trust.get("environment") not in ("production", "test"):
+                self.trust_error = self.trust_error or "bad_trust"
+            if purpose == SOFTWARE_TRUST_PURPOSE:
+                self.trust["purpose"] = SOFTWARE_TRUST_PURPOSE
+            keys = self.trust.get("keys")
+            if not isinstance(keys, dict) or any(not isinstance(k, str) or not isinstance(v, (bytes, bytearray)) or len(v) != 32
+                                                   for k, v in (keys or {}).items()):
+                self.trust_error = self.trust_error or "bad_trust"
+        else:
+            self.trust_error = "bad_trust"
+        self.official_sources = {}
+        self.official_sources_error = ""
+        if official_sources is None:
+            try:
+                self.official_sources = load_official_sources()
+            except Exception as exc:
+                self.official_sources_error = getattr(exc, "code", "") or type(exc).__name__
+        elif isinstance(official_sources, dict):
+            self.official_sources = {str(k): dict(v) for k, v in official_sources.items() if isinstance(v, dict)}
+        self.cafile = str(cafile) if cafile else None
         self.fetcher = fetcher
         self.now = now_fn or time.time
         self.timeout = float(timeout)
@@ -623,10 +772,18 @@ class SoftwareUpdateService:
         self.skip = {}
         self.channel = "stable"
         self.allow_network = False
+        self.custom_source = ""
+        self.source_mode = "official"
         self.source = ""
+        self.source_origin = "official"
+        self.source_reason = ""
+        self.source_launched = False
+        self._max_seen_sequence = 0
+        self._max_seen_digest = ""
+        self._expired_high = None
         self._restore()
-        if source is not None or allow_network is not None or channel is not None:
-            self.configure(source=source, allow_network=allow_network, channel=channel, persist=False)
+        if any(x is not None for x in (source, allow_network, channel, source_mode)):
+            self.configure(source=source, allow_network=allow_network, channel=channel, source_mode=source_mode, persist=False)
 
     def _get(self, key, default=""):
         if self.settings is None:
@@ -654,25 +811,94 @@ class SoftwareUpdateService:
         fallback_success = float(self._get("software_updates/last_success", 0) or 0)
         self.last_attempt = 0.0
         self.last_success = 0.0
+        self._max_seen_sequence = 0
+        self._max_seen_digest = ""
+        self._expired_high = None
         try:
             raw = str(self._get(self._state_key(), "") or "")
             if raw:
                 obj = json.loads(raw)
                 self.last_attempt = float(obj.get("last_attempt", 0) or 0)
                 self.last_success = float(obj.get("last_success", 0) or 0)
+                try:
+                    self._max_seen_sequence = max(0, int(obj.get("max_seen_sequence", 0) or 0))
+                    self._max_seen_digest = str(obj.get("max_seen_digest", "") or "")
+                    eh = obj.get("expired_high")
+                    if isinstance(eh, dict) and int(eh.get("sequence", 0) or 0) >= 1 and str(eh.get("digest", "")):
+                        self._expired_high = {"sequence": int(eh["sequence"]), "digest": str(eh["digest"]),
+                                              "expires_at": str(eh.get("expires_at", "")), "seen_at": eh.get("seen_at", 0)}
+                        self._max_seen_sequence = max(self._max_seen_sequence, int(eh["sequence"]))
+                except Exception:
+                    self._max_seen_sequence = 0
+                    self._max_seen_digest = ""
+                    self._expired_high = None
             elif fallback_attempt or fallback_success:
                 self.last_attempt, self.last_success = fallback_attempt, fallback_success
         except Exception:
             self.last_attempt, self.last_success = fallback_attempt, fallback_success
 
     def _save_identity_state(self):
-        self._set(self._state_key(), json.dumps({"last_attempt": self.last_attempt, "last_success": self.last_success}))
+        self._ensure_source_mode_persisted()
+        self._set(self._state_key(), json.dumps({"last_attempt": self.last_attempt, "last_success": self.last_success,
+                                                  "max_seen_sequence": self._max_seen_sequence,
+                                                  "max_seen_digest": self._max_seen_digest,
+                                                  "expired_high": self._expired_high}))
+
+    def _settings_contains(self, key) -> bool:
+        # ZH: 只检查某个精确键是否存在；不能用“存在任意 software_updates/* 键”推断用户清空了自定义源。
+        # EN: Check one exact key; never infer an intentionally empty custom source from the existence of arbitrary software_updates/* keys.
+        if self.settings is None:
+            return False
+        try:
+            return bool(self.settings.contains(key))
+        except Exception:
+            return False
+
+    def _ensure_source_mode_persisted(self):
+        "ZH: 显式记录当前来源模式，尤其是默认官方源下只改动授权/通道或写入首条状态时。\n\nEN: Explicitly persist the source mode, especially when only consent/channel changes or the first state is written under the default official source."
+        if self.settings is not None and str(self._get("software_updates/source_mode", "") or "") != self.source_mode:
+            self._set("software_updates/source_mode", self.source_mode)
+
+    def _official_entry(self, channel=None):
+        ent = (self.official_sources or {}).get(channel or self.channel)
+        return ent if isinstance(ent, dict) else {}
+
+    def _apply_source(self):
+        # ZH: 官方源和自定义源分开求值；Beta 空地址不回退 Stable，自定义空值与无官方源也分别保留原因。
+        # EN: Resolve official and custom sources separately; an empty Beta address never falls back to Stable, and custom-empty vs no-official keep distinct reasons.
+        if self.source_mode == "official":
+            ent = self._official_entry()
+            url = str(ent.get("url") or "")
+            if url and bool(ent.get("launched", False)):
+                self.source = url
+                self.source_origin = "official"
+                self.source_reason = ""
+                self.source_launched = bool(ent.get("launched", False))
+            else:
+                self.source = ""
+                self.source_origin = "official"
+                self.source_reason = "official_channel_not_launched" if ent else "official_not_configured"
+                self.source_launched = False
+        else:
+            self.source = self.custom_source
+            self.source_origin = "custom"
+            self.source_launched = False
+            self.source_reason = "" if self.source else "custom_source_empty"
 
     def _restore(self):
         ch = str(self._get("software_updates/channel", "stable") or "stable")
         self.channel = ch if ch in CHANNELS else "stable"
         self.allow_network = str(self._get("software_updates/allow_network", "0")).lower() in ("1", "true", "yes")
-        self.source = str(self._get("software_updates/source", "") or "")
+        self.custom_source = str(self._get("software_updates/source", "") or "")
+        mode = str(self._get("software_updates/source_mode", "") or "")
+        if mode in ("official", "custom"):
+            self.source_mode = mode
+        elif self._settings_contains("software_updates/source"):
+            self.source_mode = "custom"
+        else:
+            self.source_mode = "official"
+        self._ensure_source_mode_persisted()
+        self._apply_source()
         try:
             self.skip = json.loads(str(self._get("software_updates/skipped", "{}") or "{}"))
             if not isinstance(self.skip, dict):
@@ -682,28 +908,40 @@ class SoftwareUpdateService:
         self._load_identity_state()
         self._load_cache()
 
-    def configure(self, *, channel=None, allow_network=None, source=None, persist=True):
-        """ZH: 切换通道/源或撤销联网时递增 generation，丢弃进行中与已缓存的旧结果。
-        EN: Changing channel/source or revoking network access increments generation and discards in-flight and cached old results."""
+    def configure(self, *, channel=None, allow_network=None, source=None, source_mode=None, persist=True):
+        """ZH: 切换通道/来源模式/授权的任一变化都递增 generation，丢弃进行中和旧缓存；显式 source 参数进入自定义源。
+        EN: Any channel/source-mode/consent change increments generation and discards in-flight/cached results; an explicit source argument selects custom mode."""
         with self._lock:
             old_identity = (self.source, self.channel)
-            changed = False
+            channel_changed = allow_changed = mode_changed = custom_changed = False
             if channel is not None and channel in CHANNELS and channel != self.channel:
                 self.channel = channel
-                changed = True
+                channel_changed = True
                 if persist:
                     self._set("software_updates/channel", channel)
             if allow_network is not None and bool(allow_network) != self.allow_network:
                 self.allow_network = bool(allow_network)
-                changed = True
+                allow_changed = True
                 if persist:
                     self._set("software_updates/allow_network", "1" if self.allow_network else "0")
-            if source is not None and (source or "") != self.source:
-                self.source = source or ""
-                changed = True
-                if persist:
-                    self._set("software_updates/source", self.source)
-            if changed and old_identity != (self.source, self.channel):
+            if source_mode in ("official", "custom") and source_mode != self.source_mode:
+                self.source_mode = source_mode
+                mode_changed = True
+            if source is not None:
+                if source_mode is None and self.source_mode != "custom":
+                    self.source_mode = "custom"
+                    mode_changed = True
+                new_custom = source or ""
+                if new_custom != self.custom_source:
+                    self.custom_source = new_custom
+                    custom_changed = True
+            if persist:
+                if source is not None:
+                    self._set("software_updates/source", self.custom_source)
+                self._ensure_source_mode_persisted()
+            self._apply_source()
+            changed = channel_changed or allow_changed or mode_changed or custom_changed
+            if changed:
                 self._generation += 1
                 self.checking = False
                 self.error = ""
@@ -711,16 +949,8 @@ class SoftwareUpdateService:
                 self.catalog = None
                 self.cached = False
                 self.expired = False
-                self._load_identity_state()
-                self._load_cache()
-            elif changed:
-                self._generation += 1
-                self.checking = False
-                self.error = ""
-                self.error_detail = ""
-                self.catalog = None
-                self.cached = False
-                self.expired = False
+                if old_identity != (self.source, self.channel):
+                    self._load_identity_state()
                 self._load_cache()
 
     def _identity_path(self):
@@ -745,10 +975,17 @@ class SoftwareUpdateService:
             payload = self._verify_payload(rec["envelope"], channel=self.channel)
             self.catalog = payload
             self.cached = True
-            self.expired = _utc(payload["expires_at"]) <= datetime.now(timezone.utc)
+            self.expired = _utc(payload["expires_at"]) <= datetime.fromtimestamp(self.now(), tz=timezone.utc)
             if rec.get("fetched_at"):
                 self.last_success = max(self.last_success, float(rec["fetched_at"]))
             self._cache_sequence = int(payload.get("sequence", 0))
+            seq = int(payload.get("sequence", 0))
+            dg = _catalog_digest(payload)
+            if seq > self._max_seen_sequence:
+                self._max_seen_sequence = seq
+                self._max_seen_digest = dg
+            elif seq == self._max_seen_sequence and not self._max_seen_digest:
+                self._max_seen_digest = dg
         except Exception as exc:
             self.error = "cache_invalid"
             self.error_detail = str(exc)
@@ -774,7 +1011,7 @@ class SoftwareUpdateService:
         if url.lower().startswith("https://"):
             if allow_network is not None and not allow_network:
                 raise SoftwareError("network access is not allowed", "no_network")
-            return fetch_url(url, timeout=self.timeout, max_bytes=MAX_CATALOG_BYTES)
+            return fetch_url(url, timeout=self.timeout, max_bytes=MAX_CATALOG_BYTES, cafile=self.cafile)
         if url.lower().startswith("http://"):
             raise SoftwareError("plain HTTP is not allowed", "insecure_source")
         p = Path(url[7:] if url.lower().startswith("file:") else url)
@@ -800,9 +1037,11 @@ class SoftwareUpdateService:
                 return False
             if not self.source:
                 self.error = "no_source"
+                self.error_detail = self.source_reason
                 return False
-            if not self.trust.get("keys"):
+            if self.trust_error or not self.trust.get("keys"):
                 self.error = "no_trust"
+                self.error_detail = self.trust_error or "missing trusted software signing key"
                 return False
             if self.checking:
                 self.coalesced += 1
@@ -837,16 +1076,38 @@ class SoftwareUpdateService:
             with self._lock:
                 if gen != self._generation or self.source != source or self.channel != channel:
                     return
-                old = self.catalog
-                if isinstance(old, dict) and int(old.get("sequence", 0) or 0) > int(payload.get("sequence", 0) or 0):
-                    raise SoftwareError("older catalog sequence than already verified cache", "catalog_rollback")
-                if isinstance(old, dict) and int(old.get("sequence", 0) or 0) == int(payload.get("sequence", 0) or 0):
-                    if old != payload:
-                        raise SoftwareError("same sequence with different catalog content", "catalog_conflict")
+                seq = int(payload.get("sequence", 0) or 0)
+                dg = _catalog_digest(payload)
+                if self._max_seen_sequence and seq < self._max_seen_sequence:
+                    raise SoftwareError("older catalog sequence than already verified/seen catalog", "catalog_rollback")
+                if self._max_seen_sequence and seq == self._max_seen_sequence and self._max_seen_digest and dg != self._max_seen_digest:
+                    raise SoftwareError("same sequence with different catalog content", "catalog_conflict")
+                at = datetime.fromtimestamp(self.now(), tz=timezone.utc)
+                expired_now = _utc(payload["expires_at"]) <= at
+                if expired_now:
+                    # ZH: 签名有效但已过期的更高序号只记录“已见”以维持序号防回退；不更新最后成功时间、不覆盖最后可用缓存、不推荐/下载。
+                    # EN: A validly signed but expired higher sequence only records "seen" for anti-rollback; it never advances last-success, overwrites the last usable cache or offers a download.
+                    if seq > self._max_seen_sequence:
+                        self._max_seen_sequence = seq
+                        self._max_seen_digest = dg
+                    elif seq == self._max_seen_sequence and not self._max_seen_digest:
+                        self._max_seen_digest = dg
+                    self._expired_high = {"sequence": seq, "digest": dg, "expires_at": str(payload.get("expires_at", "")),
+                                          "seen_at": self.now()}
+                    self.error = ""
+                    self.error_detail = "verified catalog sequence %s expired at %s" % (seq, payload.get("expires_at", ""))
+                    self._save_identity_state()
+                    return
+                if seq > self._max_seen_sequence:
+                    self._max_seen_sequence = seq
+                    self._max_seen_digest = dg
+                elif seq == self._max_seen_sequence and not self._max_seen_digest:
+                    self._max_seen_digest = dg
                 self.catalog = payload
                 self.cached = False
-                self.expired = _utc(payload["expires_at"]) <= datetime.fromtimestamp(self.now(), tz=timezone.utc)
-                self._cache_sequence = int(payload.get("sequence", 0))
+                self.expired = False
+                self._cache_sequence = seq
+                self._expired_high = None
                 self.last_success = self.now()
                 self.error = ""
                 self.error_detail = ""
@@ -871,48 +1132,75 @@ class SoftwareUpdateService:
             t.join(self.timeout if timeout is None else timeout)
         return not self.checking
 
+    def official_source_for(self, channel=None):
+        "ZH: 返回指定通道官方源条目的副本（不切换、不请求）。\n\nEN: Return a copy of the official-source entry for a channel (no switching, no request)."
+        return dict(self._official_entry(channel))
+
     def _meta(self):
+        entry = self._official_entry()
         return {"current_version": self.host_version, "channel": self.channel, "source": self.source,
-                "cached": bool(self.cached), "expired": bool(self.expired),
+                "custom_source": self.custom_source, "source_mode": self.source_mode,
+                "source_origin": self.source_origin, "source_reason": self.source_reason,
+                "source_launched": bool(self.source_launched),
+                "official_planned_url": str(entry.get("planned_url") or ""),
+                "cached": bool(self.cached), "expired": bool(self.expired or self._expired_high),
+                "max_seen_sequence": int(self._max_seen_sequence or 0),
+                "expired_high_sequence": int((self._expired_high or {}).get("sequence", 0) or 0),
+                "expired_high_expires_at": str((self._expired_high or {}).get("expires_at", "") or ""),
                 "last_success": self.last_success, "last_attempt": self.last_attempt,
-                "allow_network": bool(self.allow_network)}
+                "allow_network": bool(self.allow_network), "trust_ready": bool(self.trust.get("keys")) and not self.trust_error,
+                "trust_environment": str(self.trust.get("environment", "")), "trust_error": self.trust_error,
+                "trust_key_count": len(self.trust.get("keys") or {})}
 
     def decision(self, installed_components=None):
         with self._lock:
             meta = self._meta()
             if self.checking:
                 return dict(meta, state="checking", target=None)
+            # ZH: 已持久记忆的过期高序号优先于未联网/旧缓存分支，避免重启后把旧缓存重新推荐为可下载；状态本身不代表授权绕过。
+            # EN: A persisted expired higher sequence takes precedence over network-off/stale-cache branches, so a restart cannot turn the old cache back into an offered download; the state grants no network bypass.
+            if self._expired_high and self.source:
+                return dict(meta, state="expired_catalog", target=None, expired=True, reason="catalog_expired",
+                            detail=self.error_detail or ("verified catalog sequence %s expired" % self._expired_high.get("sequence", "")),
+                            seen_sequence=self._expired_high.get("sequence", 0))
             cached_decision = None
             if self.error in ("no_source", "no_network"):
                 # ZH: “无配置/未授权联网”不是“已是最新版本”；仍给出上次检查时间与缓存决定。 EN: Missing source or unauthorised network is not up-to-date; still report last check and any cached decision.
                 if self.catalog is not None:
                     cached_decision = evaluate(self.catalog, current_version=self.host_version, channel=self.channel,
                                                pinfo=self.platform_info, protocol=self.protocol, skipped=self.skip,
-                                               installed_components=installed_components)
+                                               installed_components=installed_components,
+                                               now_utc=datetime.fromtimestamp(self.now(), tz=timezone.utc))
                     cached_decision["cached"] = True
                     cached_decision["expired"] = bool(self.expired)
                 state = "no_source" if self.error == "no_source" else "network_disabled"
-                return dict(meta, state=state, target=None, reason=self.error, cached_decision=cached_decision)
+                reason = (self.source_reason or "no_source") if self.error == "no_source" else self.error
+                return dict(meta, state=state, target=None, reason=reason, detail=self.error_detail, cached_decision=cached_decision)
             if self.error:
                 if self.catalog is not None:
                     cached_decision = evaluate(self.catalog, current_version=self.host_version, channel=self.channel,
                                                pinfo=self.platform_info, protocol=self.protocol, skipped=self.skip,
-                                               installed_components=installed_components)
+                                               installed_components=installed_components,
+                                               now_utc=datetime.fromtimestamp(self.now(), tz=timezone.utc))
                     cached_decision["cached"] = True
                     cached_decision["expired"] = bool(self.expired)
                 return dict(meta, state="error", target=None, reason=self.error, detail=self.error_detail,
                             cached_decision=cached_decision)
             if not self.source:
-                return dict(meta, state="no_source", target=None)
-            if _is_remote(self.source) and not self.allow_network and self.catalog is None:
-                return dict(meta, state="network_disabled", target=None, reason="no_network")
+                return dict(meta, state="no_source", target=None, reason=self.source_reason or "no_source")
             if self.source.lower().startswith("http://"):
                 return dict(meta, state="error", target=None, reason="insecure_source")
+            if _is_remote(self.source) and not self.allow_network and self.catalog is None:
+                return dict(meta, state="network_disabled", target=None, reason="no_network")
+            if self.trust_error or not self.trust.get("keys"):
+                return dict(meta, state="error", target=None, reason="no_trust",
+                            detail=self.trust_error or "missing trusted software signing key")
             if self.catalog is None:
                 return dict(meta, state="not_checked", target=None)
             d = evaluate(self.catalog, current_version=self.host_version, channel=self.channel,
                          pinfo=self.platform_info, protocol=self.protocol, skipped=self.skip,
-                         installed_components=installed_components)
+                         installed_components=installed_components,
+                         now_utc=datetime.fromtimestamp(self.now(), tz=timezone.utc))
             d.update(meta)
             return d
 
@@ -981,4 +1269,4 @@ class SoftwareUpdateService:
         EN: User-initiated download delegates to the side-effect-free shared function; this service only supplies its source/fetcher/network consent and never persists other services' settings."""
         return download_verified_asset(asset, target_dir, source=self.source, fetcher=self.fetcher,
                                        allow_network=self.allow_network, timeout=self.timeout,
-                                       progress=progress, cancel=cancel)
+                                       progress=progress, cancel=cancel, cafile=self.cafile)

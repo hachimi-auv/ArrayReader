@@ -30,6 +30,7 @@ from arrayreader import simulator as simmod
 from arrayreader.builtin_catalog import load_builtin
 from arrayreader.builtin_packaging import manifest_datas
 from arrayreader.firmware_service import FirmwareService
+from arrayreader.i18n import tr
 from arrayreader.ui import mainwindow as UI
 from arrayreader.version import APP_VERSION
 import test_update_extensions01_components as CT
@@ -127,7 +128,7 @@ def test_software_dialog_chip_and_download():
             pump(timeout=0.3)
             assert calls == [], "auto-check without network consent made requests: " + str(calls)
             assert svc.error == "no_network", svc.error
-            assert w.sb_update.isHidden()
+            assert not w.sb_update.isHidden() and w.sb_update.text().strip(), w.sb_update.text()
             dlg = UI.SoftwareUpdatesDialog(w)
             dlg.show()
             pump(timeout=0.1)
@@ -154,7 +155,7 @@ def test_software_dialog_chip_and_download():
             dlg._skip()
             assert svc.decision()["state"] == "skipped" and svc.skip.get("stable") == "1.2.0"
             w._refresh_software_chip()
-            assert w.sb_update.isHidden()
+            assert not w.sb_update.isHidden() and "1.2.0" in w.sb_update.text(), w.sb_update.text()
             dlg._restore_skipped()
             assert svc.decision()["state"] == "update_available"
             dlg.channel.setCurrentIndex(1)
@@ -187,10 +188,15 @@ def test_software_dialog_chip_and_download():
             dlg.allow_net.setChecked(False)
             dlg._settings_changed()
             assert svc.allow_network is False
-            assert svc.decision().get("cached") is True
+            cached_dec = svc.decision()
+            assert cached_dec.get("state") == "update_available" and cached_dec.get("cached") is True, cached_dec
+            assert cached_dec.get("allow_network") is False and cached_dec["target"]["version"] == "1.2.0", cached_dec
             assert "显示缓存结果" in dlg.lbl_last.text() or "无缓存" not in dlg.lbl_last.text(), dlg.lbl_last.text()
             assert "从未" not in dlg.lbl_last.text(), dlg.lbl_last.text()
-            assert not w.sb_update.isHidden()
+            w._refresh_software_chip()
+            assert w.sb_update.text() == tr("ui.update.chip.network_disabled"), w.sb_update.text()
+            assert dlg.status.text().startswith(tr("ui.update.state.no_network")) and tr("ui.update.cached") in dlg.status.text(), dlg.status.text()
+            assert not dlg.btn_download.isEnabled(), "remote cached update must not be downloadable without consent"
             dlg.accept()
             dlg.deleteLater()
             return "no network → zero requests; manual check, chip, beta badge, skip/restore, verified download, cached offline state"

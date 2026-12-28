@@ -1,6 +1,23 @@
 # ArrayReader update log
 
 
+## 1.2.2 · Software update entry · 2026-12-28
+
+Software update entry and pre-release small fixes (offline verification version; firmware versioned independently). This release packages the software update entry, independent consent, official/custom sources, software-only trust, install-form asset selection and offline maintainer tooling, plus pre-release target applicability, reading position and Chinese menu-input fixes.
+
+### New and fixed
+
+- Always-visible bottom-bar software update entry with one shared dialog; official Stable/custom sources, restore official source and independent network consent; signed catalog/package, size/SHA-256 verification, verified download and open-folder (no automatic install).
+- Software-only production trust now embeds one maintainer-exported public key, separate from firmware/component trust. The official Stable source is configured and marked live; Beta remains unopened.
+- Installer/portable install-form selection chooses `setup.exe`/`.zip`; expired higher sequences never overwrite the last usable cache or advance last success; download state resets on source/channel/target/consent changes.
+- Go-live preflight separates material consistency from declared target reachability; installer/portable check protocol, minimum OS and asset selection; first-release same-version still checks asset applicability.
+- Software update notes/detail/warnings rewrite only when text changes, preserving scroll, selection and focus; maintainer menu first confirmation accepts y/yes/是 and n/no/否, Enter means no and invalid input re-asks.
+
+### Boundaries
+
+- Formal online updates still depend on signed catalog/attachments actually being published, anonymous readback and preflight; not code-signed, no real online-distribution or real install/upgrade test.
+- No real board, USB/UART, mixed-DPI or macOS hardware validation; firmware version remains independent.
+
 ## 1.2.1 · Feedback-fix 01 · 2026-12-27
 
 UI and simulation fixes (offline verification version; firmware is versioned independently). This release addresses issues reported after installing 1.2.0 and uses the new version number 1.2.1 so the published 1.2.0 assets are not overwritten.

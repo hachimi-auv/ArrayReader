@@ -1,0 +1,13 @@
+{
+ "schema": 1,
+ "environment": "production",
+ "purpose": "software",
+ "keys": [
+  {
+   "key_id": "arrayreader-software-prod-2026",
+   "public_b64": "om/axFRGh0G56g4J9m+ut289/7es7M7QmtvhreRqVGA=",
+   "fingerprint_sha256": "3f581758f7f82609d3f980142b88027c575a237ed2fce0eaf83e4ba941327cb4"
+  }
+ ],
+ "note": "Software-only public trust exported for ArrayReader software updates. / 软件专用公钥库，仅用于 ArrayReader 软件更新。"
+}

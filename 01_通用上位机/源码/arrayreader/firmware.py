@@ -68,10 +68,13 @@ def make_envelope(kind: str, environment: str, key_id: str, payload_obj: dict,
             "key_id": key_id, "payload_b64": _b64e(payload), "sig_b64": _b64e(sig)}
 
 
-def load_trust(path) -> dict:
+def load_trust(path, *, allow_software: bool = False) -> dict:
+    "ZH: 读取公钥库；软件专用用途默认不可用于固件/组件，只有软件更新加载器显式允许。\n\nEN: Load a public-key store; a software-purpose file is not usable for firmware/components unless the software-update loader explicitly allows it."
     doc = json.loads(Path(path).read_text(encoding="utf-8"))
     if doc.get("schema") != 1 or doc.get("environment") not in ("production", "test"):
         raise TrustError("bad_trust", _tr("msg.84748973aa03"))
+    if doc.get("purpose") == "software" and not allow_software:
+        raise TrustError("wrong_purpose", "software update trust is not valid for firmware or components")
     keys = {}
     for k in doc.get("keys", []):
         try:

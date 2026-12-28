@@ -42,6 +42,9 @@ try:
             datas.append((str(_qttr / _name), "resources/qt_translations"))
 except Exception:
     pass
+# ZH: 软件更新使用独立生产信任与官方源配置，不读取固件/组件公钥；源码与冻结路径布局一致。
+# EN: Software updates use separate production trust and official-source config, never firmware/component keys; source and frozen layouts match.
+datas += add_dir(SRC / "resources" / "software", "software", ("**/*",))
 datas.append((str(ROOT / "11_固件分发" / "trust" / "production_trust.json"),
               "resources/firmware/trust"))
 datas += add_dir(SRC / "assets" / "licenses", "licenses", ("*.txt",))

@@ -2,8 +2,9 @@
 EN: Candidate validation: resource checks (resource_ok) are separate from candidate releasability (release_ok/ok).
 """
 from __future__ import annotations
-import argparse, json, re, sys
+import argparse, base64, json, re, sys
 from pathlib import Path
+from urllib.parse import urlparse
 from string import Formatter
 
 TOOLS = Path(__file__).resolve().parent
@@ -93,6 +94,56 @@ def validate_resources(input_dir) -> dict:
     brand_missing = missing_brand_files(base / "brand")
     checks["brand_files"] = not brand_missing
     if brand_missing: errs.append("required brand assets missing or empty: " + ", ".join(brand_missing))
+    # ZH: 软件更新专用信任与官方源必须随候选资源带齐；信任为空仅表示尚未配置生产公钥，不代表可正式联网。
+    # EN: Software-update-only trust and official-source config must ship with candidates; empty keys only means no production key yet, not formal online readiness.
+    sw_base = base / "software"
+    sw_trust_f = sw_base / "trust" / "software_production_trust.json"
+    sw_sources_f = sw_base / "sources.json"
+    try:
+        st = json.loads(sw_trust_f.read_text(encoding="utf-8-sig"))
+        keys = st.get("keys")
+        key_ok = isinstance(keys, list)
+        if key_ok:
+            for k in keys:
+                try:
+                    pub = base64.b64decode(k.get("public_b64", ""), validate=True)
+                    key_ok = key_ok and isinstance(k, dict) and isinstance(k.get("key_id"), str) and len(pub) == 32
+                except Exception:
+                    key_ok = False
+        checks["software_trust_file"] = bool(isinstance(st, dict) and st.get("schema") == 1 and st.get("environment") == "production"
+                                             and st.get("purpose") == "software" and isinstance(keys, list) and key_ok)
+        if not checks["software_trust_file"]:
+            errs.append("software production trust missing or invalid (schema=1/environment=production/purpose=software/keys)")
+    except Exception as exc:
+        checks["software_trust_file"] = False
+        errs.append("software production trust missing or invalid: " + str(exc))
+    try:
+        ss = json.loads(sw_sources_f.read_text(encoding="utf-8-sig"))
+        chans = ss.get("channels") if isinstance(ss, dict) else None
+        def _https(u):
+            try:
+                pu = urlparse(str(u or ""))
+                return pu.scheme == "https" and bool(pu.netloc) and pu.username is None and pu.password is None
+            except Exception:
+                return False
+        checks["software_sources_schema"] = bool(isinstance(ss, dict) and ss.get("schema") == 1 and isinstance(chans, dict)
+                                                  and isinstance(chans.get("stable"), dict) and isinstance(chans.get("beta"), dict))
+        s_stable = chans.get("stable") if isinstance(chans, dict) and isinstance(chans.get("stable"), dict) else {}
+        s_beta = chans.get("beta") if isinstance(chans, dict) and isinstance(chans.get("beta"), dict) else {}
+        checks["software_stable_source_https"] = _https(s_stable.get("url"))
+        beta_url = s_beta.get("url")
+        checks["software_beta_source_policy"] = (beta_url in (None, "")) or _https(beta_url)
+        if not checks["software_sources_schema"]:
+            errs.append("software official sources invalid (schema=1 with stable/beta entries)")
+        if not checks["software_stable_source_https"]:
+            errs.append("software stable official source must be HTTPS")
+        if not checks["software_beta_source_policy"]:
+            errs.append("software beta official source must be HTTPS or null")
+    except Exception as exc:
+        checks["software_sources_schema"] = False
+        checks["software_stable_source_https"] = False
+        checks["software_beta_source_policy"] = False
+        errs.append("software official sources missing or invalid: " + str(exc))
     man = base / "manual"; idx = man / "帮助索引.json"; good = 0; total = 0; ids = []
     try:
         doc = json.loads(idx.read_text(encoding="utf-8-sig")); entries = doc.get("entries", [])
@@ -183,6 +234,11 @@ def validate(version: str, input_dir) -> dict:
     exe = input_dir / "ArrayReader.exe"
     release_checks["exe"] = exe.is_file() and exe.stat().st_size > 0
     if not release_checks["exe"]: errs.append("ArrayReader.exe missing or empty")
+    # ZH: 打包候选（含 ZIP）不得自带安装器标记，避免便携包被误识别为安装版。
+    # EN: The packaging candidate (and portable ZIP) must not contain the installer marker, or a portable copy would be misclassified.
+    release_checks["portable_candidate_no_install_form_marker"] = not (input_dir / "install_form.json").exists()
+    if not release_checks["portable_candidate_no_install_form_marker"]:
+        errs.append("packaging candidate must not contain install_form.json (installed only marker)")
     meta_path = input_dir / "_internal" / "resources" / "build_info.json"
     cand_version = None
     try:

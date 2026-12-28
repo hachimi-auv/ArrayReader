@@ -1,0 +1,6 @@
+{
+ "schema": 1,
+ "marker": "arrayreader.install_form",
+ "install_form": "installer",
+ "note": "此标记仅由 Inno Setup 安装器写入安装目录；便携 ZIP 不包含它。 / Written to the installation directory only by the Inno Setup installer; the portable ZIP does not contain it."
+}

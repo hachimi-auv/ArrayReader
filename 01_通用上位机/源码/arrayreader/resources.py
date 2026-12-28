@@ -50,6 +50,23 @@ def licenses_dir() -> Path:
     return (resource_base() / "licenses") if is_frozen() else (resource_base() / "01_通用上位机" / "源码" / "assets" / "licenses")
 
 
+def software_dir() -> Path:
+    """ZH: 软件更新专用资源目录：源码 resources/software，冻结 resources/software。 EN: Software-update-only resource directory: source resources/software, frozen resources/software."""
+    if is_frozen():
+        return resource_base() / "software"
+    return Path(__file__).resolve().parents[1] / "resources" / "software"
+
+
+def software_trust_path() -> Path:
+    """ZH: 软件专用生产信任文件路径；与固件/组件信任完全分开。 EN: Software-only production trust path, kept separate from firmware/component trust."""
+    return software_dir() / "trust" / "software_production_trust.json"
+
+
+def software_sources_path() -> Path:
+    """ZH: 按通道配置的官方软件更新源文件路径。 EN: Per-channel official software-update source configuration path."""
+    return software_dir() / "sources.json"
+
+
 def i18n_dir() -> Path:
     """ZH: 语言词表目录。 EN: Directory holding zh-CN/en-US message catalogs."""
     if is_frozen():

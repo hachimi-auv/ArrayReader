@@ -6,13 +6,13 @@ English · [简体中文](share.zh-CN.md)
 
 - Repository: <https://github.com/hachimi-auv/ArrayReader>
 - Latest desktop release: <https://github.com/hachimi-auv/ArrayReader/releases/latest>
-- Desktop 1.2.1 release: <https://github.com/hachimi-auv/ArrayReader/releases/tag/host-v1.2.1>
+- Desktop 1.2.2 release: <https://github.com/hachimi-auv/ArrayReader/releases/tag/host-v1.2.2>
 - Firmware 1.0.1 candidate: <https://github.com/hachimi-auv/ArrayReader/releases/tag/fw-L1-V1-mini-v1.0.1>
 - Hero image: [docs/images/arrayreader-main-zh-CN.png](images/arrayreader-main-zh-CN.png) (simulated 12 × 12 data)
 
 ## One-paragraph description
 
-ArrayReader is a Windows desktop application and L1 V1-mini firmware for reading passive resistive sensor arrays. It can show a live 12 × 12 resistance heatmap, record and replay data, and estimate pressure when a matching sensor calibration curve is supplied. The interface is available in Simplified Chinese and English, with a software update centre and a board-extension centre in addition to heatmap, recording/replay and calibration; the 1.2.1 installer and portable archive are on GitHub Releases (UI and simulation fixes on top of 1.2.0). Source and offline checks passed, but real-board validation is still pending.
+ArrayReader is a Windows desktop application and L1 V1-mini firmware for reading passive resistive sensor arrays. It can show a live 12 × 12 resistance heatmap, record and replay data, and estimate pressure when a matching sensor calibration curve is supplied. The interface is available in Simplified Chinese and English, with a software update centre and a board-extension centre in addition to heatmap, recording/replay and calibration; the 1.2.2 installer and portable archive are on GitHub Releases (first release with the permanent software-update entry, official Stable source and signed catalog; 1.2.0/1.2.1 users need a one-time manual update). Source and offline checks passed, but real-board validation is still pending.
 
 ## Short Chinese post
 
@@ -20,7 +20,7 @@ ArrayReader is a Windows desktop application and L1 V1-mini firmware for reading
 
 ## Short English post
 
-> ArrayReader reads 12 × 12 passive resistive sensor arrays: a bilingual Windows desktop app (heatmap, recording/replay, calibration, software/extension centres) plus L1 V1-mini firmware. The 1.2.1 installer and portable ZIP are available; source/offline checks passed, hardware validation is pending. https://github.com/hachimi-auv/ArrayReader
+> ArrayReader reads 12 × 12 passive resistive sensor arrays: a bilingual Windows desktop app (heatmap, recording/replay, calibration, software/extension centres) plus L1 V1-mini firmware. The 1.2.2 installer and portable ZIP are available; source/offline checks passed, hardware validation is pending. https://github.com/hachimi-auv/ArrayReader
 
 ## Where to share
 
@@ -35,6 +35,7 @@ ArrayReader is a Windows desktop application and L1 V1-mini firmware for reading
 
 ## Please include these caveats
 
-- 1.2.1 is an unsigned Windows x64 build. Verify its SHA-256 before running; installation, upgrade and uninstall have not been exercised on a clean machine.
+- 1.2.2 is an unsigned Windows x64 build. Verify its SHA-256 before running; installation, upgrade and uninstall have not been exercised on a clean machine.
+- The signed Stable catalog lists 1.2.2 only; a future higher release is needed to test the update prompt.
 - Firmware 1.0.1 is an offline-verified candidate. Real L1 hardware, USB/UART, accuracy and long-term stability are untested; the board write path is disabled.
 - Known open issues: H03, H04 (host), F06, F07 (firmware). The repository has no project open-source licence yet.

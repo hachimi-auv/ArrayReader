@@ -19,10 +19,19 @@ from . import resources
 from .version import APP_VERSION
 
 
+class InsecureRedirect(ValueError):
+    "ZH: 重定向离开 HTTPS 的错误；调用方按 insecure_redirect 拒绝，不跟随降级。\n\nEN: Error for a redirect leaving HTTPS; callers reject it as insecure_redirect and never follow a downgrade."
+    code = "insecure_redirect"
+
+
 class LimitRedirectHandler(urllib.request.HTTPRedirectHandler):
     max_redirections = 3
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # ZH: 每次重定向仍须是 HTTPS，禁止 http/file 降级；目录与下载都共用这一检查。
+        # EN: Every redirect hop must remain HTTPS; reject http/file downgrades here for both catalogs and downloads.
+        if not str(newurl or "").lower().startswith("https://"):
+            raise InsecureRedirect("redirect target must remain HTTPS")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
