@@ -21,7 +21,7 @@ The packages are not code-signed, so Windows may show a SmartScreen prompt. Chec
 
 ## Software updates and migration
 
-- 1.2.2 already has the permanent software-update entry, the embedded production software key (`arrayreader-software-prod-2026`, fingerprint `3f581758f7f82609d3f980142b88027c575a237ed2fce0eaf83e4ba941327cb4`) and the official Stable source. Users of 1.2.2 or earlier should update manually once from the 1.3.0 installer or portable ZIP above.
+- 1.2.2 already has the permanent software-update entry, the embedded production software key (`arrayreader-software-prod-2026`, fingerprint `3f581758f7f82609d3f980142b88027c575a237ed2fce0eaf83e4ba941327cb4`) and the official Stable source. Users of 1.2.1 or earlier should update manually once from the 1.3.0 installer or portable ZIP above. Installed 1.2.2 clients can open Software Updates, enable online checks and reach the signed Stable catalog, which now offers 1.3.0 (sequence 2, issued 2026-12-28, expires 2027-06-26).
 - After starting 1.3.0, open Software Updates from the bottom-bar status entry, Ctrl+Shift+P or the settings/theme dialog; tick “Allow online update checks” (networking is off by default), choose “Restore official source” and click “Check now”. The signed Stable catalog at `distribution/software/stable.json` is the authoritative list of online update offers, including whether a newer version is currently offered.
 - The app downloads and verifies a newer installer or ZIP only after the user clicks “Download and verify”; it does not run the installer or install automatically. Beta is not launched.
 
@@ -48,7 +48,7 @@ The self-check uses built-in virtual boards only and never opens a serial port. 
 
 | Area | Status |
 |---|---|
-| Desktop software | The update centre supports signed local-file or HTTPS catalogues, Stable (default) and voluntary Beta channels, semantic-version/platform/protocol checks, explicit user download and no automatic installation. The official Stable source and software-only production public key are configured, and the signed Stable catalog is published; networking is off by default and checks/downloads require explicit consent. Beta is not launched. |
+| Desktop software | The update centre supports signed local-file or HTTPS catalogues, Stable (default) and voluntary Beta channels, semantic-version/platform/protocol checks, explicit user download and no automatic installation. The official Stable source and software-only production public key are configured, and the signed Stable catalog is published (sequence 2 lists 1.3.0); networking is off by default and checks/downloads require explicit consent. Beta is not launched. |
 | Board support packages | L1 V1-mini and SIM resources are built in and work offline. Signed `.arboard` packages can be imported offline or from a signed catalogue; signature, digest, host/protocol/firmware range, board identity and revocation are checked. Captures lock the active version; staged versions need explicit confirmation. A production board catalogue is not configured; external packages are not additional officially validated hardware. |
 | Firmware (L1 V1-mini) | `hardware_writes=false` and `update_capability: none_declared`; real firmware writes and flashing are unsupported. Existing firmware-centre catalogue verification remains, but the production trust store is empty. |
 

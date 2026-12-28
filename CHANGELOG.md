@@ -18,13 +18,14 @@ Windows x64 UI optimization release. The desktop app uses 1.3.0; the L1 V1-mini 
 
 - **Small-window fixes**: during demo/record playback with background capture, Stop switches to `Stop #9191 (BG)` / `停止 #9191（后台）` only when the measured full background label does not fit, retaining Stop, the full target tail, background marker, full tooltip/accessibility meaning and the same STOP. At 520×360 (including expanded logs), the bad-pixel count has its own footer and the matrix size/direction/source note moves into Details and tooltips, leaving colour scale, units and range visible with the 520×360 minimum preserved.
 - App/version metadata, version_info, build manifest, source READMEs, Chinese/English manuals and changelogs move to 1.3.0; installer AppId, per-user install, unchecked-by-default shortcut, upgrade language, silent/cancel and uninstall semantics remain.
-- Users of 1.2.2 or earlier update manually once from the 1.3.0 package; the signed Stable catalog at `distribution/software/stable.json` is the authoritative list of online update offers. 1.3.0 is unsigned.
+- Users of 1.2.1 or earlier update manually once from the 1.3.0 package; installed 1.2.2 can use Software Updates with the official Stable catalog, which now offers 1.3.0 (sequence 2, issued 2026-12-28, expires 2027-06-26). 1.3.0 is unsigned.
 
 ### Verification
 
 - Complete host suite: 31 test files and 218/218 countable cases; terms check passed, 60-second dual-board soak passed, and 288/288 offscreen geometry combinations passed. New UI suites: workspace 9/9, UI02 rework 4/4, UI03 rework 5/5, small-window 3/3 and simulated UI 3/3; installer state/source UI01 4/4 and 4/4, UI02 3/3 and 3/3; installer static 48/48.
 - Bilingual, branding, software-update entry 01/02/03 and update/extensions 01–04 suites passed. Shared contract suite 65/65 (software 29, component 22, update service 12, firmware 2) plus 2 additional checks; 1,354 bilingual resource keys (1,050 used) and 10 help-page pairs; 668 docstrings and 790 comment blocks; self-check 10/10 in zh-CN and 10/10 in en-US.
 - Package 1.3.0: installer 52,402,080 bytes (SHA-256 `d597af47d13b88c1b5ff367cc63288e710ff9591e2480e0766eabc9f991fc7d3`), portable ZIP 75,503,112 bytes (SHA-256 `68f3da4e92dc3741a61244eb3eb06810cedc035fe8816f5d9cebff9621ca42ed`), package EXE 6,764,777 bytes (SHA-256 `19e082e9353f03b1034240ba3a0917b67d07cd31a76e6ecb3ad5e89c9b22fd47`). Extracted EXE reports `ArrayReader 1.3.0 (2026-12-28) protocol 1.0`; ZIP has 339 entries, all CRC-checked; installer ProductVersion 1.3.0 and NotSigned.
+- Release: both host-v1.3.0 attachments were anonymously downloaded with matching size and SHA-256; the signed Stable catalog (sequence 2, 1,985 bytes, SHA-256 `a45da3165f927e68d857ca90228e7cfde9fc2735e6ce4cf54d34af1d9488fbbe`) was read back anonymously byte-identically and verified, and formal preflight for a declared 1.2.2 target passed 72/72 checks for the installer and portable forms. The installed-client prompt and download were not exercised.
 
 ### Not verified
 
