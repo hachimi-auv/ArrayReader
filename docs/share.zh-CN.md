@@ -36,6 +36,6 @@ ArrayReader 是面向无源电阻传感器阵列的 Windows 上位机与 L1 V1-m
 ## 分享时请带上这些限制
 
 - 1.3.1 是未签名的 Windows x64 构建。运行前请核对 SHA-256；安装、升级、卸载没有在干净机器上实际验证。
-- 已签名 Stable 清单（`distribution/software/stable.json`）是在线更新提供项的权威列表；1.3.1 安装器和便携 ZIP 可直接从本次 Release 下载。
+- 已签名 Stable 清单（`distribution/software/stable.json`）现已登记 1.3.1（序号 3）；安装器和便携 ZIP 也可直接从本次 Release 下载。
 - 固件 1.0.1 是离线验证候选。真实 L1 硬件、USB/UART、精度和长期稳定性未测；板端写入路径关闭。
 - 此前记录的未关闭问题 H03、H04（上位机）与 F06、F07（固件）本轮未单独复测。仓库尚未选定开源许可证。

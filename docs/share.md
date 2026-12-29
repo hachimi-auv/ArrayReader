@@ -36,6 +36,6 @@ ArrayReader is a Windows desktop application and L1 V1-mini firmware for reading
 ## Please include these caveats
 
 - 1.3.1 is an unsigned Windows x64 build. Verify its SHA-256 before running; installation, upgrade and uninstall have not been exercised on a clean machine.
-- The signed Stable catalog at `distribution/software/stable.json` is the authoritative list of online update offers; the 1.3.1 installer and portable ZIP are available directly from this release.
+- The signed Stable catalog at `distribution/software/stable.json` now lists 1.3.1 (sequence 3); the installer and portable ZIP are also available directly from this release.
 - Firmware 1.0.1 is an offline-verified candidate. Real L1 hardware, USB/UART, accuracy and long-term stability are untested; the board write path is disabled.
 - Previously recorded open issues H03, H04 (host) and F06, F07 (firmware) were not separately retested in 1.3.1. The repository has no project open-source licence yet.
