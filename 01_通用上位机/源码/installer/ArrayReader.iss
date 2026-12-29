@@ -1,12 +1,11 @@
 ; ZH: ArrayReader Windows 安装向导源码（Inno Setup 6.7.3 本地工具链；最低语法基线 6.5.2：PNG向导图与 x64compatible）。
 ; EN: ArrayReader Windows installer wizard source (local Inno Setup 6.7.3; minimum syntax baseline 6.5.2 for PNG wizard images and x64compatible).
-; ZH: 当前源码阶段只做静态检查与离线设计预览，不运行 ISCC、不生成安装包。
-; EN: This source stage performs static checks and an offline design preview only; ISCC is not run and no installer is built.
+; ZH: 1.3.0实测反馈01：源码阶段做静态检查与隔离 ISCC 语法编译；不运行安装器、不生成发布物、不写发布目录。真实安装/升级验收待候选包。
+; EN: 1.3.0 field feedback 01: source stage performs static checks and an isolated ISCC syntax compile only; the installer is not run, no release is produced, and the release folder is not written. Native install/upgrade acceptance stays pending a candidate build.
 ; ZH: 本向导以当前用户范围安装（PrivilegesRequired=lowest），语言意向写到当前用户 LocalAppData，
 ; ZH: 与 app.py 的 QSettings(QStandardPaths.AppConfigLocation) 同一用户目录，避免提升后写错用户。
 ; EN: This wizard installs per user (PrivilegesRequired=lowest). Language intent goes to the current user's
 ; EN: LocalAppData, the same user scope as QSettings(QStandardPaths.AppConfigLocation), never another account.
-
 #ifndef ARRAYREADER_VERSION
   #error ARRAYREADER_VERSION must be defined (e.g. ISCC /DARRAYREADER_VERSION=1.2.3)
 #endif
@@ -53,12 +52,16 @@ UsePreviousGroup=yes
 ; ZH: 不继承上次安装的附加任务选择 → 桌面快捷方式每次默认不勾选，避免升级时被旧记录误勾选。
 ; EN: Do not inherit previous task selections -> the desktop shortcut starts unchecked on every install instead of being restored from old state.
 UsePreviousTasks=no
-; ZH: 显式启用欢迎页。全新安装必须看到品牌首屏；升级/修复仍由 ShouldSkipPage(wpWelcome) 按已有安装跳过。
-; EN: Explicitly enable the welcome page: fresh installs must show the brand welcome while upgrade/repair still skips it via ShouldSkipPage(wpWelcome) based on the existing install.
+; ZH: 显式启用欢迎页且不注册 ShouldSkipPage：欢迎页始终显示，文案对新装与升级都成立；欢迎页不再探测 {app}。
+; EN: Welcome is explicitly enabled with no ShouldSkipPage: it always shows with copy valid for both fresh installs and updates, and never probes {app}.
 DisableWelcomePage=no
 ; ZH: 显式保留安装位置页。升级也能返回此页并沿用已有目录预填；不使用自动跳过。
 ; EN: Explicitly keep the install-location page. Upgrades can return to it with the existing folder prefilled; automatic hiding is disabled.
 DisableDirPage=no
+; ZH: 旧实例由 [Code] 的 Restart Manager + 新协议请求处理；关闭 Inno 内置自动关闭/重启，避免静默自动关旧版和与 [Run] 重复启动。
+; EN: Running instances are handled in [Code] via Restart Manager + the new close protocol; Inno's automatic close/restart is disabled to avoid silent legacy closes and duplicate launches with [Run].
+CloseApplications=no
+RestartApplications=no
 
 [Languages]
 ; ZH: 中文使用 installer 目录内随源保存的 ChineseSimplified.isl（取自官方 jrsoftware/issrc is-6_7_3 的 Unofficial 翻译，6.5.0+ 消息）；本机编译器 Languages 目录不含简体中文，不能写成 compiler: 路径。
@@ -71,11 +74,11 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 ; ZH: 标准向导消息按语言覆盖：欢迎/位置/安装选项/准备/安装/完成页只保留短标题和一段可执行说明。
 ; EN: Standard wizard messages overridden per language: Welcome/Location/Options/Ready/Installing/Finished keep one short title and one actionable paragraph.
 chinesesimplified.WelcomeLabel1=安装 ArrayReader
-chinesesimplified.WelcomeLabel2=连接阵列读出板，查看实时热图并回放采集记录。%n%n仅为当前用户安装。软件首次启动将使用本次选择的语言，之后可在命令面板切换。
+chinesesimplified.WelcomeLabel2=连接阵列读出板，查看实时热图并回放采集记录。%n%n仅为当前用户安装。接下来可确认安装位置、快捷方式和软件语言；若所选文件夹已有 ArrayReader，将按更新或修复处理并保留现有设置。
 chinesesimplified.WizardSelectDir=选择安装位置
 chinesesimplified.SelectDirDesc=ArrayReader 将安装到哪里？
-chinesesimplified.SelectDirLabel3=ArrayReader 将仅为当前用户安装到以下文件夹。安装向导与软件首次启动将使用本次选择的语言。
-chinesesimplified.SelectDirBrowseLabel=继续请点“下一步”，或点“浏览”选择其他文件夹；路径无效或不可写时请返回修改或选择其他位置。%n%n升级已有安装时，只有勾选“同时更改软件语言”才会更改软件语言，否则保留原有语言。
+chinesesimplified.SelectDirLabel3=ArrayReader 将仅为当前用户安装到以下文件夹。全新安装的软件首次启动将使用本次选择的语言；更新或修复默认保留原有软件语言，可在下一步选择是否更改。
+chinesesimplified.SelectDirBrowseLabel=继续请点“下一步”，或点“浏览”选择其他文件夹；路径无效或不可写时请返回修改或选择其他位置。%n%n安装选项和准备页摘要会按所选文件夹是否为已有安装更新；已有安装默认保留软件语言，只有勾选“同时更改软件语言”才会更改。
 chinesesimplified.WizardSelectTasks=安装选项
 chinesesimplified.SelectTasksDesc=选择快捷方式和语言处理
 chinesesimplified.SelectTasksLabel2=选择要执行的附加任务，然后点“下一步”。
@@ -86,13 +89,13 @@ chinesesimplified.ReadyLabel2b=点“安装”继续。
 chinesesimplified.WizardInstalling=正在安装
 chinesesimplified.InstallingLabel=正在安装 ArrayReader，请稍候。
 chinesesimplified.FinishedHeadingLabel=ArrayReader 安装完成
-chinesesimplified.FinishedLabel=ArrayReader 已安装完成。可从开始菜单启动。
+chinesesimplified.FinishedLabel=ArrayReader 安装完成。可从开始菜单启动。
 english.WelcomeLabel1=Install ArrayReader
-english.WelcomeLabel2=Connect a readout board, view live heatmaps and replay recordings.%n%nInstall for the current user only. The app will start in the selected language; you can change it later in the Command Palette.
+english.WelcomeLabel2=Connect a readout board, view live heatmaps and replay recordings.%n%nInstall for the current user only. On the next pages you can confirm the location, shortcuts and app language; if the chosen folder already contains ArrayReader, it will be updated or repaired with existing settings kept.
 english.WizardSelectDir=Choose Install Location
 english.SelectDirDesc=Where should ArrayReader be installed?
-english.SelectDirLabel3=ArrayReader will be installed for the current user only into the following folder. The setup language is also the app language on first start.
-english.SelectDirBrowseLabel=Click Next to continue, or Browse to choose another folder. If the path is invalid or not writable, go back and choose another location.%n%nWhen updating an existing install, the app language changes only if Also change the app language is checked.
+english.SelectDirLabel3=ArrayReader will be installed for the current user only into the following folder. On a fresh install the app starts in the selected language; updates and repairs keep the current app language unless you choose to change it on the next page.
+english.SelectDirBrowseLabel=Click Next to continue, or Browse to choose another folder. If the path is invalid or not writable, go back and choose another location.%n%nThe install options and Ready summary follow whether the chosen folder already contains ArrayReader; an existing install keeps its app language unless Also change the app language is checked.
 english.WizardSelectTasks=Install Options
 english.SelectTasksDesc=Choose shortcuts and language handling
 english.SelectTasksLabel2=Select the additional tasks to perform, then click Next.
@@ -103,17 +106,27 @@ english.ReadyLabel2b=Click Install to continue.
 english.WizardInstalling=Installing
 english.InstallingLabel=Please wait while ArrayReader is being installed.
 english.FinishedHeadingLabel=ArrayReader installed
-english.FinishedLabel=ArrayReader has been installed. You can start it from the Start menu.
+english.FinishedLabel=ArrayReader setup is complete. You can start it from the Start menu.
 
 [CustomMessages]
-; ZH: 以下 CustomMessages 均由下方 [Code] 或 [Tasks]/[Run] 真实调用，不存在只定义不展示的文案。
-; EN: Every CustomMessage below is actually used by [Code], [Tasks] or [Run]; none is left defined but unused.
-; ZH: LanguageAppNote 用于安装选项页的新鲜安装说明（首次启动语言与以后在命令面板切换）。
-; EN: LanguageAppNote is used on the Install Options page for a fresh install (first-start language and the Command Palette later).
+; ZH: 以下 CustomMessages 均由下方 [Code]/[Tasks]/[Run]/[Icons] 真实调用，不存在只定义不展示的文案。
+; EN: Every CustomMessage below is actually used by [Code]/[Tasks]/[Run]/[Icons]; none is left defined but unused.
+; ZH: 语言与选项文案。
+; EN: Language and options copy.
 chinesesimplified.LanguageAppNote=软件首次启动将使用本次选择的语言。之后可在命令面板切换。
 english.LanguageAppNote=The app will start in the selected language. You can change it later in the Command Palette.
 chinesesimplified.ChangeLanguageTask=同时将软件语言更改为「简体中文」
 english.ChangeLanguageTask=Also change the app language to English
+chinesesimplified.OptionsGroupShortcuts=附加快捷方式：
+english.OptionsGroupShortcuts=Additional shortcuts:
+chinesesimplified.DesktopTask=创建桌面快捷方式(&D)
+english.DesktopTask=Create a &desktop shortcut
+chinesesimplified.OptionsDesktopNote=桌面快捷方式默认不勾选。
+english.OptionsDesktopNote=The desktop shortcut is off by default.
+chinesesimplified.OptionsUpgradeNote=此目录已有 ArrayReader：将更新或修复，并保留主题、工作区、记录和联网设置。不勾选“同时更改软件语言”将保留原有软件语言。桌面快捷方式默认不勾选。
+english.OptionsUpgradeNote=ArrayReader already exists in this folder: it will be updated or repaired while keeping themes, workspace, recordings and network settings. Leave the app-language change unchecked to keep the current app language. The desktop shortcut is off by default.
+chinesesimplified.OptionsShortNote=桌面快捷方式默认不勾选；更新或修复默认保留软件语言。
+english.OptionsShortNote=The desktop shortcut is off by default; updates and repairs keep the current app language by default.
 chinesesimplified.LaunchApplication=启动 ArrayReader
 english.LaunchApplication=Launch ArrayReader
 chinesesimplified.LanguageWriteFailed=无法写入安装语言文件 %1；首次启动将按系统语言回退。
@@ -122,10 +135,8 @@ english.LanguageWriteFailed=Could not write the installation language file %1; t
 ; EN: A failed upgrade language_override.txt write must not reuse the fresh-install fallback wording: existing users keep their current app language.
 chinesesimplified.LanguageWriteFailedUpgrade=无法写入语言切换文件 %1；ArrayReader 将继续使用原有软件语言。
 english.LanguageWriteFailedUpgrade=Could not write the language override file %1; ArrayReader will keep its current app language.
-chinesesimplified.OptionsDesktopNote=桌面快捷方式默认不勾选。
-english.OptionsDesktopNote=The desktop shortcut is off by default.
-chinesesimplified.OptionsUpgradeNote=此目录已有 ArrayReader：将更新或修复，并保留主题、工作区、记录和联网设置。不勾选“同时更改软件语言”将保留原有软件语言。桌面快捷方式默认不勾选。
-english.OptionsUpgradeNote=ArrayReader already exists in this folder: it will be updated or repaired while keeping themes, workspace, recordings and network settings. Leave the app-language change unchecked to keep the current app language. The desktop shortcut is off by default.
+; ZH: 准备页摘要文案。
+; EN: Ready-page summary copy.
 chinesesimplified.SummaryModeLabel=模式：
 english.SummaryModeLabel=Mode: 
 chinesesimplified.SummaryModeFresh=全新安装
@@ -148,6 +159,8 @@ chinesesimplified.SummaryLangUpgradeKeep=保留原有软件语言（不更改）
 english.SummaryLangUpgradeKeep=Keeps the current app language (unchanged).
 chinesesimplified.SummaryLangUpgradeChange=将更改为本次安装语言，并在首次启动生效。
 english.SummaryLangUpgradeChange=Changes to the selected setup language, effective on next start.
+; ZH: 完成页文案。
+; EN: Finished-page copy.
 chinesesimplified.FinishedFreshBody=ArrayReader 已安装完成。以后可从开始菜单或桌面快捷方式启动。
 english.FinishedFreshBody=ArrayReader has been installed. You can start it later from the Start menu or the desktop shortcut.
 ; ZH: 未勾选桌面快捷方式时只承诺开始菜单，避免暗示已经创建桌面快捷方式。
@@ -156,12 +169,40 @@ chinesesimplified.FinishedFreshBodyStart=ArrayReader 已安装完成。以后可
 english.FinishedFreshBodyStart=ArrayReader has been installed. You can start it later from the Start menu.
 chinesesimplified.FinishedUpgradeBody=ArrayReader 更新或修复完成。已有的主题、工作区、记录和联网设置已保留。
 english.FinishedUpgradeBody=ArrayReader has been updated or repaired. Existing themes, workspace, recordings and network settings were kept.
+; ZH: 旧实例关闭、等待与未确认提示（新协议 waiting/exiting/declined + 仅确认旧版才正常关闭）。
+; EN: Running-instance close, waiting and unconfirmed prompts (new protocol waiting/exiting/declined + normal close only for confirmed legacy).
+chinesesimplified.LegacyClosePrompt=已确认目标安装位置运行的是旧版 ArrayReader（版本不高于 1.3.0）：%1%n%n旧版无法报告采集或录制状态。若正在采集或录制，请先停止并保存。%n%n点击“确定”将请求 Windows 正常关闭旧程序后再安装；点击“取消”退出安装，不改动任何文件。
+english.LegacyClosePrompt=The target installation folder is running an older ArrayReader (version 1.3.0 or lower): %1%n%nOlder versions cannot report acquisition or recording state. If it is acquiring or recording data, stop and save first.%n%nClick OK to request Windows to close the old program normally before installing, or Cancel to exit without changing any files.
+chinesesimplified.WaitingForCloseStatus=已向 ArrayReader 发出安全退出请求并确认新协议正在处理；正在等待其保存并退出（最长约 45 秒）…
+english.WaitingForCloseStatus=Requested ArrayReader to save and close; the new protocol acknowledged and Setup is waiting up to about 45 seconds...
+chinesesimplified.CloseDeclined=ArrayReader 拒绝退出：%1。安装已停止，未改动任何文件。请先完成保存或停止采集/录制后再重试。
+english.CloseDeclined=ArrayReader declined to close: %1. Setup stopped without changing any files. Finish saving or stop acquisition/recording, then retry.
+chinesesimplified.LegacyRetryPrompt=旧版 ArrayReader 未响应正常关闭请求，或仍在运行。请先保存工作，再点击“重试”；点击“取消”退出安装，不改动任何文件。
+english.LegacyRetryPrompt=Older ArrayReader did not respond to the normal close request, or is still running. Save your work, then click Retry; click Cancel to exit without changing any files.
+chinesesimplified.CloseTimeoutPrompt=ArrayReader 已响应退出请求，但约 45 秒内仍未退出。请先保存工作，再点击“重试”；点击“取消”退出安装，不改动任何文件。
+english.CloseTimeoutPrompt=ArrayReader acknowledged the exit request but did not exit within about 45 seconds. Save your work and click Retry; click Cancel to exit without changing any files.
+chinesesimplified.UnconfirmedPrompt=ArrayReader 正在目标安装位置运行，但约 8 秒内没有收到新协议回执，且无法确认它是 1.3.0 或更早的旧版（版本未知、不可解析或高于 1.3.0）。为避免误关正在采集、录制或更新中的实例，安装程序不会请求 Windows 关闭它。请先保存并手动退出 ArrayReader，再点击“重试”；点击“取消”退出安装，不改动任何文件。
+english.UnconfirmedPrompt=ArrayReader is running from the target installation folder, but no new-protocol acknowledgement arrived within about 8 seconds and it cannot be confirmed as version 1.3.0 or older (version unknown, unreadable, or newer than 1.3.0). To avoid closing an instance that may be acquiring, recording or updating, Setup will not ask Windows to close it. Save your work and exit ArrayReader manually, then click Retry; click Cancel to exit without changing any files.
+chinesesimplified.UnconfirmedAbort=ArrayReader 正在运行且身份未确认（约 8 秒内无新协议回执，版本未知、不可解析或高于 1.3.0）；安装已安全停止，未关闭或覆盖任何文件，也未请求 Windows 关闭它。请先保存并手动退出 ArrayReader 后重试。
+english.UnconfirmedAbort=ArrayReader is running and its identity is unconfirmed (no new-protocol acknowledgement within about 8 seconds; version unknown, unreadable, or newer than 1.3.0). Setup stopped safely without closing or replacing any files and did not ask Windows to close it. Save your work, exit ArrayReader manually, then retry.
+chinesesimplified.CloseFailedTimeout=ArrayReader 仍在运行，安装已停止，未覆盖任何文件。请保存并关闭 ArrayReader，然后重新运行安装程序。
+english.CloseFailedTimeout=ArrayReader is still running. Setup stopped without replacing any files. Save your work, close ArrayReader, then run Setup again.
+chinesesimplified.InstallCancelledByUser=安装已取消，未改动任何文件。
+english.InstallCancelledByUser=Setup was cancelled; no files were changed.
+chinesesimplified.SilentInstanceRunning=已确认目标位置运行的是旧版 ArrayReader（版本不高于 1.3.0），静默安装已停止；未请求关闭、未强杀、未覆盖任何文件。请先保存并退出旧版后重试。
+english.SilentInstanceRunning=A legacy ArrayReader (version 1.3.0 or lower) is running in the target folder; silent Setup stopped without requesting close, force-killing, or replacing any files. Save your work, exit the old version, then retry.
+chinesesimplified.CloseCheckUnavailable=无法检查正在运行的 ArrayReader：%1。安装已停止，未覆盖任何文件。请保存并关闭 ArrayReader 后重试。
+english.CloseCheckUnavailable=Could not check for running ArrayReader instances: %1. Setup stopped without replacing any files. Save and close ArrayReader, then retry.
+chinesesimplified.CloseRequestWriteFailed=无法写入关闭请求文件。安装已停止，未覆盖任何文件。请检查用户数据目录权限后重试。
+english.CloseRequestWriteFailed=Could not write the close request file. Setup stopped without replacing any files. Check permissions on the user data folder and retry.
 
 [Tasks]
+; ZH: 原生任务只作为 [Icons]（desktopicon）与静默 /TASKS=（含 changelanguage）的状态源；不设置 Check 参数，避免在 {app} 初始化前展开。
+; EN: Native tasks stay only as the state source for [Icons] (desktopicon) and silent /TASKS= (including changelanguage); no Check parameter is used, so {app} is never expanded before initialization.
+; ZH: 交互界面由 [Code] 的原生独立 TNewCheckBox 操作并双向同步任务状态；隐藏的 TasksList 不可操作，不存在重复的可见选项。
+; EN: The interactive UI uses native independent TNewCheckBox controls in [Code] synced both ways with task state; the hidden TasksList is not operable, so no duplicate visible options exist.
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-; ZH: 升级/修复时默认不勾选 → 不改动已选应用语言；勾选才写 language_override.txt。路径改变后不会残留此勾选。
-; EN: Unchecked by default on upgrade/repair -> keep the chosen application language; checking writes language_override.txt. The check never survives a destination change.
-Name: "changelanguage"; Description: "{cm:ChangeLanguageTask}"; Flags: unchecked; Check: IsUpgrade
+Name: "changelanguage"; Description: "{cm:ChangeLanguageTask}"; Flags: unchecked
 
 [Files]
 ; ZH: 输入是 build_installer.ps1 先用 validate_build_input 校验过的候选目录；向导品牌图不进入此复制清单。
@@ -178,69 +219,1047 @@ Name: "{autodesktop}\ArrayReader"; Filename: "{app}\ArrayReader.exe"; IconFilena
 ; EN: The shortcut carries no --lang; a temporary language is only for one command-line run.
 
 [Run]
+; ZH: 关闭旧实例后只由本项（用户勾选）启动一次；RestartApplications=no，避免自动重启与 postinstall 重复启动。
+; EN: After closing old instances, only this entry (user checkbox) launches the app once; RestartApplications=no prevents automatic restart from duplicating the postinstall launch.
 Filename: "{app}\ArrayReader.exe"; Description: "{cm:LaunchApplication}"; Flags: nowait postinstall skipifsilent
 
 [Code]
-// ZH: 升级/修复判断必须在复制文件前、按最终选定 {app} 冻结；不能到 ssPostInstall 再看 EXE（那时新 EXE 已经存在）。
-// EN: Upgrade state must be frozen from the final chosen {app} BEFORE files are copied. Never re-check the EXE in
-// EN: ssPostInstall: by then the fresh EXE exists and even a first install would be misclassified as an upgrade.
+// ZH: 1.3.0实测反馈01：欢迎页始终显示；所有页面探测都只针对给定目录，且只在向导可用时调用 WizardDirValue。
+// EN: 1.3.0 field feedback 01: Welcome always shows; every page probe targets a given folder only, and WizardDirValue is called only when the wizard is available.
+// ZH: 升级/修复身份只在 ssInstall 复制前按最终 {app} 冻结；复制后绝不重新探测 EXE。
+// EN: Upgrade/repair identity is frozen only at ssInstall from the final {app} before copying; the EXE is never probed again after copy.
+// ZH: 旧实例处理：Restart Manager 精确识别占用目标 ArrayReader.exe 的进程；新协议写 request 并等 ack/退出，旧版在交互确认后仅用非强制 RmShutdown 正常关闭；静默模式不关闭旧版、不强杀。
+// EN: Running-instance handling: Restart Manager precisely finds processes using the target ArrayReader.exe; the new protocol writes a request and waits for ack/exit, legacy instances get only a non-forced RmShutdown after interactive consent, and silent mode never closes legacy instances or force-kills.
+const
+  AR_DATA_DIR_SUFFIX = '\ArrayLab\ArrayReader';
+  CLOSE_REQUEST_NAME = 'update_close_request.json';
+  CLOSE_ACK_NAME = 'update_close_ack.json';
+  CLOSE_ACK_PID_PREFIX = 'update_close_ack.';
+  CLOSE_ACK_PID_EXT = '.json';
+  CLOSE_KIND_REQUEST = 'arrayreader.update.close';
+  CLOSE_KIND_ACK = 'arrayreader.update.close.ack';
+  CLOSE_POLL_MS = 250;
+  CLOSE_RM_RECHECK_EVERY = 1;
+  CLOSE_ACK_GRACE_TICKS = 32;
+  CLOSE_MAX_WAIT_TICKS = 180;
+  CLOSE_LEGACY_TICKS = 80;
+  MAX_CLOSE_ATTEMPTS = 6;
+  CLOSE_LEGACY_MAJOR = 1;
+  CLOSE_LEGACY_MINOR = 3;
+  CLOSE_LEGACY_REVISION = 0;
+  CLOSE_LEGACY_BUILD = 0;
+  CLOSE_VERSION_UNKNOWN = 0;
+  CLOSE_VERSION_LEGACY = 1;
+  CLOSE_VERSION_NEWER = 2;
+  RM_ERROR_SUCCESS = 0;
+  RM_ERROR_MORE_DATA = 234;
+  RM_SESSION_KEY_CHARS = 32;
+  RW_MAX_APP_NAME = 255;
+  RW_MAX_SVC_NAME = 63;
+  CLOSE_OUTCOME_EXITED = 0;
+  CLOSE_OUTCOME_DECLINED = 1;
+  CLOSE_OUTCOME_CONFIRMED_LEGACY = 2;
+  CLOSE_OUTCOME_UNCONFIRMED = 3;
+  CLOSE_OUTCOME_TIMEOUT = 4;
+  CLOSE_OUTCOME_REQUEST_FAILED = 5;
+  CLOSE_OUTCOME_QUERY_FAILED = 6;
+
+type
+  TSessionKey = array[1..RM_SESSION_KEY_CHARS + 1] of Char;
+  TSystemTimeRec = record
+    wYear: WORD;
+    wMonth: WORD;
+    wDayOfWeek: WORD;
+    wDay: WORD;
+    wHour: WORD;
+    wMinute: WORD;
+    wSecond: WORD;
+    wMilliseconds: WORD;
+  end;
+  TFileTimeRec = record
+    dwLowDateTime: DWORD;
+    dwHighDateTime: DWORD;
+  end;
+  TRmUniqueProcess = record
+    dwProcessId: DWORD;
+    ProcessStartTime: TFileTimeRec;
+  end;
+  TRmProcessInfo = record
+    Process: TRmUniqueProcess;
+    strAppName: array[1..RW_MAX_APP_NAME + 1] of Char;
+    strServiceShortName: array[1..RW_MAX_SVC_NAME + 1] of Char;
+    ApplicationType: DWORD;
+    AppStatus: DWORD;
+    TSSessionId: DWORD;
+    bRestartable: BOOL;
+  end;
+  TProcessIdList = array of DWORD;
+
+// ZH: Restart Manager（Rstrtmgr.dll）用于识别/正常关闭占用目标目录文件的进程；不使用 RmForceShutdown，不按进程名扫描。
+// EN: Restart Manager (Rstrtmgr.dll) identifies/normally closes processes using files in the target folder; RmForceShutdown is never used, and processes are never matched by name.
+function RmStartSession(var pSessionHandle: DWORD; dwSessionFlags: DWORD; strSessionKey: TSessionKey): DWORD;
+external 'RmStartSession@Rstrtmgr.dll stdcall delayload';
+function RmRegisterResources(dwSessionHandle: DWORD; hFiles: UINT; rgsFilenames: TArrayOfString; nApplications: UINT; rgApplications: array of TRmUniqueProcess; nServices: UINT; rgsServiceNames: TArrayOfString): DWORD;
+external 'RmRegisterResources@Rstrtmgr.dll stdcall delayload';
+function RmGetList(dwSessionHandle: DWORD; var pnProcInfoNeeded, pnProcInfo: UINT; rgAffectedApps: array of TRmProcessInfo; lpdwRebootReasons: TProcessIdList): DWORD;
+external 'RmGetList@Rstrtmgr.dll stdcall delayload';
+function RmShutdown(dwSessionHandle: DWORD; lActionFlags: DWORD; fnStatus: DWORD): DWORD;
+external 'RmShutdown@Rstrtmgr.dll stdcall delayload';
+function RmEndSession(dwSessionHandle: DWORD): DWORD;
+external 'RmEndSession@Rstrtmgr.dll stdcall delayload';
+procedure WinGetSystemTime(var lpSystemTime: TSystemTimeRec);
+external 'GetSystemTime@kernel32.dll stdcall delayload';
+
 var
+  WizardInitialized: Boolean;
   FrozenUpgrade: Boolean;
   UpgradeStateFrozen: Boolean;
+  CurrentUpgrade: Boolean;
+  LastTasksDestination: String;
   OptionsNote: TNewStaticText;
-  NativeTasksLabel: String;
-  TasksListBaseTop: Integer;
-  TasksListBaseHeight: Integer;
-  NoteBaseHeight: Integer;
+  OptionsGroupLabel: TNewStaticText;
+  DesktopCheck: TNewCheckBox;
+  LanguageCheck: TNewCheckBox;
+  OptionsPageWidth: Integer;
+  OptionsPageHeight: Integer;
+  OptionsSafeLeft: Integer;
+  OptionsCheckWidth: Integer;
+  OptionsGroupTop: Integer;
+  OptionsDesktopTop: Integer;
+  OptionsLanguageTop: Integer;
 
-function IsUpgrade: Boolean;
+function FlagInt(const Value: Boolean): Integer;
 begin
-  // ZH: 页面任务/摘要/跳过欢迎页时使用当前最终目录；安装阶段只使用 ssInstall 冻结值 FrozenUpgrade。
-  // EN: Pages (tasks/summary/welcome-skip) inspect the current final folder; installation steps use only the value frozen at ssInstall.
-  Result := FileExists(ExpandConstant('{app}\ArrayReader.exe'));
+  if Value then
+    Result := 1
+  else
+    Result := 0;
 end;
 
-function ShouldSkipPage(PageID: Integer): Boolean;
+function IsAbsoluteDestination(const Dir: String): Boolean;
 begin
-  // ZH: 升级或修复直接进入安装位置等选项，不再多停一页品牌欢迎；全新安装保留品牌首屏。静默安装不受影响。
-  // EN: Upgrade/repair goes straight to the relevant options instead of an extra brand welcome; a fresh install keeps the brand welcome. Silent installs are unaffected.
-  Result := (PageID = wpWelcome) and IsUpgrade;
+  // ZH: 只接受绝对路径（盘符或 UNC），避免空/相对路径被当作当前工作目录。
+  // EN: Accept only absolute paths (drive letter or UNC) so empty/relative paths never resolve against the current working directory.
+  Result := False;
+  if Length(Dir) >= 3 then
+  begin
+    if (Dir[2] = ':') and (Dir[3] = '\') then
+      Result := True;
+  end;
+  if (not Result) and (Length(Dir) >= 2) then
+  begin
+    if (Dir[1] = '\') and (Dir[2] = '\') then
+      Result := True;
+  end;
+end;
+
+function NormalizeDestination(const Dir: String): String;
+var
+  S: String;
+begin
+  // ZH: 规范化：去空白、斜杠转反斜杠、去末尾反斜杠（保留盘符根）；保留大小写，比较时用 SameText。
+  // EN: Normalize by trimming, converting slashes, stripping trailing backslashes except the drive root; case is preserved and comparisons use SameText.
+  S := Trim(Dir);
+  StringChangeEx(S, '/', '\', True);
+  while (Length(S) > 3) and (S[Length(S)] = '\') do
+    S := Copy(S, 1, Length(S) - 1);
+  Result := S;
+end;
+
+function DirectoryHasInstallation(const Dir: String): Boolean;
+var
+  Dest: String;
+begin
+  // ZH: 纯目录判断：拒绝空目录和相对路径；只查看给定目录下的 ArrayReader.exe，不展开 {app}、不读 WizardForm、不写文件。
+  // EN: Pure folder check: rejects empty and relative paths; only inspects ArrayReader.exe under the given folder, never expands {app}, reads WizardForm or writes files.
+  Result := False;
+  Dest := NormalizeDestination(Dir);
+  if Dest = '' then Exit;
+  if not IsAbsoluteDestination(Dest) then Exit;
+  Result := FileExists(AddBackslash(Dest) + 'ArrayReader.exe');
+end;
+
+function CurrentWizardDir: String;
+begin
+  // ZH: 只有 InitializeWizard 完成后才允许读 WizardDirValue；禁止在欢迎页/任务初始化前调用。
+  // EN: WizardDirValue is read only after InitializeWizard; it is never called before the welcome/task setup.
+  Result := '';
+  if not WizardInitialized then Exit;
+  Result := NormalizeDestination(WizardDirValue);
+end;
+
+procedure ShowPrepareStatus(const Text: String);
+begin
+  if WizardSilent then Exit;
+  WizardForm.PreparingLabel.Caption := Text;
+  WizardForm.Update;
+end;
+
+function JsonQuote(const Value: String): String;
+var
+  T: String;
+begin
+  T := Value;
+  StringChangeEx(T, '\', '\\', True);
+  StringChangeEx(T, '"', '\"', True);
+  Result := '"' + T + '"';
+end;
+
+function UtcNowIso: String;
+var
+  ST: TSystemTimeRec;
+begin
+  WinGetSystemTime(ST);
+  Result := Format('%.4d-%.2d-%.2dT%.2d:%.2d:%.2dZ', [ST.wYear, ST.wMonth, ST.wDay, ST.wHour, ST.wMinute, ST.wSecond]);
+end;
+
+function MakeNonce(const TargetDir: String): String;
+var
+  Seed: String;
+begin
+  Seed := GetDateTimeString('yyyymmddhhnnss', '', '') + '|' + TargetDir + '|' + IntToStr(Random(1000000000));
+  Result := Copy(GetSHA256OfUnicodeString(Seed), 1, 24);
+end;
+
+function BuildCloseRequestJson(const TargetDir, Nonce, RequestedUtc: String; var Pids: TProcessIdList): String;
+var
+  I: Integer;
+  PrimaryPid: DWORD;
+  PidList: String;
+begin
+  // ZH: requested_utc 由调用方生成一次并传入，写请求与 ack 时间校验使用同一值；多 PID 全列表。
+  // EN: requested_utc is generated once by the caller and passed in, so the request and ack time checks use the same value; all target PIDs are listed.
+  PrimaryPid := 0;
+  PidList := '';
+  for I := 0 to GetArrayLength(Pids) - 1 do
+  begin
+    if I = 0 then
+      PrimaryPid := Pids[I];
+    if I > 0 then
+      PidList := PidList + ',';
+    PidList := PidList + IntToStr(Pids[I]);
+  end;
+  Result := '{"schema":1,"kind":"' + CLOSE_KIND_REQUEST + '",' +
+            '"target_app_dir":' + JsonQuote(TargetDir) + ',' +
+            '"pid":' + IntToStr(PrimaryPid) + ',' +
+            '"pids":[' + PidList + '],' +
+            '"nonce":"' + Nonce + '",' +
+            '"requested_utc":"' + RequestedUtc + '"}';
+end;
+
+function WriteRequestFile(const RequestPath, TargetDir, Nonce, RequestedUtc: String; var Pids: TProcessIdList): Boolean;
+var
+  Lines: TArrayOfString;
+begin
+  SetArrayLength(Lines, 1);
+  Lines[0] := BuildCloseRequestJson(TargetDir, Nonce, RequestedUtc, Pids);
+  Result := SaveStringsToUTF8FileWithoutBOM(RequestPath, Lines, False);
+end;
+
+function PerPidAckPath(const DataDir: String; Pid: Integer): String;
+begin
+  Result := AddBackslash(DataDir) + CLOSE_ACK_PID_PREFIX + IntToStr(Pid) + CLOSE_ACK_PID_EXT;
+end;
+
+function CleanupCloseFiles(var Pids: TProcessIdList): Boolean;
+var
+  DataDir: String;
+  I: Integer;
+begin
+  // ZH: 清理本次请求、共享 ack 及每个目标 PID 的 per-PID ack；不删除无关文件。
+  // EN: Remove this request, the shared ack and each target PID's per-PID ack; unrelated files are never touched.
+  DataDir := ExpandConstant('{localappdata}' + AR_DATA_DIR_SUFFIX);
+  DeleteFile(AddBackslash(DataDir) + CLOSE_REQUEST_NAME);
+  DeleteFile(AddBackslash(DataDir) + CLOSE_ACK_NAME);
+  for I := 0 to GetArrayLength(Pids) - 1 do
+    DeleteFile(PerPidAckPath(DataDir, Pids[I]));
+  Result := True;
+end;
+
+function IsJsonSpace(const Ch: Char): Boolean;
+begin
+  Result := (Ch = ' ') or (Ch = #9) or (Ch = #13) or (Ch = #10);
+end;
+
+function Hex4Value(const S: String; Start: Integer): Integer;
+var
+  I, D: Integer;
+  Ch: Char;
+begin
+  // ZH: 解析 JSON 的 \uXXXX 转义（app 侧若使用 ensure_ascii=True 也能匹配中文目录）。
+  // EN: Decode JSON \uXXXX escapes so a Chinese folder still matches when the app writes with ensure_ascii=True.
+  Result := 0;
+  if Start + 3 > Length(S) then
+  begin
+    Result := -1;
+    Exit;
+  end;
+  for I := Start to Start + 3 do
+  begin
+    Ch := S[I];
+    if (Ch >= '0') and (Ch <= '9') then
+      D := Ord(Ch) - Ord('0')
+    else if (Ch >= 'a') and (Ch <= 'f') then
+      D := Ord(Ch) - Ord('a') + 10
+    else if (Ch >= 'A') and (Ch <= 'F') then
+      D := Ord(Ch) - Ord('A') + 10
+    else
+    begin
+      Result := -1;
+      Exit;
+    end;
+    Result := (Result * 16) + D;
+  end;
+end;
+
+function JsonStringField(const Json, Key: String; var Value: String): Boolean;
+var
+  Pattern: String;
+  P, I, N, D: Integer;
+  Ch: Char;
+  Escaped: Boolean;
+begin
+  Result := False;
+  Value := '';
+  Pattern := '"' + Key + '"';
+  P := Pos(Pattern, Json);
+  if P = 0 then Exit;
+  I := P + Length(Pattern);
+  N := Length(Json);
+  while (I <= N) and IsJsonSpace(Json[I]) do I := I + 1;
+  if (I > N) or (Json[I] <> ':') then Exit;
+  I := I + 1;
+  while (I <= N) and IsJsonSpace(Json[I]) do I := I + 1;
+  if (I > N) or (Json[I] <> '"') then Exit;
+  I := I + 1;
+  Escaped := False;
+  while I <= N do
+  begin
+    Ch := Json[I];
+    if Escaped then
+    begin
+      if Ch = 'n' then Value := Value + #10
+      else if Ch = 'r' then Value := Value + #13
+      else if Ch = 't' then Value := Value + #9
+      else if Ch = 'u' then
+      begin
+        if I + 4 <= N then
+        begin
+          D := Hex4Value(Json, I + 1);
+          if D >= 0 then
+          begin
+            Value := Value + Chr(D);
+            I := I + 4;
+          end;
+        end;
+      end
+      else Value := Value + Ch;
+      Escaped := False;
+    end
+    else if Ch = '\' then
+      Escaped := True
+    else if Ch = '"' then
+    begin
+      Result := True;
+      Exit;
+    end
+    else
+      Value := Value + Ch;
+    I := I + 1;
+  end;
+end;
+
+function ReadTextFile(const FilePath: String; var Text: String): Boolean;
+var
+  Lines: TArrayOfString;
+  I: Integer;
+begin
+  Text := '';
+  Result := LoadStringsFromFile(FilePath, Lines);
+  if not Result then Exit;
+  for I := 0 to GetArrayLength(Lines) - 1 do
+    Text := Text + Lines[I] + #10;
+end;
+
+function FileRoundNonceMatches(const FilePath, RoundNonce: String): Boolean;
+var
+  Text, FileNonce: String;
+begin
+  Result := False;
+  if RoundNonce = '' then Exit;
+  if not ReadTextFile(FilePath, Text) then Exit;
+  if not JsonStringField(Text, 'nonce', FileNonce) then Exit;
+  Result := (FileNonce = RoundNonce);
+end;
+
+function CleanupCloseRound(var Pids: TProcessIdList; const RoundNonce: String): Boolean;
+var
+  DataDir, P: String;
+  I: Integer;
+begin
+  // ZH: 结束/中止/重试清理按本轮 nonce 限定：只删除属于本轮请求/共享回执/目标 per-PID 回执的文件，不同 nonce 的新请求或新回执保留。
+  // EN: End/abort/retry cleanup is scoped to this round nonce: only request/shared/target per-PID ack files belonging to this round are removed; files of a different nonce (a new request/ack) are preserved.
+  DataDir := ExpandConstant('{localappdata}' + AR_DATA_DIR_SUFFIX);
+  P := AddBackslash(DataDir) + CLOSE_REQUEST_NAME;
+  if FileRoundNonceMatches(P, RoundNonce) then DeleteFile(P);
+  P := AddBackslash(DataDir) + CLOSE_ACK_NAME;
+  if FileRoundNonceMatches(P, RoundNonce) then DeleteFile(P);
+  for I := 0 to GetArrayLength(Pids) - 1 do
+  begin
+    P := PerPidAckPath(DataDir, Pids[I]);
+    if FileRoundNonceMatches(P, RoundNonce) then DeleteFile(P);
+  end;
+  Result := True;
+end;
+
+function JsonIntField(const Json, Key: String; var Value: Integer): Boolean;
+var
+  Pattern: String;
+  P, I, N, Digits: Integer;
+  Negative: Boolean;
+begin
+  Result := False;
+  Value := 0;
+  Pattern := '"' + Key + '"';
+  P := Pos(Pattern, Json);
+  if P = 0 then Exit;
+  I := P + Length(Pattern);
+  N := Length(Json);
+  while (I <= N) and IsJsonSpace(Json[I]) do I := I + 1;
+  if (I > N) or (Json[I] <> ':') then Exit;
+  I := I + 1;
+  while (I <= N) and IsJsonSpace(Json[I]) do I := I + 1;
+  Negative := False;
+  if (I <= N) and (Json[I] = '-') then
+  begin
+    Negative := True;
+    I := I + 1;
+  end;
+  Digits := 0;
+  while (I <= N) and (Json[I] >= '0') and (Json[I] <= '9') do
+  begin
+    Value := (Value * 10) + (Ord(Json[I]) - Ord('0'));
+    Digits := Digits + 1;
+    I := I + 1;
+  end;
+  if Digits = 0 then
+  begin
+    Value := 0;
+    Exit;
+  end;
+  if Negative then Value := -Value;
+  Result := True;
+end;
+
+function IsUtcZTimestamp(const S: String): Boolean;
+var
+  I: Integer;
+  Ch: Char;
+begin
+  // ZH: ack/request 时间戳严格为 YYYY-MM-DDTHH:MM:SSZ（UTC、秒精度、固定长度，可按字符串比较先后）。
+  // EN: Ack/request timestamps must be YYYY-MM-DDTHH:MM:SSZ (UTC, second precision, fixed length, so string order compares time).
+  Result := False;
+  if Length(S) <> 20 then Exit;
+  if (S[5] <> '-') or (S[8] <> '-') or (S[11] <> 'T') or (S[14] <> ':') or (S[17] <> ':') or (S[20] <> 'Z') then Exit;
+  for I := 1 to 19 do
+  begin
+    if (I = 5) or (I = 8) or (I = 11) or (I = 14) or (I = 17) then Continue;
+    Ch := S[I];
+    if (Ch < '0') or (Ch > '9') then Exit;
+  end;
+  Result := True;
+end;
+
+function IsAllowedDeclineReason(const Reason: String): Boolean;
+begin
+  Result := (Reason = 'recording') or (Reason = 'device_busy') or (Reason = 'save_failed') or
+            (Reason = 'user_cancelled') or (Reason = 'capture_active') or (Reason = 'firmware_busy') or
+            (Reason = 'target_changed') or (Reason = 'timeout');
+end;
+
+function ValidateAckText(const AckText, TargetDir, Nonce, RequestedUtc: String; var AckPid: Integer; var AckStatus, AckReason: String): Boolean;
+var
+  AckKind, AckNonce, AckDir, AckAcked: String;
+  SchemaValue: Integer;
+begin
+  // ZH: 严格校验 ack 的 schema/kind/nonce/规范化目录/status/reason/acked_utc；PID 由调用方与目标 PID 匹配。
+  // EN: Strictly validate ack schema/kind/nonce/normalized folder/status/reason/acked_utc; the caller matches PID against a target PID.
+  Result := False;
+  AckPid := 0;
+  AckStatus := '';
+  AckReason := '';
+  if not IsUtcZTimestamp(RequestedUtc) then Exit;
+  if not JsonIntField(AckText, 'schema', SchemaValue) or (SchemaValue <> 1) then Exit;
+  if not JsonStringField(AckText, 'kind', AckKind) or (AckKind <> CLOSE_KIND_ACK) then Exit;
+  if not JsonStringField(AckText, 'nonce', AckNonce) or (AckNonce <> Nonce) then Exit;
+  if not JsonStringField(AckText, 'target_app_dir', AckDir) then Exit;
+  if not SameText(NormalizeDestination(AckDir), TargetDir) then Exit;
+  if not JsonIntField(AckText, 'pid', AckPid) or (AckPid <= 0) then Exit;
+  if not JsonStringField(AckText, 'status', AckStatus) then Exit;
+  if (AckStatus <> 'waiting') and (AckStatus <> 'exiting') and (AckStatus <> 'declined') then Exit;
+  AckReason := '';
+  if JsonStringField(AckText, 'reason', AckReason) then
+  begin
+    if AckStatus = 'declined' then
+    begin
+      if not IsAllowedDeclineReason(AckReason) then Exit;
+    end
+    else if AckReason <> '' then Exit;
+  end
+  else
+  begin
+    if AckStatus = 'declined' then Exit;
+  end;
+  if not JsonStringField(AckText, 'acked_utc', AckAcked) then Exit;
+  if not IsUtcZTimestamp(AckAcked) then Exit;
+  if AckAcked < RequestedUtc then Exit;
+  Result := True;
+end;
+
+function TargetLegacyVersionState(const TargetDir: String): Integer;
+var
+  Major, Minor, Revision, Build: Word;
+  Packed, LegacyMax: Int64;
+  ExePath: String;
+begin
+  // ZH: 只有目标 EXE 文件版本可解析、主版本>0 且 <=1.3.0 才确认旧版；缺失/0/不可解析/更高版本返回 unknown/newer，不得走旧版关闭。
+  // EN: Only a readable target EXE file version with major>0 and <=1.3.0 is confirmed legacy; missing/zero/unreadable/higher versions return unknown/newer and never take the legacy-close path.
+  Result := CLOSE_VERSION_UNKNOWN;
+  ExePath := AddBackslash(TargetDir) + 'ArrayReader.exe';
+  if not FileExists(ExePath) then Exit;
+  if not GetVersionComponents(ExePath, Major, Minor, Revision, Build) then Exit;
+  if Major = 0 then Exit;
+  Packed := PackVersionComponents(Major, Minor, Revision, Build);
+  LegacyMax := PackVersionComponents(CLOSE_LEGACY_MAJOR, CLOSE_LEGACY_MINOR, CLOSE_LEGACY_REVISION, CLOSE_LEGACY_BUILD);
+  if ComparePackedVersion(Packed, LegacyMax) <= 0 then
+    Result := CLOSE_VERSION_LEGACY
+  else
+    Result := CLOSE_VERSION_NEWER;
+end;
+
+function QueryTargetProcesses(const TargetDir: String; var Pids: TProcessIdList; var SessionHandle: DWORD; var ErrorCode: DWORD): Boolean;
+var
+  SessionKey: TSessionKey;
+  Files: TArrayOfString;
+  Apps: array of TRmUniqueProcess;
+  Services: TArrayOfString;
+  AppList: array of TRmProcessInfo;
+  Reasons: TProcessIdList;
+  Needed, Have, I: UINT;
+  Rc: DWORD;
+begin
+  // ZH: 仅注册目标目录的 ArrayReader.exe：Restart Manager 只返回占用该 EXE 的进程，天然限定同一用户、同一目标目录，不影响便携版/其他路径。
+  // EN: Register only the target folder's ArrayReader.exe: Restart Manager returns processes using that EXE, scoped to the same user and target folder and never touching portable/other paths.
+  Result := False;
+  SessionHandle := 0;
+  ErrorCode := 0;
+  SetArrayLength(Pids, 0);
+  if not IsAbsoluteDestination(TargetDir) then Exit;
+  if not FileExists(AddBackslash(TargetDir) + 'ArrayReader.exe') then
+  begin
+    Result := True;
+    Exit;
+  end;
+  SessionKey[RM_SESSION_KEY_CHARS + 1] := #0;
+  Rc := RmStartSession(SessionHandle, 0, SessionKey);
+  if Rc <> RM_ERROR_SUCCESS then
+  begin
+    ErrorCode := Rc;
+    SessionHandle := 0;
+    Exit;
+  end;
+  SetArrayLength(Files, 1);
+  Files[0] := AddBackslash(TargetDir) + 'ArrayReader.exe';
+  Rc := RmRegisterResources(SessionHandle, 1, Files, 0, Apps, 0, Services);
+  if Rc <> RM_ERROR_SUCCESS then
+  begin
+    ErrorCode := Rc;
+    RmEndSession(SessionHandle);
+    SessionHandle := 0;
+    Exit;
+  end;
+  Needed := 1;
+  Rc := RM_ERROR_MORE_DATA;
+  repeat
+    Have := Needed;
+    SetArrayLength(AppList, Have);
+    SetArrayLength(Reasons, Have);
+    Rc := RmGetList(SessionHandle, Needed, Have, AppList, Reasons);
+  until (Have >= Needed) and (Rc <> RM_ERROR_MORE_DATA);
+  if Rc <> RM_ERROR_SUCCESS then
+  begin
+    ErrorCode := Rc;
+    RmEndSession(SessionHandle);
+    SessionHandle := 0;
+    Exit;
+  end;
+  SetArrayLength(Pids, Needed);
+  for I := 0 to Needed - 1 do
+    Pids[I] := AppList[I].Process.dwProcessId;
+  Result := True;
+end;
+
+function TargetProcessCount(const TargetDir: String; var ErrorCode: DWORD): Integer;
+var
+  Pids: TProcessIdList;
+  SessionHandle: DWORD;
+  Ok: Boolean;
+begin
+  // ZH: 用新的 Restart Manager 会话核实目标 EXE 是否仍被占用；0=已退出/不存在，-1=查询失败。
+  // EN: Verify with a fresh Restart Manager session whether the target EXE is still in use; 0=clear/absent, -1=query failed.
+  ErrorCode := 0;
+  Result := -1;
+  Ok := QueryTargetProcesses(TargetDir, Pids, SessionHandle, ErrorCode);
+  if SessionHandle <> 0 then
+    RmEndSession(SessionHandle);
+  if not Ok then Exit;
+  Result := GetArrayLength(Pids);
+end;
+
+function WaitTargetClear(const TargetDir: String; MaxTicks, RecheckEvery: Integer; var ErrorCode: DWORD): Boolean;
+var
+  I, Count: Integer;
+begin
+  Result := False;
+  ErrorCode := 0;
+  for I := 1 to MaxTicks do
+  begin
+    if (I = 1) or ((I mod RecheckEvery) = 0) then
+    begin
+      Count := TargetProcessCount(TargetDir, ErrorCode);
+      if Count = 0 then
+      begin
+        Result := True;
+        Exit;
+      end;
+      if Count < 0 then Exit;
+    end;
+    Sleep(CLOSE_POLL_MS);
+  end;
+  Result := TargetProcessCount(TargetDir, ErrorCode) = 0;
+end;
+
+procedure TryCloseViaProtocol(const TargetDir, Nonce, RequestedUtc: String; var Pids: TProcessIdList; var Outcome: Integer; var Detail: String; var ErrorCode: DWORD);
+var
+  DataDir, RequestPath, AckPath, PerPidPath, AckText, AckSource, AckStatus, AckReason: String;
+  AckPid, Tick, Count, I, Pid, VersionState: Integer;
+  SeenWaiting, SeenExiting, SeenProtocol: Boolean;
+begin
+  // ZH: 写 update_close_request.json 并等待：250ms 轮询所有目标 PID 的 per-PID ack（共享 ack 仅回退且 pid 必须匹配）与 Restart Manager。
+  // EN: Write update_close_request.json and wait: poll every target PID's per-PID ack (shared ack is fallback only with matching pid) and Restart Manager every 250ms.
+  // ZH: waiting/exiting 确认新协议并有界等待至 45s（180 ticks），exiting 仍需 RM 确认真退出；declined 立即中止；仅 8s 无任何 waiting/exiting 才按目标 EXE 文件版本判定 legacy，未知/不可解析/>1.3.0 返回 UNCONFIRMED。
+  // EN: waiting/exiting confirm the new protocol and bound the wait to 45s (180 ticks); exiting still needs Restart Manager to confirm real exit; declined aborts immediately. Only with no waiting/exiting by 8s is the target EXE file version consulted; unknown/unreadable/>1.3.0 returns UNCONFIRMED.
+  Outcome := CLOSE_OUTCOME_UNCONFIRMED;
+  Detail := '';
+  ErrorCode := 0;
+  DataDir := ExpandConstant('{localappdata}' + AR_DATA_DIR_SUFFIX);
+  RequestPath := AddBackslash(DataDir) + CLOSE_REQUEST_NAME;
+  AckPath := AddBackslash(DataDir) + CLOSE_ACK_NAME;
+  if not ForceDirectories(DataDir) then
+  begin
+    Outcome := CLOSE_OUTCOME_REQUEST_FAILED;
+    Exit;
+  end;
+  CleanupCloseFiles(Pids);
+  if not WriteRequestFile(RequestPath, TargetDir, Nonce, RequestedUtc, Pids) then
+  begin
+    CleanupCloseFiles(Pids);
+    Outcome := CLOSE_OUTCOME_REQUEST_FAILED;
+    Exit;
+  end;
+  Log('AR: close_request written');
+  SeenWaiting := False;
+  SeenExiting := False;
+  SeenProtocol := False;
+  for Tick := 1 to CLOSE_MAX_WAIT_TICKS do
+  begin
+    // ZH: 优先读取每个目标 PID 的 per-PID ack；只有它不存在/无效时才回退共享 ack，且 ack.pid 必须等于该目标 PID。
+    // EN: Prefer each target PID's per-PID ack; fall back to the shared ack only when it is absent/invalid, and ack.pid must equal that target PID.
+    for I := 0 to GetArrayLength(Pids) - 1 do
+    begin
+      Pid := Pids[I];
+      AckSource := '';
+      AckStatus := '';
+      AckReason := '';
+      AckPid := 0;
+      AckText := '';
+      PerPidPath := PerPidAckPath(DataDir, Pid);
+      if ReadTextFile(PerPidPath, AckText) and
+         ValidateAckText(AckText, TargetDir, Nonce, RequestedUtc, AckPid, AckStatus, AckReason) and
+         (AckPid = Pid) then
+        AckSource := 'per-pid'
+      else
+      begin
+        AckText := '';
+        if ReadTextFile(AckPath, AckText) and
+           ValidateAckText(AckText, TargetDir, Nonce, RequestedUtc, AckPid, AckStatus, AckReason) and
+           (AckPid = Pid) then
+          AckSource := 'shared';
+      end;
+      if AckSource <> '' then
+      begin
+        if AckStatus = 'declined' then
+        begin
+          Log('AR: close_ack status=declined src=' + AckSource);
+          CleanupCloseRound(Pids, Nonce);
+          Outcome := CLOSE_OUTCOME_DECLINED;
+          Detail := AckReason;
+          Exit;
+        end
+        else if AckStatus = 'waiting' then
+        begin
+          SeenProtocol := True;
+          if not SeenWaiting then
+          begin
+            SeenWaiting := True;
+            Log('AR: close_ack status=waiting src=' + AckSource);
+          end;
+        end
+        else if AckStatus = 'exiting' then
+        begin
+          SeenProtocol := True;
+          if not SeenExiting then
+          begin
+            SeenExiting := True;
+            Log('AR: close_ack status=exiting src=' + AckSource);
+          end;
+        end;
+      end;
+    end;
+    if (Tick mod CLOSE_RM_RECHECK_EVERY) = 0 then
+    begin
+      Count := TargetProcessCount(TargetDir, ErrorCode);
+      if Count = 0 then
+      begin
+        Log('AR: close_wait result=exited');
+        CleanupCloseRound(Pids, Nonce);
+        Outcome := CLOSE_OUTCOME_EXITED;
+        Exit;
+      end;
+      if Count < 0 then
+      begin
+        Log('AR: close_wait result=query_failed');
+        CleanupCloseRound(Pids, Nonce);
+        Outcome := CLOSE_OUTCOME_QUERY_FAILED;
+        Exit;
+      end;
+    end;
+    if (not SeenProtocol) and (Tick >= CLOSE_ACK_GRACE_TICKS) then
+    begin
+      VersionState := TargetLegacyVersionState(TargetDir);
+      CleanupCloseRound(Pids, Nonce);
+      if VersionState = CLOSE_VERSION_LEGACY then
+      begin
+        Log('AR: legacy_version state=confirmed');
+        Outcome := CLOSE_OUTCOME_CONFIRMED_LEGACY;
+      end
+      else
+      begin
+        if VersionState = CLOSE_VERSION_NEWER then
+          Log('AR: legacy_version state=newer')
+        else
+          Log('AR: legacy_version state=unknown');
+        Outcome := CLOSE_OUTCOME_UNCONFIRMED;
+      end;
+      Exit;
+    end;
+    Sleep(CLOSE_POLL_MS);
+  end;
+  CleanupCloseRound(Pids, Nonce);
+  if SeenProtocol then
+  begin
+    Log('AR: close_wait result=timeout');
+    Outcome := CLOSE_OUTCOME_TIMEOUT;
+  end
+  else
+  begin
+    Log('AR: close_ack status=none');
+    Outcome := CLOSE_OUTCOME_UNCONFIRMED;
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  TargetDir, Nonce, RequestedUtc, Detail: String;
+  Pids: TProcessIdList;
+  SessionHandle, ErrorCode: DWORD;
+  Attempt, Count, UserChoice, Outcome: Integer;
+begin
+  // ZH: 在 Inno 检查文件占用/复制之前处理运行实例。先清理协议残留；新协议写 request 并等待 waiting/exiting/declined；仅 confirmed legacy 才在交互授权后用非强制 RmShutdown；UNCONFIRMED/静默旧版/超时/拒绝均安全中止、不覆盖。
+  // EN: Handle running instances before Inno checks/uses files. Clean protocol leftovers first; the new protocol gets a request and waits for waiting/exiting/declined; only confirmed legacy gets non-forced RmShutdown after interactive consent; unconfirmed/silent-legacy/timeout/declined all abort safely without overwriting.
+  NeedsRestart := False;
+  Result := '';
+  TargetDir := NormalizeDestination(ExpandConstant('{app}'));
+  Log('AR: prepare_install dir_ready=' + IntToStr(FlagInt(IsAbsoluteDestination(TargetDir))));
+  for Attempt := 1 to MAX_CLOSE_ATTEMPTS do
+  begin
+    if not QueryTargetProcesses(TargetDir, Pids, SessionHandle, ErrorCode) then
+    begin
+      if SessionHandle <> 0 then RmEndSession(SessionHandle);
+      CleanupCloseFiles(Pids);
+      Log('AR: close_check failed');
+      if WizardSilent then
+      begin
+        Result := FmtMessage(CustomMessage('CloseCheckUnavailable'), [SysErrorMessage(ErrorCode)]);
+        Exit;
+      end;
+      UserChoice := MsgBox(FmtMessage(CustomMessage('CloseCheckUnavailable'), [SysErrorMessage(ErrorCode)]), mbError, MB_RETRYCANCEL);
+      if UserChoice = idRetry then Continue;
+      Result := CustomMessage('InstallCancelledByUser');
+      Exit;
+    end;
+    Count := GetArrayLength(Pids);
+    CleanupCloseFiles(Pids);
+    if Count = 0 then
+    begin
+      if SessionHandle <> 0 then RmEndSession(SessionHandle);
+      Log('AR: prepare_install running=0');
+      Exit;
+    end;
+    Log('AR: prepare_install running=' + IntToStr(Count));
+    Nonce := MakeNonce(TargetDir);
+    RequestedUtc := UtcNowIso();
+    if not WizardSilent then
+      ShowPrepareStatus(CustomMessage('WaitingForCloseStatus'));
+    TryCloseViaProtocol(TargetDir, Nonce, RequestedUtc, Pids, Outcome, Detail, ErrorCode);
+    Log('AR: prepare_install attempt=' + IntToStr(Attempt));
+    if Outcome = CLOSE_OUTCOME_EXITED then
+    begin
+      if SessionHandle <> 0 then RmEndSession(SessionHandle);
+      Log('AR: prepare_install result=protocol_exited');
+      Exit;
+    end;
+    if Outcome = CLOSE_OUTCOME_DECLINED then
+    begin
+      if SessionHandle <> 0 then RmEndSession(SessionHandle);
+      CleanupCloseRound(Pids, Nonce);
+      Log('AR: prepare_install result=declined');
+      Result := FmtMessage(CustomMessage('CloseDeclined'), [Detail]);
+      Exit;
+    end;
+    if Outcome = CLOSE_OUTCOME_REQUEST_FAILED then
+    begin
+      if SessionHandle <> 0 then RmEndSession(SessionHandle);
+      CleanupCloseRound(Pids, Nonce);
+      Log('AR: prepare_install result=request_failed');
+      Result := CustomMessage('CloseRequestWriteFailed');
+      Exit;
+    end;
+    if Outcome = CLOSE_OUTCOME_QUERY_FAILED then
+    begin
+      if SessionHandle <> 0 then RmEndSession(SessionHandle);
+      CleanupCloseRound(Pids, Nonce);
+      Log('AR: prepare_install result=query_failed');
+      if WizardSilent then
+      begin
+        Result := FmtMessage(CustomMessage('CloseCheckUnavailable'), [SysErrorMessage(ErrorCode)]);
+        Exit;
+      end;
+      UserChoice := MsgBox(FmtMessage(CustomMessage('CloseCheckUnavailable'), [SysErrorMessage(ErrorCode)]), mbError, MB_RETRYCANCEL);
+      if UserChoice = idRetry then Continue;
+      Result := CustomMessage('CloseFailedTimeout');
+      Exit;
+    end;
+    if Outcome = CLOSE_OUTCOME_TIMEOUT then
+    begin
+      if SessionHandle <> 0 then RmEndSession(SessionHandle);
+      CleanupCloseRound(Pids, Nonce);
+      Log('AR: prepare_install result=timeout');
+      if WizardSilent then
+      begin
+        Result := CustomMessage('CloseFailedTimeout');
+        Exit;
+      end;
+      UserChoice := MsgBox(CustomMessage('CloseTimeoutPrompt'), mbError, MB_RETRYCANCEL);
+      if UserChoice = idRetry then Continue;
+      Result := CustomMessage('CloseFailedTimeout');
+      Exit;
+    end;
+    if Outcome = CLOSE_OUTCOME_UNCONFIRMED then
+    begin
+      if SessionHandle <> 0 then RmEndSession(SessionHandle);
+      CleanupCloseRound(Pids, Nonce);
+      Log('AR: prepare_install result=unconfirmed');
+      if WizardSilent then
+      begin
+        Result := CustomMessage('UnconfirmedAbort');
+        Exit;
+      end;
+      UserChoice := MsgBox(CustomMessage('UnconfirmedPrompt'), mbError, MB_RETRYCANCEL);
+      if UserChoice = idRetry then Continue;
+      Result := CustomMessage('UnconfirmedAbort');
+      Exit;
+    end;
+    // ZH: 仅 confirmed legacy：交互提醒保存并允许取消，授权后仅非强制 RmShutdown(...0,0)；静默直接失败、不关闭旧版。
+    // EN: Confirmed legacy only: interactive warns to save and allows cancel, then non-forced RmShutdown(...0,0) after consent; silent fails without closing legacy.
+    Log('AR: prepare_install legacy_confirmed=1');
+    if WizardSilent then
+    begin
+      if SessionHandle <> 0 then RmEndSession(SessionHandle);
+      CleanupCloseRound(Pids, Nonce);
+      Log('AR: prepare_install result=silent_legacy_blocked');
+      Result := CustomMessage('SilentInstanceRunning');
+      Exit;
+    end;
+    UserChoice := MsgBox(FmtMessage(CustomMessage('LegacyClosePrompt'), [TargetDir]), mbConfirmation, MB_OKCANCEL or MB_DEFBUTTON2);
+    Log('AR: close_consent ok=' + IntToStr(FlagInt(UserChoice = idOk)));
+    if UserChoice <> idOk then
+    begin
+      if SessionHandle <> 0 then RmEndSession(SessionHandle);
+      CleanupCloseRound(Pids, Nonce);
+      Result := CustomMessage('InstallCancelledByUser');
+      Exit;
+    end;
+    Log('AR: legacy_close requested');
+    if SessionHandle <> 0 then
+    begin
+      if RmShutdown(SessionHandle, 0, 0) <> RM_ERROR_SUCCESS then
+        Log('AR: legacy_close api_failed');
+      RmEndSession(SessionHandle);
+    end;
+    if WaitTargetClear(TargetDir, CLOSE_LEGACY_TICKS, CLOSE_RM_RECHECK_EVERY, ErrorCode) then
+    begin
+      CleanupCloseRound(Pids, Nonce);
+      Log('AR: legacy_close result=exited');
+      Log('AR: prepare_install result=legacy_exited');
+      Exit;
+    end;
+    Log('AR: legacy_close result=timeout');
+    CleanupCloseRound(Pids, Nonce);
+    UserChoice := MsgBox(CustomMessage('LegacyRetryPrompt'), mbError, MB_RETRYCANCEL);
+    if UserChoice = idRetry then Continue;
+    Result := CustomMessage('CloseFailedTimeout');
+    Exit;
+  end;
+  Log('AR: prepare_install attempts_exhausted');
+  Result := CustomMessage('CloseFailedTimeout');
+end;
+procedure DesktopCheckClick(Sender: TObject);
+begin
+  // ZH: 原生独立复选框 ↔ 隐藏任务状态双向同步；[Icons]/摘要/完成页都读取同一任务状态。
+  // EN: Native independent checkbox stays in two-way sync with hidden task state; [Icons]/summary/finished page all read the same task state.
+  if DesktopCheck.Checked then
+    WizardSelectTasks('desktopicon')
+  else
+    WizardSelectTasks('!desktopicon');
+  Log('AR: task_desktop checked=' + IntToStr(FlagInt(DesktopCheck.Checked)));
+end;
+
+procedure LanguageCheckClick(Sender: TObject);
+begin
+  // ZH: 仅升级目录可改语言；非升级目录强行取消并清掉任务，避免残留覆盖。
+  // EN: Only an upgrade destination can change the language; a non-upgrade destination unchecks and clears the task so no stale override remains.
+  if not CurrentUpgrade then
+  begin
+    LanguageCheck.Checked := False;
+    WizardSelectTasks('!changelanguage');
+    Exit;
+  end;
+  if LanguageCheck.Checked then
+    WizardSelectTasks('changelanguage')
+  else
+    WizardSelectTasks('!changelanguage');
+  Log('AR: task_language checked=' + IntToStr(FlagInt(LanguageCheck.Checked)));
+end;
+
+function ComputeTasksLayout(const NoteCaption: String; Compact: Boolean): Boolean;
+var
+  NoteHeight, GapNoteGroup, GroupHeight, GapGroupCheck, GapChecks, CheckHeight, Bottom, MarginBottom: Integer;
+begin
+  // ZH: 复用原生顶部说明并按 DPI 计算安全边距/文字高度；复选框是原生 TNewCheckBox，不再让列表自绘字形贴左裁切。
+  // EN: Reuse the native top note and compute safe margins/text height by DPI; checkboxes are native TNewCheckBox controls, so no list-drawn glyph is clipped at the left edge.
+  OptionsNote.Caption := NoteCaption;
+  WizardForm.AdjustLabelHeight(OptionsNote);
+  NoteHeight := OptionsNote.Height;
+  if NoteHeight < ScaleY(14) then
+    NoteHeight := ScaleY(14);
+  if Compact then
+  begin
+    GapNoteGroup := ScaleY(4);
+    GroupHeight := 0;
+    GapGroupCheck := 0;
+    GapChecks := ScaleY(6);
+  end
+  else
+  begin
+    GapNoteGroup := ScaleY(10);
+    GroupHeight := OptionsGroupLabel.Height;
+    GapGroupCheck := ScaleY(4);
+    GapChecks := ScaleY(10);
+  end;
+  CheckHeight := ScaleY(17);
+  OptionsGroupTop := OptionsNote.Top + NoteHeight + GapNoteGroup;
+  if Compact then
+    OptionsDesktopTop := OptionsGroupTop
+  else
+    OptionsDesktopTop := OptionsGroupTop + GroupHeight + GapGroupCheck;
+  OptionsLanguageTop := OptionsDesktopTop + CheckHeight + GapChecks;
+  if CurrentUpgrade then
+    Bottom := OptionsLanguageTop + CheckHeight
+  else
+    Bottom := OptionsDesktopTop + CheckHeight;
+  MarginBottom := ScaleY(8);
+  Result := (OptionsDesktopTop >= OptionsNote.Top + NoteHeight) and (Bottom + MarginBottom <= OptionsPageHeight);
+  OptionsGroupLabel.Visible := not Compact;
+  OptionsGroupLabel.Left := OptionsSafeLeft;
+  OptionsGroupLabel.Top := OptionsGroupTop;
+  DesktopCheck.Left := OptionsSafeLeft;
+  DesktopCheck.Top := OptionsDesktopTop;
+  DesktopCheck.Width := OptionsCheckWidth;
+  DesktopCheck.Height := CheckHeight;
+  LanguageCheck.Left := OptionsSafeLeft;
+  LanguageCheck.Top := OptionsLanguageTop;
+  LanguageCheck.Width := OptionsCheckWidth;
+  LanguageCheck.Height := CheckHeight;
+end;
+
+procedure UpdateTasksLayout;
+var
+  FullNote, ShortNote: String;
+begin
+  if CurrentUpgrade then
+    FullNote := CustomMessage('OptionsUpgradeNote')
+  else
+    FullNote := CustomMessage('LanguageAppNote') + ' ' + CustomMessage('OptionsDesktopNote');
+  ShortNote := CustomMessage('OptionsShortNote');
+  if ComputeTasksLayout(FullNote, False) then Exit;
+  if ComputeTasksLayout(ShortNote, False) then Exit;
+  if ComputeTasksLayout(ShortNote, True) then Exit;
+  Log('AR: tasks_layout overflow=1');
+end;
+
+procedure RefreshTasksPage;
+var
+  Dest: String;
+begin
+  // ZH: 每次进入任务页都按当前目录重算升级身份；返回改目录后，不适用或跨目录残留的改语言勾选被清掉。
+  // EN: Re-evaluate upgrade identity from the current folder on every entry to the tasks page; a returned destination clears inapplicable or cross-folder stale change-language checks.
+  Dest := CurrentWizardDir;
+  CurrentUpgrade := DirectoryHasInstallation(Dest);
+  if (LastTasksDestination <> '') and (not SameText(LastTasksDestination, Dest)) then
+    WizardSelectTasks('!changelanguage');
+  LastTasksDestination := Dest;
+  if not CurrentUpgrade then
+    WizardSelectTasks('!changelanguage');
+  DesktopCheck.Checked := WizardIsTaskSelected('desktopicon');
+  LanguageCheck.Visible := CurrentUpgrade;
+  LanguageCheck.Enabled := CurrentUpgrade;
+  LanguageCheck.TabStop := CurrentUpgrade;
+  if CurrentUpgrade then
+    LanguageCheck.Checked := WizardIsTaskSelected('changelanguage')
+  else
+    LanguageCheck.Checked := False;
+  UpdateTasksLayout;
+  Log('AR: tasks_page dir_ready=' + IntToStr(FlagInt(IsAbsoluteDestination(Dest))) + ' upgrade=' + IntToStr(FlagInt(CurrentUpgrade)) + ' desktop=' + IntToStr(FlagInt(DesktopCheck.Checked)) + ' language=' + IntToStr(FlagInt(LanguageCheck.Checked)));
+  if DesktopCheck.Visible and DesktopCheck.Enabled then
+    WizardForm.ActiveControl := DesktopCheck;
 end;
 
 procedure RestoreTasksLayoutFromBaseline;
 begin
-  // ZH: 仅在说明文字极端到无法保留最小任务列表时回退到原生短提示与基准几何，绝不越界或覆盖。
-  // EN: Only when extremely long note text cannot leave the minimum task-list height, fall back to the native short instruction and baseline geometry; never overflow or overlap.
-  OptionsNote.Caption := NativeTasksLabel;
-  WizardForm.AdjustLabelHeight(OptionsNote);
-  WizardForm.TasksList.Top := TasksListBaseTop;
-  WizardForm.TasksList.Height := TasksListBaseHeight;
-end;
-
-procedure UpdateTasksNote;
-var
-  NewTop: Integer;
-  NewHeight: Integer;
-begin
-  if IsUpgrade then
-    OptionsNote.Caption := CustomMessage('OptionsUpgradeNote')
-  else
-    OptionsNote.Caption := CustomMessage('LanguageAppNote') + ' ' + CustomMessage('OptionsDesktopNote');
-  // ZH: 复用页面现有顶部说明标签（OptionsNote 是它的别名）；用 Inno 原生文字高度测量后，从基准值一次性计算列表位置/高度，避免累计缩短。
-  // EN: Reuse the existing top description label (OptionsNote aliases it); measure native text height and compute task-list top/height from captured baselines once, avoiding cumulative shrinking.
-  WizardForm.AdjustLabelHeight(OptionsNote);
-  NewTop := TasksListBaseTop + (OptionsNote.Height - NoteBaseHeight);
-  NewHeight := TasksListBaseHeight - (OptionsNote.Height - NoteBaseHeight);
-  // ZH: 保证说明与列表不重叠、列表保留最小可用高度、底部不超出父页面可用高。
-  // EN: Guarantee the note and list do not overlap, the list keeps a usable minimum height, and its bottom stays inside the parent page.
-  if (NewHeight < ScaleY(48)) or (NewTop < OptionsNote.Top + OptionsNote.Height) or
-     (NewTop + NewHeight > WizardForm.SelectTasksPage.ClientHeight) then
-  begin
-    RestoreTasksLayoutFromBaseline;
-    Exit;
-  end;
-  WizardForm.TasksList.Top := NewTop;
-  WizardForm.TasksList.Height := NewHeight;
+  // ZH: 仅用于极端字体/超长文案的兜底：短提示 + 紧凑布局；不创建重复控件、不移动文字伪造边距。
+  // EN: Last-resort fallback for extreme fonts/long copy: short note + compact layout; no duplicate controls and no space-shifted text faking margins.
+  ComputeTasksLayout(CustomMessage('OptionsShortNote'), True);
 end;
 
 procedure UpdateFinishedText;
@@ -280,54 +1299,95 @@ end;
 
 procedure InitializeWizard;
 begin
-  // ZH: 选项页不新建控件：OptionsNote 直接指向向导原生顶部说明标签，并记录原生布局基准供每次重算。
-  // EN: No new control on the options page: OptionsNote points at the wizard native top description label, and its native baseline geometry is recorded for every recalculation.
+  // ZH: 选项页复用原生顶部说明，隐藏原生任务列表并创建两个原生独立 TNewCheckBox；只保留一套可见可操作选项。
+  // EN: The options page reuses the native top note, hides the native task list and creates two native independent TNewCheckBox controls; only one visible operable set exists.
   OptionsNote := WizardForm.SelectTasksLabel;
-  NativeTasksLabel := OptionsNote.Caption;
-  NoteBaseHeight := OptionsNote.Height;
-  TasksListBaseTop := WizardForm.TasksList.Top;
-  TasksListBaseHeight := WizardForm.TasksList.Height;
+  OptionsPageWidth := WizardForm.SelectTasksPage.ClientWidth;
+  OptionsPageHeight := WizardForm.SelectTasksPage.ClientHeight;
+  OptionsSafeLeft := ScaleX(4);
+  OptionsCheckWidth := OptionsPageWidth - (OptionsSafeLeft * 2);
+  if OptionsCheckWidth < ScaleX(120) then
+    OptionsCheckWidth := OptionsPageWidth;
+  WizardForm.TasksList.Visible := False;
+  WizardForm.TasksList.TabStop := False;
+  OptionsGroupLabel := TNewStaticText.Create(WizardForm.SelectTasksPage);
+  OptionsGroupLabel.Parent := WizardForm.SelectTasksPage;
+  OptionsGroupLabel.Caption := CustomMessage('OptionsGroupShortcuts');
+  OptionsGroupLabel.AutoSize := True;
+  OptionsGroupLabel.Left := OptionsSafeLeft;
+  OptionsGroupLabel.Top := 0;
+  DesktopCheck := TNewCheckBox.Create(WizardForm.SelectTasksPage);
+  DesktopCheck.Parent := WizardForm.SelectTasksPage;
+  DesktopCheck.Caption := CustomMessage('DesktopTask');
+  DesktopCheck.Checked := False;
+  DesktopCheck.Enabled := True;
+  DesktopCheck.TabStop := True;
+  DesktopCheck.TabOrder := 0;
+  DesktopCheck.Left := OptionsSafeLeft;
+  DesktopCheck.Top := 0;
+  DesktopCheck.Width := OptionsCheckWidth;
+  DesktopCheck.Height := ScaleY(17);
+  DesktopCheck.OnClick := @DesktopCheckClick;
+  LanguageCheck := TNewCheckBox.Create(WizardForm.SelectTasksPage);
+  LanguageCheck.Parent := WizardForm.SelectTasksPage;
+  LanguageCheck.Caption := CustomMessage('ChangeLanguageTask');
+  LanguageCheck.Checked := False;
+  LanguageCheck.Visible := False;
+  LanguageCheck.Enabled := False;
+  LanguageCheck.TabStop := False;
+  LanguageCheck.TabOrder := 1;
+  LanguageCheck.Left := OptionsSafeLeft;
+  LanguageCheck.Top := 0;
+  LanguageCheck.Width := OptionsCheckWidth;
+  LanguageCheck.Height := ScaleY(17);
+  LanguageCheck.OnClick := @LanguageCheckClick;
+  UpdateTasksLayout;
+  WizardInitialized := True;
+  Log('AR: initialize_wizard dir_ready=0');
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
 begin
+  // ZH: 目录是否就绪只表示向导已初始化且当前目录是绝对路径；不记录任何个人路径。
+  // EN: dir_ready only means the wizard is initialized and the current folder is absolute; no personal path is logged.
+  Log('AR: page_changed page=' + IntToStr(CurPageID) + ' dir_ready=' + IntToStr(FlagInt(IsAbsoluteDestination(CurrentWizardDir))));
   if CurPageID = wpSelectTasks then
-  begin
-    // ZH: 目标目录不是升级时取消可能残留的改语言勾选；再回到已有安装时保持未勾选，摘要自然正确。
-    // EN: When the destination is not an upgrade clear any leftover change-language check; returning to an existing install then starts unchecked and the summary stays truthful.
-    if not IsUpgrade then
-      WizardSelectTasks('!changelanguage');
-    UpdateTasksNote();
-  end;
+    RefreshTasksPage;
   if CurPageID = wpFinished then
-    UpdateFinishedText();
+    UpdateFinishedText;
 end;
 
 function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
 var
-  Lines: String;
+  Lines, Dest: String;
+  UpgradeMode, DesktopSelected, LanguageSelected: Boolean;
 begin
-  // ZH: 只显示能确定的信息：目标版本、最终目录、快捷方式和语言处理；不显示未知的当前版本或当前语言。
-  // EN: Show only what is known: target version, final folder, shortcut and language handling; never an unknown current version or language.
+  // ZH: 只显示能确定的信息：目标版本、当前最终目录、快捷方式和语言处理；模式按当前最终目录实时判断，不显示未知旧版本/旧语言。
+  // EN: Show only what is known: target version, current final folder, shortcut and language handling; mode is evaluated live from the current final folder and no unknown old version/language is shown.
+  Dest := CurrentWizardDir;
+  UpgradeMode := DirectoryHasInstallation(Dest);
+  DesktopSelected := WizardIsTaskSelected('desktopicon');
+  LanguageSelected := UpgradeMode and WizardIsTaskSelected('changelanguage');
   Lines := 'ArrayReader {#ARRAYREADER_VERSION}' + NewLine + NewLine;
-  if IsUpgrade then
+  if UpgradeMode then
     Lines := Lines + CustomMessage('SummaryModeLabel') + CustomMessage('SummaryModeUpgrade') + NewLine
   else
     Lines := Lines + CustomMessage('SummaryModeLabel') + CustomMessage('SummaryModeFresh') + NewLine;
-  Lines := Lines + FmtMessage(CustomMessage('SummaryTargetLine'), [WizardDirValue]) + NewLine;
-  if WizardIsTaskSelected('desktopicon') then
+  Lines := Lines + FmtMessage(CustomMessage('SummaryTargetLine'), [Dest]) + NewLine;
+  if DesktopSelected then
     Lines := Lines + CustomMessage('SummaryShortcutLabel') + CustomMessage('SummaryShortcutDesktop') + NewLine
   else
     Lines := Lines + CustomMessage('SummaryShortcutLabel') + CustomMessage('SummaryShortcutStart') + NewLine;
-  if IsUpgrade then
+  if UpgradeMode then
   begin
-    if WizardIsTaskSelected('changelanguage') then
+    if LanguageSelected then
       Lines := Lines + CustomMessage('SummaryLanguageLabel') + CustomMessage('SummaryLangUpgradeChange') + NewLine
     else
       Lines := Lines + CustomMessage('SummaryLanguageLabel') + CustomMessage('SummaryLangUpgradeKeep') + NewLine;
   end
   else
     Lines := Lines + CustomMessage('SummaryLanguageLabel') + CustomMessage('SummaryLangFresh') + NewLine;
+  Log('AR: ready_memo dir_ready=' + IntToStr(FlagInt(IsAbsoluteDestination(Dest))) + ' upgrade=' + IntToStr(FlagInt(UpgradeMode)) + ' desktop=' + IntToStr(FlagInt(DesktopSelected)) + ' language=' + IntToStr(FlagInt(LanguageSelected)));
   Result := Lines;
 end;
 
@@ -340,42 +1400,63 @@ begin
 end;
 
 procedure FreezeUpgradeState;
+var
+  FinalDir: String;
 begin
-  FrozenUpgrade := IsUpgrade();
+  // ZH: 只在 ssInstall 复制前按最终 {app} 冻结新装/升级身份；之后不再探测 EXE。
+  // EN: Freeze fresh/upgrade identity only at ssInstall from the final {app} before copy; the EXE is never probed again afterwards.
+  FinalDir := NormalizeDestination(ExpandConstant('{app}'));
+  FrozenUpgrade := DirectoryHasInstallation(FinalDir);
   UpgradeStateFrozen := True;
+  Log('AR: freeze dir_ready=' + IntToStr(FlagInt(IsAbsoluteDestination(FinalDir))) + ' upgrade=' + IntToStr(FlagInt(FrozenUpgrade)));
 end;
 
 function TryWriteLanguageFile(const DataDir, Name, Code, FailMessage: String): Boolean;
 begin
   Result := SaveStringToFile(DataDir + '\' + Name, Code + #13#10, False);
   if not Result then
+  begin
+    Log('AR: language_write failed=' + Name);
     MsgBox(FmtMessage(FailMessage, [Name]), mbError, MB_OK);
+  end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   DataDir: String;
   Code: String;
+  WroteLanguage: Boolean;
 begin
-  // ZH: ssInstall 在文件复制前调用（Ready 页之后，{app} 已按用户最终选择）。
-  // EN: ssInstall runs before files are copied (after the Ready page, with the final chosen {app}).
+  // ZH: ssInstall 在文件复制前调用（Ready 页之后，{app} 已按用户最终选择）；冻结后复制，ssPostInstall 只用冻结值。
+  // EN: ssInstall runs before files are copied (after the Ready page, with the final chosen {app}); freeze before copy and let ssPostInstall use only the frozen value.
   if CurStep = ssInstall then
   begin
+    Log('AR: ss_install dir_ready=1');
     FreezeUpgradeState();
-    exit;
+    Exit;
   end;
-  if CurStep <> ssPostInstall then exit;
+  if CurStep <> ssPostInstall then Exit;
   if not UpgradeStateFrozen then
-    FreezeUpgradeState();
-  DataDir := ExpandConstant('{localappdata}\ArrayLab\ArrayReader');
+    RaiseException('ArrayReader installer: upgrade state was not frozen before copying files');
+  Log('AR: ss_post_install frozen_upgrade=' + IntToStr(FlagInt(FrozenUpgrade)));
+  DataDir := ExpandConstant('{localappdata}' + AR_DATA_DIR_SUFFIX);
   ForceDirectories(DataDir);
   Code := LanguageCode();
+  WroteLanguage := False;
   // ZH: 全新安装：写一次性安装语言意向（即使“暂不启动”，以后从快捷方式首开仍生效）。
-  // EN: Fresh install: write one-shot install language intent (effective later from a shortcut even after "do not launch now").
+  // EN: Fresh install: write one-shot install language intent (effective later from a shortcut even after do not launch now).
   if (not FrozenUpgrade) then
+  begin
     TryWriteLanguageFile(DataDir, 'install_language.txt', Code, CustomMessage('LanguageWriteFailed'));
+    WroteLanguage := True;
+  end;
   // ZH: 升级/修复默认不写语言文件；只有用户明确勾选任务，才写一次性 override，并用专属失败提示。
   // EN: Upgrade/repair writes no language file by default; only the explicit checked task writes a one-shot override with its own failure message.
   if FrozenUpgrade and WizardIsTaskSelected('changelanguage') then
+  begin
     TryWriteLanguageFile(DataDir, 'language_override.txt', Code, CustomMessage('LanguageWriteFailedUpgrade'));
+    WroteLanguage := True;
+  end;
+  if not WroteLanguage then
+    Log('AR: language_handoff none=1');
 end;

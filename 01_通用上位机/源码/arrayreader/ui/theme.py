@@ -8,7 +8,8 @@ from PySide6.QtSvg import QSvgRenderer
 
 from .. import resources
 
-from ..theme_contract import COLOR_KEYS
+from ..theme_contract import (BUILTIN_THEME_COUNT, BUILTIN_THEME_GROUPS, BUILTIN_THEME_IDS,
+                              COLOR_KEYS, SYSTEM_THEME_ID, group_for, is_high_contrast_kind)
 
 ICONS = {
     "logo": "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
@@ -72,8 +73,8 @@ def shade(x):
 
 
 def _mix_hex(a, b, t):
-    # ZH: 按比例混合两个主题颜色，用于派生输入框边框，保证六主题都有可辨识边界。 
-    # EN: Blend two theme colours for derived input borders so all six themes keep a discernible edge.
+    # ZH: 按比例混合两个主题颜色，用于派生输入框/提示框边框，保证所有主题都有可辨识边界。 
+    # EN: Blend two theme colours for derived input/tooltip borders so every theme keeps a discernible edge.
     def _rgb(value):
         text = str(value or "").lstrip("#")
         if len(text) == 3:
@@ -88,6 +89,125 @@ def _mix_hex(a, b, t):
     if ra is None or rb is None:
         return a
     return "#%02x%02x%02x" % tuple(round(ra[i] + (rb[i] - ra[i]) * t) for i in range(3))
+
+
+def _rgb_tuple(value):
+    """ZH: 解析 #RRGGBB 为 0-255 三元组；无效返回 None。 EN: Parse #RRGGBB into an RGB 0-255 tuple; None when invalid."""
+    text = str(value or "").lstrip("#")
+    if len(text) == 3:
+        text = "".join(ch * 2 for ch in text)
+    if len(text) != 6:
+        return None
+    try:
+        return tuple(int(text[i:i + 2], 16) for i in (0, 2, 4))
+    except Exception:
+        return None
+
+
+def relative_luminance(value) -> float:
+    """ZH: WCAG 相对亮度；无效颜色按黑色处理。 EN: WCAG relative luminance; invalid colours fall back to black."""
+    rgb = _rgb_tuple(value) or (0, 0, 0)
+
+    def _lin(c):
+        s = c / 255.0
+        return s / 12.92 if s <= 0.04045 else ((s + 0.055) / 1.055) ** 2.4
+
+    return 0.2126 * _lin(rgb[0]) + 0.7152 * _lin(rgb[1]) + 0.0722 * _lin(rgb[2])
+
+
+def contrast_ratio(fg, bg) -> float:
+    """ZH: WCAG 对比度（1-21）。 EN: WCAG contrast ratio (1-21)."""
+    la, lb = relative_luminance(fg), relative_luminance(bg)
+    hi, lo = max(la, lb), min(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def tooltip_palette(colors, kind="") -> dict:
+    """ZH: 由 panel/text/border 派生不透明提示底色、前景与边界；支持可选 tooltipBg/Fg/Border，并保证目标对比度（普通 4.5、高对比 7）。旧 schema=1 无提示键可直接使用。
+
+    EN: Derive an opaque tooltip background, foreground and border from panel/text/border; optional tooltipBg/Fg/Border are honoured while enforcing target contrast (4.5 normal, 7 high contrast). Legacy schema=1 themes without tooltip keys work unchanged."""
+    c = dict(colors or {})
+    hc = is_high_contrast_kind(kind or c.get("_kind", ""))
+    target = 7.0 if hc else 4.5
+    bg = str(c.get("tooltipBg") or c.get("panel") or ("#000000" if hc else "#FFFFFF"))
+    fg = str(c.get("tooltipFg") or c.get("text") or ("#FFFFFF" if hc else "#000000"))
+    if _rgb_tuple(bg) is None:
+        bg = "#000000" if hc else "#FFFFFF"
+    if _rgb_tuple(fg) is None:
+        fg = "#FFFFFF" if _rgb_tuple(bg) != (255, 255, 255) else "#000000"
+    ratio = contrast_ratio(fg, bg)
+    # ZH: 可选前景若达不到目标，改用黑白中对比度更高者；高对比仍不足时退回黑白极值，绝不牺牲可读性。
+    # EN: When an optional foreground misses the target, switch to whichever of black/white contrasts more; if high contrast still falls short, fall back to the black/white extremes without sacrificing readability.
+    if ratio < target:
+        fg = max(("#000000", "#FFFFFF"), key=lambda x: contrast_ratio(x, bg))
+        ratio = contrast_ratio(fg, bg)
+        if ratio < target and hc:
+            # ZH: 高对比覆盖色在中灰底上无法达标时，强制回到黑白极值（21:1）。 EN: If a high-contrast override cannot reach the target on a mid-grey, fall back to the black/white extremes (21:1).
+            bg, fg = "#FFFFFF", "#000000"
+            ratio = 21.0
+    border = str(c.get("tooltipBorder") or _mix_hex(c.get("border", "#888888"), c.get("weak", c.get("text", "#888888")), 0.45))
+    if _rgb_tuple(border) is None:
+        border = fg
+    # ZH: 非文字边界目标 2.2:1；不足时向文字色靠拢，避免提示框边界消失。 EN: Non-text boundary targets 2.2:1; blend toward the foreground so the frame never disappears.
+    try:
+        if contrast_ratio(border, bg) < 2.2:
+            border = _mix_hex(border, fg, 0.6)
+            if contrast_ratio(border, bg) < 2.2:
+                border = fg
+    except Exception:
+        border = fg
+    return {"bg": bg, "fg": fg, "border": border, "contrast": round(ratio, 2),
+            "target": target, "high_contrast": hc}
+
+
+THEME_GROUP_LABEL_KEYS = {
+    "system": "ui.theme.group.system",
+    "light": "ui.theme.group.light",
+    "dark": "ui.theme.group.dark",
+    "hc": "ui.theme.group.hc",
+}
+
+
+def theme_group_label(group: str) -> str:
+    """ZH: 主题分组标题的本地化文本。 EN: Localized label for a theme group."""
+    return _tr(THEME_GROUP_LABEL_KEYS.get(str(group), "ui.theme.group.light"))
+
+
+def theme_groups(themes):
+    """ZH: 按“跟随系统、浅色、深色、高对比”返回已验证主题的分组和顺序；内置清单来自 theme_contract，额外有效主题按 kind 追加在组末。
+
+    EN: Return validated themes grouped and ordered as follow-system, light, dark and high-contrast; the built-in list comes from theme_contract and extra valid themes append by kind."""
+    themes = dict(themes or {})
+    builtin = set(BUILTIN_THEME_IDS)
+    extras = {tid: data for tid, data in themes.items() if tid not in builtin and isinstance(data, dict)}
+    out = [("system", [SYSTEM_THEME_ID])]
+    for group, ids in BUILTIN_THEME_GROUPS:
+        members = [tid for tid in ids if tid in themes]
+        members += sorted(tid for tid, data in extras.items()
+                          if group_for(tid, data.get("kind", "")) == group)
+        if members:
+            out.append((group, members))
+    return out
+
+
+def ordered_theme_ids(themes) -> list:
+    """ZH: 按选择器顺序返回全部已加载主题 ID（含 system 与额外有效主题）。 EN: Return all loaded theme IDs in picker order, including system and extra valid themes."""
+    ids = [SYSTEM_THEME_ID]
+    for _group, members in theme_groups(themes):
+        ids += [m for m in members if m != SYSTEM_THEME_ID]
+    return ids
+
+
+def theme_kind(theme_id, themes) -> str:
+    """ZH: 取主题 kind；system 先解析为当前系统偏好再返回。 EN: Return a theme's kind; system resolves to the current system preference first."""
+    if theme_id == SYSTEM_THEME_ID:
+        try:
+            data = resolve(theme_id, themes)
+            return str((data or {}).get("kind", ""))
+        except Exception:
+            return ""
+    data = (themes or {}).get(theme_id) or {}
+    return str(data.get("kind", ""))
 
 
 
@@ -123,12 +243,22 @@ def stylesheet(c):
     # ZH: 统一控件字号/内边距/边框，禁用态用中性底色和实线边框代替虚线；输入框边框由主题色派生以保持可辨识。
     # EN: Unify font sizes, padding and borders; disabled controls use neutral fills and solid borders instead of dashed outlines; input borders are derived from theme colours for clear visibility.
     c = dict(c)
+    _kind = str(c.get("_kind", ""))
+    _tip = tooltip_palette(c, _kind)
+    c["tooltipBg"], c["tooltipFg"], c["tooltipBorder"] = _tip["bg"], _tip["fg"], _tip["border"]
     c["inputBorder"] = _mix_hex(c.get("border", "#8A8A8A"), c.get("weak", "#888888"), 0.45)
     c["checkBorder"] = _mix_hex(c["inputBorder"], c.get("text", "#222222"), 0.28)
-    _hc = str(c.get("_kind", "")).startswith("hc")
+    _hc = is_high_contrast_kind(c.get("_kind", ""))
     c["windowBg"] = _mix_hex(c.get("bg", "#F2F2F2"), c.get("border", "#CFCFCF"), 0.28)
     c["cardBorderWidth"] = "2px" if _hc else "1px"
     c["topBorderRule"] = ("border-bottom:2px solid %s;" % c.get("border", "#CFCFCF")) if _hc else ""
+    # ZH: 主题样式生成时同步原生 QToolTip 与提示控制器；不直接依赖 Qt，纯函数测试无 QApplication 时安全跳过。
+    # EN: Sync the native QToolTip and tooltip controller when a theme stylesheet is built; Qt is optional so pure tests without QApplication skip safely.
+    try:
+        from . import tooltip as _tooltip
+        _tooltip.sync_tooltip_theme(c, _kind)
+    except Exception:
+        pass
     return """
     QWidget {background:%(bg)s;color:%(text)s;font-family:"Segoe UI","Microsoft YaHei UI","Segoe UI Emoji";font-size:13px;}
     QWidget#root {background:%(windowBg)s;}
@@ -214,7 +344,7 @@ def stylesheet(c):
     QPlainTextEdit {font-family:Consolas,"Cascadia Mono","Microsoft YaHei UI";font-size:12px;}
     QTableWidget {gridline-color:%(border)s;selection-background-color:%(selected)s;selection-color:%(text)s;}
     QHeaderView::section{background:%(top)s;color:%(weak)s;border:0;border-right:1px solid %(border)s;padding:4px;}
-    QToolTip{color:%(text)s;background:%(panel)s;border:1px solid %(inputBorder)s;}
+    QToolTip{color:%(tooltipFg)s;background-color:%(tooltipBg)s;border:1px solid %(tooltipBorder)s;padding:4px 7px;}
     QDialog{border:1px solid %(border)s;}
     QScrollBar:vertical{background:%(bg)s;width:10px;margin:0;}
     QScrollBar::handle:vertical{background:%(border)s;min-height:24px;border-radius:4px;}
@@ -241,6 +371,27 @@ def stylesheet(c):
     QListWidget#welcomeRecent{background:%(panel)s;border:1px solid %(border)s;border-radius:6px;padding:4px;}
     QListWidget#welcomeRecent::item{border-radius:4px;padding:6px;}
     QScrollArea#detailsScroll{background:%(panel)s;border:0;}
+    /* ZH: 主题选择器/工作台预览沿用全局主题；行控件透明以显示选中底色。 EN: Theme picker and preview follow the global theme; rows stay transparent so selection shows through. */
+    QListWidget#themeList{background:%(panel)s;border:1px solid %(border)s;border-radius:6px;padding:4px;}
+    QListWidget#themeList::item{border-radius:5px;padding:0;margin:1px 0;}
+    QListWidget#themeList::item:selected{background:%(selected)s;color:%(text)s;}
+    QListWidget#themeList::item:hover{background:%(selected)s;}
+    QWidget#themeRow,QWidget#themeRow QLabel{background:transparent;}
+    QLabel#themeRowTitle{color:%(text)s;font-weight:600;font-size:13px;}
+    QLabel#themeRowEn{color:%(weak)s;font-size:11px;}
+    QLabel#themeRowMark{color:%(accent)s;font-weight:600;font-size:12px;}
+    QLabel#themeGroup{color:%(weak)s;font-weight:600;font-size:11px;padding:7px 5px 3px 5px;background:transparent;}
+    QLabel#themeHint{color:%(weak)s;font-size:12px;background:transparent;}
+    QLabel#themeStatus{color:%(text)s;font-size:12px;background:transparent;}
+    QFrame#themeHeader{background:%(top)s;border-bottom:1px solid %(border)s;}
+    QLabel#themeTitle{font-weight:600;font-size:15px;color:%(text)s;background:transparent;}
+    QFrame#themePreviewCard{background:%(panel)s;border:1px solid %(border)s;border-radius:8px;}
+    QLabel#themePreviewTitle{color:%(weak)s;font-size:12px;font-weight:600;background:transparent;}
+    QPushButton#themeClose{border:0;background:transparent;color:%(weak)s;padding:2px 8px;min-height:0;font-size:16px;}
+    QPushButton#themeClose:hover{background:%(selected)s;color:%(text)s;}
+    QPushButton#themeTry{border:1px solid %(accent)s;background:%(panel)s;color:%(text)s;padding:3px 10px;border-radius:5px;}
+    QPushButton#themeTry:hover{background:%(selected)s;}
+    QPushButton#themeTry:disabled{background:%(panel)s;color:%(weak)s;border-color:%(border)s;}
     """ % c
 
 

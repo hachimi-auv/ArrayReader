@@ -24,7 +24,7 @@
 | Bidirectional 2×3 / 24×40 / 32×32 / 100×100 mapping | Implemented (only simulation/playback) | The reverse scan data is logical coordinates, and the host does not transpose twice |
 | Temperature: MCU junction temperature; not equipped; expired; 0 °C; negative temperature; multi-source | Implemented (analog) | TLV 0x20; 1 Hz; read-only GET_TEMP; no renewal || Pressure curve import CSV/XLSX / PCHIP / Linear / Uncalibrated | Implemented | Unit header is required; non-monotonic and repetitive are rejected |
 | Recording/random playback/temperature synchronization/CSV export | Implemented | schema arrayreader.recording/1 |
-| Theme: Follow the system + 5 presets + high contrast white | Implemented | Ctrl+K Ctrl+T real-time preview, save, cancel, persist |
+| Themes: Follow the system + 14 built-ins (light/dark/high contrast) | Implemented | File → Preferences → Theme → Color Theme / bottom-left gear / Ctrl+K Ctrl+T; searchable preview, whole-window try-on, fixed reveal and tooltip contrast; not verified on real hardware |
 | Command Panel/Shortcut Keys | Implemented | Ctrl+Shift+P, F1, Ctrl+B/J |
 | Firmware signature directory / cache / download verification / version determination | Implemented (test source) | Official source is not configured; test trust isolation |
 | Firmware Center Installation (emulation updater) | Emulation target only | L1 real writing off; no real burning |

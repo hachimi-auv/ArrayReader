@@ -1,6 +1,6 @@
 # ArrayReader offline software-update tool (maintainer)
 
-This folder is independent of the client and **is not shipped in the installer**. It lets the maintainer generate/keep a software-update key offline, export the public trust and fingerprint, build a pending manifest from final files, preview/confirm signing, independently verify, renew the same version, and merge a transition trust store for key rotation. Only source development and isolated tests are complete; **there is no production key, formal online updates are not live, and nothing is committed or published**.
+This folder is independent of the client and **is not shipped in the installer**. It lets the maintainer generate/keep a software-update key offline, export the public trust and fingerprint, build a pending manifest from final files, preview/confirm signing, independently verify, renew the same version, and merge a transition trust store for key rotation. The client already embeds the software-only production public key (**the private key/passphrase are not in the project**); the official Stable source is live and 1.2.2 and 1.3.0 are publicly released. 1.3.1 is locally packaged with an unsigned pending catalog under `08_验证/待复验/发布1.3.1`; formal signing and publishing remain maintainer steps.
 
 ## Start here
 
@@ -17,10 +17,10 @@ The Windows launcher calls the same tool; subcommands are listed below. Generati
 
 ## Current status (report honestly)
 
-- The software-only production trust resource `01_通用上位机/源码/resources/software/trust/software_production_trust.json` currently has `keys=[]`. **There is no production software public key yet**, so the client shows "No trusted software signing public key is configured".
-- Official source config `resources/software/sources.json`: Stable is the planned GitHub Raw URL and **is not live yet (launched=false)**; Beta is not open. The client treats an official entry as active only when it has an HTTPS `url` and `launched=true`, so the current default is `no_source` with zero requests; after launch and public-key verification the maintainer marks the channel live. The source version remains 1.2.1 and is not packaged or released.
-- This does not block a tool drill now: use a temporary isolated directory or test storage to run generate → export → backup → pending → sign → independent verify → renew → merge. The real production key must be generated and held offline by the maintainer.
-- Temporary test keys are not production keys; never copy a test key/output into the production trust resource. `resources/software/trust/software_production_trust.json` stays ready for the maintainer-provided public key.
+- The software-only production trust resource `01_通用上位机/源码/resources/software/trust/software_production_trust.json` contains one maintainer-exported software production public key (key ID `arrayreader-software-prod-2026`, fingerprint `3f581758f7f82609d3f980142b88027c575a237ed2fce0eaf83e4ba941327cb4`); **the production private key/passphrase are not in the project, installer or evidence**.
+- Official source config `resources/software/sources.json`: Stable points to the formal GitHub Raw URL and is live (`launched=true`); Beta is not open. `distribution/software/stable.json` is the signed catalog currently listing 1.3.0 (sequence 2); 1.3.1 is locally packaged with an unsigned pending catalog at `08_验证/待复验/发布1.3.1/signing/pending-stable-1.3.1.json` (sequence 3), which requires offline signing by the maintainer and asset-first publication before the catalog is switched.
+- Key drills can still run in temporary isolated directories or test storage: generate → export → backup → pending → sign → independent verify → renew → merge. The real production key was generated and is held offline by the maintainer.
+- Temporary test keys are not production keys; never copy a test key/output into the production trust resource. `resources/software/trust/software_production_trust.json` contains only the production public key and must stay that way.
 
 ## First go-live: two things only the maintainer does
 

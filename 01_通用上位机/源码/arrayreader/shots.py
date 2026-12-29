@@ -26,7 +26,7 @@ def run_shots(outdir) -> int:
     app.setStyle("Fusion")
     td = QTemporaryDir()
     s = QSettings(td.path() + "/shots.ini", QSettings.IniFormat)
-    w = MainWindow(s)
+    w = MainWindow(s, auto_update_check=False, poll_update_close=False)
     w.resize(1366, 768)
     w.show()
     _pump(app, 0.2)

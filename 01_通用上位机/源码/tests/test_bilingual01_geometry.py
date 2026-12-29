@@ -54,15 +54,18 @@ def main():
             w._apply_theme(th, persist=False); w._set_page(UI.PAGE_HEAT); pump(.02)
             for lg in LANGS:
                 w.set_language(lg); pump(.03)
-                # top bar: main (possibly red stop) must be visible and inside the window | ZH: 顶栏的主按钮（红色停止）必须可见且在窗口内。
-                mb=w.main_btn; g=mb.geometry(); p=mb.mapTo(w, mb.rect().topLeft())
-                inside = mb.isVisible() and p.x() >= 0 and p.y() >= 0 and p.x()+g.width() <= w.width() and p.y()+g.height() <= w.height()
+                # ZH: 新工作台的模拟停止入口在底部时间轴，顶栏仅保留品牌/菜单/搜索/来源目标；两者都必须在窗口内。 EN: Simulation Stop now lives in the bottom timeline; the top bar keeps brand/menu/search/source-target; both must stay inside the window.
+                mb=w.timeline.live_stop_btn; g=mb.geometry(); p=mb.mapTo(w, mb.rect().topLeft())
+                top_widgets=[w.logo_btn,w.menu_bar,w.search_btn,w.badge,w.cur_label]
+                top_inside=all(tw.isVisible() and tw.mapTo(w, tw.rect().topLeft()).x()>=0 and tw.mapTo(w, tw.rect().topLeft()).x()+tw.width()<=w.width() for tw in top_widgets)
+                legacy_hidden=all(not getattr(w,n).isVisible() for n in ("main_btn","stop_all_btn","record_btn","theme_btn","help_btn","sb_theme"))
+                inside = w.timeline.isVisible() and mb.isVisible() and p.x() >= 0 and p.y() >= 0 and p.x()+g.width() <= w.width() and p.y()+g.height() <= w.height() and top_inside and legacy_hidden
                 # language selector: test on welcome page without starting/stopping the capture | ZH: 在欢迎页测语言入口，不启动或停止采集。
                 w._set_page(UI.PAGE_WELCOME); pump(.01)
                 lbs=[w.language_buttons[c] for c in ("zh-CN","en-US")]
                 lang_in = all(lb.isVisible() and lb.width()>0 and lb.mapTo(w, lb.rect().topLeft()).x()+lb.width() <= w.width() for lb in lbs)
                 w._set_page(UI.PAGE_HEAT); pump(.01)
-                red_ok = mb.objectName()=="danger" and mb.text().strip() != ""
+                red_ok = mb.objectName()=="danger" and mb.text().strip() != "" and w.timeline.isVisible()
                 dpr = float(w.devicePixelRatioF())
                 ok = inside and lang_in and red_ok and w.width()==sw and w.height()==sh and b.state=="capturing"
                 rows.append({"size":"%dx%d"%(sw,sh),"theme":th,"lang":lg,"dpr":dpr,

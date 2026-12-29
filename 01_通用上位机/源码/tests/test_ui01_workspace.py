@@ -414,12 +414,15 @@ def test_overflow_menus_keyboard_and_rail():
         assert hidden_page is not None, w._rail_hidden
         hidden_actions[0].trigger(); h.pump(0.1)
         assert w.page == min(hidden_page, 9) and w.page >= 0
-        assert w.main_btn.isVisible() and w.stack.currentIndex() == w.page
-        mb = w.main_btn; gp = mb.mapTo(w, mb.rect().topLeft())
-        assert gp.x() >= 0 and gp.y() >= 0 and gp.x() + mb.width() <= w.width() and gp.y() + mb.height() <= w.height()
+        assert w.stack.currentIndex() == w.page
+        # ZH: 空闲模拟/浏览时顶栏不再常驻开始/停止按钮，时间轴不占高；菜单栏与搜索仍在窗口内。
+        # EN: During idle simulation/browsing the top bar no longer keeps Start/Stop; the timeline takes no height, while the menu bar and search stay inside the window.
+        assert not w.main_btn.isVisible() and not w.stop_all_btn.isVisible() and not w.timeline.isVisible()
+        mb = w.menu_bar; gp = mb.mapTo(w, mb.rect().topLeft())
+        assert w.search_btn.isVisible() and gp.x() >= 0 and gp.y() >= 0 and gp.x() + mb.width() <= w.width() and gp.y() + mb.height() <= w.height()
         assert strip.height() in (32, 33, 34, 35, 36)
         return {"ten_tabs_single_row": True, "overflow_scroll": True, "menu_open_actions": len(open_actions),
-                "keyboard_menu": True, "rail_hidden": w._rail_hidden, "small_stop_inside": True}
+                "keyboard_menu": True, "rail_hidden": w._rail_hidden, "menu_bar_inside": True, "timeline_hidden_idle": True}
     finally:
         h.close()
 
@@ -527,13 +530,13 @@ def test_two_boards_capture_record_switch_resize_stop():
         # ZH: 切回第一块板并从真实停止按钮停止，只向第一块板的控制端口发 STOP。
         # EN: Switch back to board one and stop from the real button; STOP goes only to board one control port.
         w._select_board(b1.key); w.refresh(); h.pump(0.1)
-        assert w.main_btn.isVisible() and w.main_btn.objectName() == "danger"
-        assert w.main_btn.text().strip() != "" and "L1" in w.main_btn.text()
+        assert not w.main_btn.isVisible() and w.timeline.isVisible() and w.timeline.live_stop_btn.isVisible()
+        assert w.timeline.live_stop_btn.text().strip() != ""
         oid1 = b1.session.owner_port if b1.session is not None else None
         oid2 = b2.session.owner_port if b2.session is not None else None
         assert oid1 is not None and oid2 is not None and oid1 != oid2
         pre_stop = cmd_snapshot(h)
-        QTest.mouseClick(w.main_btn, Qt.LeftButton)
+        QTest.mouseClick(w.timeline.live_stop_btn, Qt.LeftButton)
         assert h.wait(lambda: b1.state not in ("capturing", "stopping", "starting") and (b1.session is None or not b1.session.active), 4.0), (b1.state, b1.last_error)
         h.pump(0.1)
         assert b2.state == "capturing" and b2.session is sessions[1] and b2.session.active, (b2.state,)
@@ -569,13 +572,13 @@ def test_empty_workspace_capture_stop_and_restore_layout():
         h.pump(0.15)
         assert w.empty_target.text().startswith(i18n.tr("ui.workspace.empty_target", _0="").strip()) or b.uid_hex[-4:].lower() in w.empty_target.text().lower()
         assert w.cur_label.isVisible() and b.uid_hex[-4:].lower() in w.cur_label.text().lower()
-        assert w.main_btn.isVisible() and w.main_btn.objectName() == "danger" and "L1" in w.main_btn.text()
-        assert w.main_btn.toolTip() and w.main_btn.isEnabled()
+        assert not w.main_btn.isVisible() and w.timeline.isVisible() and w.timeline.live_stop_btn.isVisible()
+        assert w.timeline.live_stop_btn.toolTip() and w.timeline.live_stop_btn.isEnabled()
         assert w.empty_restore_btn.isEnabled(), "closed history should be recoverable"
-        # ZH: 停止按钮仍能停止当前目标，录制/采集对象未被关闭页签销毁。
-        # EN: Stop still stops the current target; closing tabs did not destroy capture objects.
+        # ZH: 时间轴停止按钮仍能停止当前目标，录制/采集对象未被关闭页签销毁。
+        # EN: The timeline stop control still stops the current target; closing tabs did not destroy capture objects.
         pre = cmd_snapshot(h); frames_before = b.session.frames
-        QTest.mouseClick(w.main_btn, Qt.LeftButton)
+        QTest.mouseClick(w.timeline.live_stop_btn, Qt.LeftButton)
         assert h.wait(lambda: b.state not in ("capturing", "stopping", "starting") and (b.session is None or not b.session.active), 4.0), (b.state, b.last_error)
         post = cmd_snapshot(h); sd = cmd_delta(pre, post, P.STOP)
         assert sum(sd.values()) == 1, sd
@@ -591,7 +594,10 @@ def test_empty_workspace_capture_stop_and_restore_layout():
             w._set_page(i)
         w.workspace._context_pin("records"); h.pump(0.05)
         open_before = w.workspace.model.open_ids; active_before = w.workspace.model.active
-        w._toggle_side(); w._toggle_log(); w.hsplit.setSizes([100, 800]); w.vsplit.setSizes([100, 300]); h.pump(0.08)
+        # ZH: 复修01 后 vsplit 为[上部分割面板,输出区,收起条]，上部分割面板为[数据页,时间轴]；仍改变面板与分隔条尺寸后验证恢复默认布局。 EN: After rework 01 vsplit is [upper splitter, output, collapsed bar] and the upper splitter is [data page, timeline]; still alter panels and splitter sizes before verifying default-layout restore.
+        assert w.vsplit.count() == 3 and w.vsplit.widget(0) is w.upper_split and w.vsplit.widget(1) is w.logframe and w.vsplit.widget(2) is w.logbar
+        assert w.upper_split.count() == 2 and w.upper_split.widget(0) is w.stack and w.upper_split.widget(1) is w.timeline
+        w._toggle_side(); w._toggle_log(); w.hsplit.setSizes([100, 800]); w.vsplit.setSizes([100, 300, 0]); w.upper_split.setSizes([60, 40]); h.pump(0.08)
         cmd_before_layout = cmd_snapshot(h)
         w._restore_default_layout(); h.pump(0.12)
         assert w.workspace.model.pinned == set() and w.workspace.model.closed == []
@@ -674,7 +680,7 @@ def test_log_collapse_responsive_and_accessibility():
         assert w.width() == 800 and w.height() == 480
         assert not w.side.isVisible() and not w.logframe.isVisible() and w.logbar.isVisible()
         assert w.badge.text() == i18n.tr("msg.b63d8b5e42b9"), w.badge.text()
-        assert w.main_btn.isVisible() and w.main_btn.objectName() == "danger"
+        assert not w.main_btn.isVisible() and w.timeline.isVisible() and w.timeline.live_stop_btn.isVisible()
         # ZH: 小屏默认收起检查器，摘要行“详情”可展开/再收起，避免矮窗口文字重叠。
         # EN: The inspector starts collapsed on small screens; Details expands/collapses it, avoiding overlap in short windows.
         assert not w.hm_inspect_scroll.isVisible() and not w.hm_inspect_toggle.isChecked()
@@ -682,9 +688,11 @@ def test_log_collapse_responsive_and_accessibility():
         assert w.hm_inspect_scroll.isVisible() and w.hm_inspect_toggle.isChecked()
         QTest.mouseClick(w.hm_inspect_toggle, Qt.LeftButton); h.pump(0.08)
         assert not w.hm_inspect_scroll.isVisible() and not w.hm_inspect_toggle.isChecked()
-        gp = w.main_btn.mapTo(w, w.main_btn.rect().topLeft())
-        assert gp.x() >= 0 and gp.y() >= 0 and gp.x() + w.main_btn.width() <= w.width() and gp.y() + w.main_btn.height() <= w.height()
-        assert w.search_btn.isVisible() and w.help_btn.isVisible() and w.help_btn.toolTip()
+        gp = w.timeline.live_stop_btn.mapTo(w, w.timeline.live_stop_btn.rect().topLeft())
+        assert gp.x() >= 0 and gp.y() >= 0 and gp.x() + w.timeline.live_stop_btn.width() <= w.width() and gp.y() + w.timeline.live_stop_btn.height() <= w.height()
+        assert w.search_btn.isVisible() and w.menu_bar.isVisible() and w.menu_bar.width() > 0
+        assert w.menu_bar_actions["file"].text() and w.menu_bar_actions["edit"].text()
+        assert not w.theme_btn.isVisible() and not w.sb_theme.isVisible() and not w.help_btn.isVisible()
         assert w.rail_more.isVisible() and len(w._rail_hidden) >= 1, w._rail_hidden
         # ZH: 恢复 1366×768 后侧栏/日志按断点恢复。
         # EN: Back at 1366×768 the sidebar/output return according to breakpoints.

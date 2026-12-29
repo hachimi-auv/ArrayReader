@@ -1,81 +1,99 @@
-# ArrayReader installer source (ZH / EN) — UI优化02 · A2 返工 + 1.3.0 打包实测
+# ArrayReader installer source (ZH / EN) — 1.3.0 实测反馈01 · 复修01
 
-以下为 Inno Setup 6 安装向导的 **UI优化02 A2 源码阶段**记录与静态检查；当时按用户指示不运行 ISCC、不构建 EXE/安装包/ZIP、不修改 1.2.2 已发布目录。**1.3.0 已按用户后续安排实际运行 ISCC 并编译成功，当前打包结果见文末《1.3.0 打包实测》。**
-Below is the **UI optimization 02 A2 source-stage** record and static checks; at that time, per instruction, ISCC was not run, no EXE/installer/ZIP was built and the released 1.2.2 assets were untouched. **For 1.3.0 the user later authorised packaging; ISCC was actually run and compiled successfully — see “1.3.0 packaging results” at the end.**
+本目录是 Inno Setup 6 的 Windows 安装向导源码、状态模型与回归测试依据。1.3.0实测反馈01 已修复 `{app}` 初始化前展开、欢迎页/升级身份、原生复选框与旧实例处理；**复修01** 按 review 提示词第 3/4 项进一步修复等待误判：新协议 `waiting`/`exiting`/`declined`、per-PID ack 优先、45 秒有界等待、8 秒后仅按目标 EXE 文件版本确认 legacy（<=1.3.0）、未知/高于 1.3.0 返回 `UNCONFIRMED` 安全中止、迟到 ack 忽略与重试清理。
 
-## 工具链与最低版本（源码核对，不运行 ISCC）
+Below is the Inno Setup 6 installer source with the Python lifecycle model and regression tests. Feedback-01 fixed early `{app}` expansion, welcome/upgrade identity, native checkboxes and running-instance handling. **Rework 01** fixes wait misclassification: new-protocol `waiting`/`exiting`/`declined`, per-PID ack preference, a bounded 45-second wait, legacy confirmation after 8 seconds only via the target EXE file version (<=1.3.0), `UNCONFIRMED` safe abort for unknown/newer versions, late-ack ignoring and retry cleanup. **Source and isolated tests were run; the installer was not executed and no candidate/release was produced — native install/upgrade acceptance remains pending on a candidate machine.**
 
-- 本机安装目录 `C:\\Users\\23111\\AppData\\Local\\Programs\\Inno Setup 6`：`whatsnew.htm` 最新条目为 **Inno Setup 6.7.3 (2026-05-26)**；`ISCC.exe`/`Compil32.exe` 的 PE VersionInfo 为 0.0.0.0，版本取自同一安装目录的官方修订记录。
-- 本脚本采用的最低语法基线为 **Inno Setup 6.5.2**：`x64compatible`（6.3.0 起）以及 PNG 格式 `WizardImageFile` / `WizardSmallImageFile`（6.5.2 起）；本机 6.7.3 满足。`WizardStyle=modern`、`WizardImageFile`、`WizardSmallImageFile`、`WizardSelectTasks`、`CurPageChanged`、`ShouldSkipPage`、`UpdateReadyMemo` 均为该基线可用语法。
-- Local toolchain: `whatsnew.htm` in `C:\\Users\\23111\\AppData\\Local\\Programs\\Inno Setup 6` lists **Inno Setup 6.7.3 (2026-05-26)** as the newest release; PE VersionInfo of ISCC.exe is 0.0.0.0, so the version is taken from that bundled official revision history.
-- Minimum syntax baseline: **Inno Setup 6.5.2** (`x64compatible` since 6.3.0 and PNG wizard images since 6.5.2). The local 6.7.3 satisfies it. All directives/events used here are available at that baseline.
+**复修02**：安装器结束/中止/重试清理改为按本轮 `nonce` 限定（`CleanupCloseRound`），仅删除属于本轮的 request、共享 ack 与目标 per-PID ack，保留不同 `nonce` 的新请求/新回执；app 侧对已受理请求做轮次绑定与失效处理（见 `arrayreader/update_handoff.py`、`mainwindow.py`）。
 
-## 语言文件来源（与实际脚本一致）
+**Rework 02**: installer end/abort/retry cleanup is now scoped to this round `nonce` (`CleanupCloseRound`), deleting only the request, shared ack and target per-PID acks belonging to this round while preserving files of a different nonce (a new request/ack); the app side binds an accepted request to its round and invalidates old confirmations (see `arrayreader/update_handoff.py` and `window`/`mainwindow.py`).
 
-- 简体中文：使用 installer 目录内随源保存的 `ChineseSimplified.isl`，文件头注明取自官方 `jrsoftware/issrc` 的 `is-6_7_3` `Files/Languages/Unofficial/ChineseSimplified.isl`（Unofficial 翻译，6.5.0+ 消息）；本机编译器 `Languages\\` 目录**没有** `ChineseSimplified.isl`，因此不能写成 `compiler:Languages\\ChineseSimplified.isl`。
+**1.3.1 正式版打包**：安装器以 `-Version 1.3.1` 由 Inno Setup 6.7.3 实际编译（证据见 `08_验证/待复验/发布1.3.1/host/installer_build/`），产物位于 `09_发布/上位机/1.3.1/installer/`；旧实例协议与 legacy 上限仍为 `1.3.0`。未执行真实安装/升级/卸载，原生向导实机项仍待候选机验收。
+
+**1.3.1 stable packaging**: the installer was compiled with Inno Setup 6.7.3 using `-Version 1.3.1` (evidence under `08_验证/待复验/发布1.3.1/host/installer_build/`), with the artifact under `09_发布/上位机/1.3.1/installer/`; the running-instance protocol and legacy ceiling remain `1.3.0`. Real install/upgrade/uninstall was not executed and native-wizard field checks remain pending.
+
+## 工具链与最低版本
+
+- 本机工具链：`%LOCALAPPDATA%\Programs\Inno Setup 6`（`ISCC.exe` 报告 Compiler engine version **6.7.3**，Non-commercial use only）。
+- 脚本最低语法基线 **6.5.2**：`x64compatible`（6.3.0+）、PNG `WizardImageFile`/`WizardSmallImageFile`（6.5.2+）、`WizardDirValue`、`TNewCheckBox`、`PrepareToInstall`、`WizardSilent`、`SaveStringsToUTF8FileWithoutBOM`、`LoadStringsFromFile`、`GetVersionComponents`/`PackVersionComponents`/`ComparePackedVersion` 均满足。Restart Manager（`Rstrtmgr.dll`，Vista+）通过 `external ... stdcall delayload` 调用；目标系统为 Inno 6 支持的 Windows 10/11 x64。
+- Local toolchain: Inno Setup 6.7.3; minimum syntax baseline 6.5.2. Restart Manager is loaded via `external ... stdcall delayload`; target is Windows x64 supported by Inno 6.
+
+## 语言文件来源
+
+- 简体中文：使用 installer 目录内随源保存的 `ChineseSimplified.isl`（取自官方 `jrsoftware/issrc` 的 `is-6_7_3` `Files/Languages/Unofficial/ChineseSimplified.isl`，Unofficial 翻译，6.5.0+ 消息）；本机编译器 `Languages\` 目录没有 `ChineseSimplified.isl`，因此不能写成 `compiler:Languages\ChineseSimplified.isl`。
 - English：使用编译器自带的 `compiler:Default.isl`。
-- `languages.json` 的 `messages_file` 与此一致（zh-CN → `ChineseSimplified.isl`，en-US → `compiler:Default.isl`）；旧版本 README 误写为两者都来自 Inno 自带文件，现已修正。
-- Chinese uses the repo-local `ChineseSimplified.isl` (header: from official `jrsoftware/issrc` `is-6_7_3` `Files/Languages/Unofficial/ChineseSimplified.isl`, unofficial translation, 6.5.0+ messages). The local compiler `Languages\\` folder has no Simplified Chinese file, so `compiler:Languages\\ChineseSimplified.isl` would fail and is not used.
-- English uses the compiler-bundled `compiler:Default.isl`. The README and `languages.json` now match the `.iss`.
+- `languages.json` 的 `messages_file` 与 `.iss`/README 一致；该文件也登记了关闭协议的字段、per-PID/共享文件名、状态/原因、8s/45s/20s/6 次与版本门控，`tools/check_installer_source.py` 会核对脚本常量。
+- Chinese uses the repo-local `ChineseSimplified.isl`; English uses `compiler:Default.isl`. `languages.json` also records the close-request/ack fields, per-PID/shared names, timings and version gate checked against the script constants.
 
-## 页面顺序与升级跳页
+## 页面顺序与升级身份（反馈01，保留）
 
-- 修改前（源码推断，未在本机打开真实向导）：语言选择对话框 → Welcome → Select Destination Location → Select Additional Tasks → Ready to Install → Installing → Finished。无 License/Components/Program Group/User Info/Info 页（未定义相关条目或已禁用）。
-- 修改后：同一顺序；**显式 `DisableWelcomePage=no` 启用欢迎页**，全新安装保留品牌 Welcome 首屏（侧图+短文案）；**升级/修复**（默认目录或返回后选择的目录已有 `ArrayReader.exe`）由 `ShouldSkipPage(wpWelcome)` 跳过 Welcome，直接进入安装位置/选项，不增加额外点击。**显式 `DisableDirPage=no`** 保证安装位置页始终可用：升级也能返回该页，已有目录由 `UsePreviousAppDir=yes` 预填。语言选择仍只有一次（`ShowLanguageDialog=yes`，不增加第二个语言下拉框）。
-- 静默安装：没有新增 `NextButtonClick`/确认对话框/交互；`/SILENT`、`/VERYSILENT`、`skipifsilent` 与语言写盘逻辑保持原样。`ShouldSkipPage` 只影响向导页显示；`CurPageChanged` 只在真实页面切换时更新说明/勾选状态。
-- Before (source inference, real wizard not opened here): language dialog → Welcome → Select Destination Location → Select Additional Tasks → Ready to Install → Installing → Finished. No License/Components/Program Group/User Info/Info pages.
-- After: same order. Explicit `DisableWelcomePage=no` enables Welcome, so a **fresh install** keeps the branded screen (side art + short copy); **upgrade/repair** (the default or re-selected destination already has `ArrayReader.exe`) skips it via `ShouldSkipPage(wpWelcome)`. Explicit `DisableDirPage=no` keeps Select Directory available to upgrades as well, with the previous folder prefilled by `UsePreviousAppDir=yes`. Language is still selected only once.
-- Silent installs add no `NextButtonClick`/prompt: `/SILENT`, `/VERYSILENT`, `skipifsilent` and language handoff behave as before. `ShouldSkipPage` only affects visible pages; `CurPageChanged` only updates notes/task state when a page is actually shown.
+- 页面顺序：语言选择对话框 → Welcome → Select Directory → Install Options → Ready → Installing → Finished。**Welcome 始终显示**，不再有 `ShouldSkipPage`，也不在早期回调探测 `{app}`。欢迎/安装位置文案同时适用于全新安装与更新/修复，不承诺升级时首次启动语言会改变。
+- 纯判断函数 `DirectoryHasInstallation(Dir)`：拒绝空串和相对路径（只接受 `X:\...` 或 `\\server\...`），只检查 `AddBackslash(Dir) + 'ArrayReader.exe'`；不展开 `{app}`、不读 `WizardForm`、不写文件、不误查当前工作目录。
+- `WizardDirValue` 只通过 `CurrentWizardDir` 读取，且必须 `WizardInitialized = True`（`InitializeWizard` 末尾设置）。`InitializeWizard` 只创建控件、记录布局和隐藏原生任务列表，不做目录探测。`CurPageChanged` 才按当前目录刷新任务页；`UpdateReadyMemo` 按当前最终目录实时判断模式；`PrepareToInstall`/`ssInstall` 通过 `ExpandConstant('{app}')` 取最终目录（此时已初始化），不再存在任何早期 `{app}` 调用。
+- `[Tasks]` 不再使用 `Check:` 参数（原 `Check: IsUpgrade` 会在 `{app}` 初始化前被求值）；`[Tasks]` 仅保留任务定义供 `[Icons]` 与静默 `/TASKS=` 使用，原生 `TasksList` 被隐藏且不可聚焦，交互界面由原生独立 `TNewCheckBox` 操作并双向同步隐藏任务状态。
+- **冻结**：`ssInstall` 复制文件前调用 `FreezeUpgradeState`，用 `DirectoryHasInstallation(ExpandConstant('{app}'))` 冻结 `FrozenUpgrade`；`ssPostInstall` 只读冻结值，若 `UpgradeStateFrozen` 为假则 `RaiseException`（不捕获、不继续写文件）。完成页、语言交接和摘要都使用同一最终目录/冻结语义。
+- 保留：`AppId`、`PrivilegesRequired=lowest`、`{localappdata}\Programs\ArrayReader`、`UsePreviousAppDir=yes`、`UsePreviousTasks=no`（任务选择 not inherited from a previous installation）、`ShowLanguageDialog=yes`、桌面快捷方式默认不勾选、升级默认保留软件语言、显式勾选才写一次性 `language_override.txt`、`install_form.json` 只由安装器写入安装目录。
+- Page order and upgrade identity are unchanged from feedback 01: Welcome always shows, `ShouldSkipPage` is removed, `{app}` expands only in `PrepareToInstall`/`FreezeUpgradeState`, `WizardDirValue` is guarded by `WizardInitialized`, and upgrade state is frozen at `ssInstall` from the final folder; `ssPostInstall` never re-probes the EXE.
 
-## 各页可见变化
+## 复选框与任务页布局（反馈01，保留）
 
-- **语言选择**：保留系统语言预选与简体中文/English 手动选择；向导与软件语言关系在首个可定制页（新装 Welcome；升级 SelectDir）及安装选项页说明。
-- **欢迎（仅新装）**：`WizardStyle=modern`、SMIL 侧图、`安装 ArrayReader`/`Install ArrayReader` 一句用途 + “仅为当前用户安装” + 首次启动使用本次语言并在命令面板切换的说明。升级时“更新或修复（保留现有设置）”的措辞在选项页和摘要页，不虚构旧版号。
-- **安装位置**：说明仅为当前用户安装、向导与首次启动语言关系；路径无效/不可写时返回修改或选择其他位置；中英均以原生 DirEdit/浏览按钮呈现，路径长时可完整滚动。
-- **安装选项**：原生任务列表，桌面快捷方式始终默认不勾选（`UsePreviousTasks=no`）；`changelanguage` 仅升级/修复显示且默认不勾选，标题为“同时将软件语言更改为「简体中文」”/“Also change the app language to English”。说明**不再放在任务列表下方**，而是复用页面原生顶部说明控件 `WizardForm.SelectTasksLabel`（`[Code]` 中 `OptionsNote` 只是该控件的别名，不创建新的 `TNewStaticText`）：新装用 `LanguageAppNote`（首次启动语言与命令面板切换）+ 桌面默认不勾选；升级用 `OptionsUpgradeNote`（保留主题/工作区/记录/联网设置；不勾选语言则保留原语言；桌面默认不勾选）。`InitializeWizard` 记录原生基准高度/列表顶部与高度；每次进入 `wpSelectTasks`（包括返回改目录后重入）用 `WizardForm.AdjustLabelHeight` 重新量文字，按基准公式移动/缩短任务列表，保留最小高度并检查父页面 `ClientHeight`；极端字体放不下时回退到原生短提示和基准布局，避免越界、重叠和重复累计缩短。
-- **准备安装**：`UpdateReadyMemo` 只显示可确定信息：产品与构建变量版本、模式（全新安装/更新或修复）、最终选择的目录、快捷方式、软件语言处理。返回改目录后重新进入选项页：非升级目录会执行 `WizardSelectTasks('!changelanguage')` 清除残留勾选；摘要随之刷新。
-- **正在安装**：沿用 Inno 原生真实进度条、当前动作与取消行为；仅改短标题/说明（“正在安装 ArrayReader，请稍候”），无假倒计时。
-- **完成**：标题沿用 Inno 原生 `FinishedHeadingLabel`；成功正文只在**正常完成**（`YesRadio/NoRadio` 都不可见，即不需要原生重启）时替换，按复制前冻结的 `FrozenUpgrade` 选“已安装完成”或“更新或修复完成，保留设置”。需要重启时 `YesRadio/NoRadio` 可见，`UpdateFinishedText` 直接退出，原生重启提示与选择完整保留；失败/取消走原生准备页或退出流程，不触达正常完成覆盖。未勾选 `desktopicon` 时只使用 `FinishedFreshBodyStart`（仅开始菜单，不承诺桌面快捷方式）；勾选才使用提及桌面快捷方式的 `FinishedFreshBody`。覆盖正文后用原生 `AdjustLabelHeight(FinishedLabel)` 并模仿 `ChangeFinishedLabel` 的 `IncTopDecHeight(RunList, ...)` 移动/缩放启动复选框列表并保持底部锚定；若 `RunList.Height < ScaleY(40)` 则回退到原正文与原列表位置。`[Run]` 的 postinstall 复选框由 `{cm:LaunchApplication}` = “启动 ArrayReader”/“Launch ArrayReader”，不立即启动也可从开始菜单进入。
-- **Per-page summary**: language dialog unchanged; Welcome is explicitly enabled (`DisableWelcomePage=no`) for fresh installs and skipped for upgrades, with SMIL side art; Select Directory is explicitly always available (`DisableDirPage=no`) so upgrades can return with the existing folder prefilled; Install Options reuses the native top `SelectTasksLabel` (no new label), measures text and reflows/shrinks the native task list from captured baselines with overlap/height/page-bound guards, and clears leftover change-language selection on a fresh destination; Ready uses a compact custom memo with only known facts; Installing uses native progress/cancel with shorter copy; Finished overrides only normal completion (restart radios present means untouched), adjusts the label and RunList height so the Launch ArrayReader checkbox stays inside the page, and promises the desktop shortcut only when `desktopicon` is checked. The desktop shortcut is always unchecked by default; `changelanguage` is upgrade-only, unchecked by default, and never survives a destination change.
+- 隐藏原生 `TasksList`（`Visible := False; TabStop := False`），在 `SelectTasksPage` 上创建两个原生独立 `TNewCheckBox`：`DesktopCheck` 与 `LanguageCheck`；只保留一套可见可操作选项。顶部说明复用原生 `WizardForm.SelectTasksLabel`，下方是分组标签 `附加快捷方式：` 与两个复选框。
+- DPI/安全边距：`OptionsSafeLeft := ScaleX(4)`，`OptionsCheckWidth := ClientWidth - 2 * OptionsSafeLeft`，复选框高度 `ScaleY(17)`，说明高度用 `AdjustLabelHeight`；说明、分组标签、复选框依次排布不重叠/不越界；极端文案回退 `OptionsShortNote` 与紧凑布局（隐藏分组标签）并记录 `tasks_layout overflow=1`。
+- 状态双向一致：`DesktopCheck.OnClick`/`LanguageCheck.OnClick` 调用 `WizardSelectTasks`；`RefreshTasksPage` 用 `WizardIsTaskSelected` 回填并设置 `LanguageCheck.Visible/Enabled/TabStop`；`[Icons]`、摘要、完成页、语言交接读同一隐藏任务状态。返回改目录或跨升级目录清掉改语言勾选；新装目录不显示/不生效改语言；静默 `/TASKS=` 与默认未勾选保持。
+- The native `TasksList` is hidden and replaced by two native `TNewCheckBox` controls; the top note still reuses `WizardForm.SelectTasksLabel`; DPI-safe margins, two-way task sync, folder-change clearing and silent `/TASKS=` remain unchanged. Native rendering/focus/DPI screenshots remain untested.
+
+## 旧实例处理与冻结的 request/ack 协议（复修01）
+
+- `[Setup]` 显式 `CloseApplications=no`、`RestartApplications=no`：不使用 Inno 内置自动关闭/重启，避免静默自动关旧版、以及与 `[Run]` postinstall 重复启动。`[Run]` 仍是单条 `nowait postinstall skipifsilent`，仅由用户在完成页勾选决定启动一次。
+- `PrepareToInstall` 用 Windows Restart Manager **只注册目标目录 `{app}\ArrayReader.exe`** 精确识别占用进程（`RmStartSession`/`RmRegisterResources`/`RmGetList`）；不按进程名扫描、不影响便携版或其他安装路径、不使用 `RmForceShutdown`/`TerminateProcess`/`taskkill`/关机。目标目录无 EXE 或查询无进程即直接继续。
+- **协议文件**（`%LOCALAPPDATA%\ArrayLab\ArrayReader`，UTF-8 无 BOM，单行 JSON）：
+  - `update_close_request.json`：`{schema:1, kind:'arrayreader.update.close', target_app_dir, pid, pids, nonce, requested_utc}`。`target_app_dir` 规范化（绝对路径、反斜杠、去末尾反斜杠、保留大小写）；`pid/pids` 列出全部目标 PID；`requested_utc` 生成一次并同时用于请求写入与 ack 时间校验。
+  - `update_close_ack.<pid>.json`（per-PID）与 `update_close_ack.json`（共享镜像）：`{schema:1, kind:'arrayreader.update.close.ack', target_app_dir, pid, nonce, status:'waiting'|'exiting'|'declined', reason, acked_utc}`。app 先写 per-PID，再镜像共享；其他实例可能覆盖共享。
+  - ack 状态：`waiting`/`exiting` 的 `reason` 必须为空；`declined` 必须带允许的 `reason`：`recording`、`device_busy`、`save_failed`、`user_cancelled`、`capture_active`、`firmware_busy`、`target_changed`、`timeout`。
+- **严格校验**：安装器校验 `schema=1`、`kind`、`nonce`、`target_app_dir`（规范化、大小写不敏感）、`pid`（必须在目标 PID 中）、`status`、`reason`、`acked_utc`（严格 `YYYY-MM-DDTHH:MM:SSZ` UTC，且不早于本次 `requested_utc`）；错 nonce/目录/PID/非法 reason/时间倒挂/过期均拒绝。**每个目标 PID 优先读 per-PID；只有 per-PID 缺失或无效时才回退共享 ack，且共享 ack 的 `pid` 必须等于该目标 PID。**
+- **等待流程**（250ms 轮询所有目标 PID ack + Restart Manager；`CLOSE_POLL_MS=250`、`CLOSE_RM_RECHECK_EVERY=1`）：
+  1. 写请求前清理旧协议残留；请求写入后进入最多 **45 秒（180 ticks）** 的有界等待。结束/中止/重试时用 `CleanupCloseRound(Pids, Nonce)` 按本轮 nonce 清理 request/共享 ack/目标 per-PID ack。
+  2. 任一有效 `declined` → **立即安全中止**，显示原因、不调用 `RmShutdown`、不复制任何文件。
+  3. 任一有效 `waiting` 或 `exiting` → **确认新协议**（`SeenProtocol=True`），不再进入旧版判定；继续等待至目标进程真正退出（以新的 Restart Manager 会话确认目标 EXE 不再被占用），`exiting` 同样必须 RM 确认；最多 45 秒。
+  4. 目标全部退出（任意时刻，含无 ack 自行退出）→ 继续安装并按本轮 nonce 清理协议文件。
+  5. **仅当完全没有 `waiting`/`exiting` 且到达 8 秒宽限（`CLOSE_ACK_GRACE_TICKS=32`）** 时，才读取目标 `ArrayReader.exe` 文件版本：`GetVersionComponents` → `PackVersionComponents` → `ComparePackedVersion`；主版本 >0 且 `<= 1.3.0`（`CLOSE_LEGACY_MAJOR=1`、`MINOR=3`、`REVISION=0`、`BUILD=0`，且 build 参与比较）才为 **confirmed legacy**；版本缺失、0、不可解析或 `> 1.3.0` → **UNCONFIRMED**，安全中止、不判定旧版、不请求关闭（不使用已不存在的 `GetFileVersion`）。
+  6. 45 秒时已见 `waiting`/`exiting` 但目标仍未退出 → **timeout**；无任何 ack 仍未确认 → **UNCONFIRMED**（不判旧版）。
+- **仅 confirmed legacy**：交互模式弹出 `LegacyClosePrompt` 提醒保存并允许取消（默认取消）；用户确认后只调用 **`RmShutdown(session, 0, 0)`（非强制）** 正常请求关闭窗口，等待目标清空约 20 秒（`CLOSE_LEGACY_TICKS=80`）；仍失败则 `LegacyRetryPrompt` 重试/取消。静默模式确认旧版时直接失败（`SilentInstanceRunning`），不调用 `RmShutdown`、不静默关闭旧版、不强杀。
+- **UNCONFIRMED**：静默模式直接失败（`UnconfirmedAbort`）；交互模式 `UnconfirmedPrompt` 重试/取消，安全中止，不调用 `RmShutdown`、不改安装文件。
+- **超时/拒绝/取消/未确认后的迟到 ack 必须忽略**：结束即停止轮询并用 `CleanupCloseRound(Pids, Nonce)` 按本轮 nonce 清理 request/共享 ack/目标 per-PID ack；不同 nonce 的新请求/新回执保留。重试由用户显式点击（`MB_RETRYCANCEL`，最多 `MAX_CLOSE_ATTEMPTS=6` 次），每次重试使用新 nonce/新 `requested_utc`，开始前清理陈旧残留，结束仅清理本轮。**跨进程无事务的残余窗口**：请求写入前对未知/陈旧文件的初始清理无本轮 nonce，如果另一安装器恰好在该窗口写入新一轮，仍可能被删除；app 侧严格校验 nonce/身份并在失效后等待重试，不写旧回执。取消/拒绝/超时/未确认/静默旧版/仍有目标进程时 `PrepareToInstall` 返回非空，Setup 停在 Preparing 页且**不进入复制**；锁文件未释放或复制失败由 Inno 原生重试/取消处理，不强行覆盖。
+- **App/主 Agent 侧交接**（`arrayreader/update_handoff.py` 与 `MainWindow`）：收到有效请求立即写 `waiting`（先 per-PID 再共享），后续写最终 `exiting`/`declined`；采集/录制/保存失败/用户取消/设备忙等写 `declined`+reason 并保持运行；`exiting` 在落盘/释放完成后、真正退出前写入并随后退出；`acked_utc` 不得早于 `requested_utc`；per-PID 文件必须原子写 UTF-8 无 BOM；共享镜像可能被其他实例覆盖。**复修02**：app 将确认框绑定到已受理请求的原始身份，并在确认返回、每个 STOP 前、等待/保存与 exiting 前核对当前请求；请求被撤销/替换/目标 PID 变化时旧确认失效，不写旧回执、不停止目标，按轮次限定清理自己的旧 waiting ack；首次受理仍走 `read_close_request`（8s 期限与 waiting 去重），已受理复核使用不复用该入口的专用检查，因此 9s/30s 仍可确认。应用内更新由任务 02 启动器等待旧 PID 真正退出后再拉起交互式安装器，正常情况下 `PrepareToInstall` 看到 0 个实例，不再额外确认；用户仍看到向导正常目录/选项/摘要页。
+- 旧实例处理不使用预请求的保存确认框：新协议由 app 自身的确认/收尾负责；只有 confirmed legacy 才由安装器提醒保存并授权 `RmShutdown`。
+
+## 日志（/LOG）约定
+
+- 原生验收需运行安装器时加 `/LOG="<路径>"`；脚本只记录最小事件名、页号、目录是否就绪和冻结/模式标志，不写目标路径、用户名或 PID：
+  `AR: initialize_wizard dir_ready=0`、`AR: page_changed page=<id> dir_ready=<0|1>`、`AR: tasks_page ...`、`AR: ready_memo ...`、`AR: freeze ...`、`AR: ss_install ...`、`AR: ss_post_install ...`、`AR: prepare_install running=...`、`AR: close_request written`、`AR: close_ack status=waiting|exiting|declined src=per-pid|shared`、`AR: close_ack status=none`、`AR: legacy_version state=confirmed|newer|unknown`、`AR: close_wait result=exited|timeout|query_failed`、`AR: close_consent ok=<0|1>`、`AR: legacy_close requested|api_failed|result=exited|timeout`、`AR: prepare_install result=protocol_exited|declined|request_failed|query_failed|timeout|unconfirmed|legacy_exited|silent_legacy_blocked|attempts_exhausted`、`AR: language_write failed=<文件名>`、`AR: language_handoff none=1`。
+- 实际 `/LOG` 采集与串联用例（无旧版/新协议空闲/9s/30s/超时/declined/旧版 1.2.2/1.3.0、未知/>1.3.0、静默、取消、改路径）**尚未执行**，见 `未测项.md`。
 
 ## 向导品牌资源
 
-- 资源独立放在 `installer/brand/`，**不进入** `[Files]` 复制清单、候选目录、便携 ZIP 或运行时资源；`.iss` 只使用相对路径 `brand\\...`，无绝对路径。
-- 生成方法：`python -B installer/tools/make_wizard_art.py`，读取现有 `assets/brand/smillogo.png`（透明 SMIL 图形），无文字/版本/路径/按钮烘焙，白底 + 低对比蓝青点阵 + 少量亮点；请勿手改 PNG，改生成脚本后重跑。
-- 尺寸：侧图 202×386、269×515、336×643、403×772、430×824、498×953、534×1022（对应 100/125/150/175/200/225/250% DPI，aspect 164:314）；页头小图 58、77、97、116、124、143、159（正方形）。`WizardImageFile` 与 `WizardSmallImageFile` 用逗号列出七档，供 Inno 按实际 DPI 选择；较旧 6.5.2–6.5.x 的图区略小也能缩小显示。
-- 清单/校验：`installer/brand/resources.json` 记录角色、DPI、尺寸、SHA-256、源素材与生成器；`tools/check_installer_source.py` 校验引用、文件存在、PNG 可读、尺寸/SHA 与“未进入 [Files]”。
-- 素材来源与可编辑性：原稿为仓库 `assets/brand/smillogo.png`（已有 SMIL 图形，未改）；可编辑生成方法为 `installer/tools/make_wizard_art.py`（纯 Pillow 绘制，无网络/绝对路径）。`SetupIconFile=..\\assets\\brand\\ArrayReader.ico`、应用 EXE 图标与向导图使用同一 SMIL 视觉；产品名仍由 Inno 原生文本显示，不烘焙文字。
-- **给后续打包 C 的注意事项**：① `installer/brand/`、`installer/tools/make_wizard_art.py`、`installer/ChineseSimplified.isl`、`installer/ArrayReader.iss` 必须一起进入源码发布/源文件清单并保持相对目录；它们不属于候选目录或便携 ZIP。② `build_installer.ps1` 只调用 `validate_build_input.py`（候选校验）和 ISCC；向导图由 ISCC 从 `.iss` 所在目录读取，不需要复制到候选。③ 若把安装器源复制到别处构建，必须保留 `brand\\` 相对路径与 `.isl`。④ 打包前请重新运行 `make_wizard_art.py`、静态检查与离线预览；实际编译/安装/升级/卸载与各 DPI 原生截图留给打包阶段实机验收，不能以设计预览代替。⑤ `install_form.json` 仍只由安装器部署到 `{app}`，便携候选/ZIP 不含它。
-- Independent location: `installer/brand/` is **not** in `[Files]`, the candidate tree, portable ZIP or runtime resources; the `.iss` uses only relative `brand\\...` paths. Generator reads the existing transparent `assets/brand/smillogo.png`, bakes no text/version/path/buttons, and writes plain white backgrounds with low-contrast blue/cyan sensor dots and a few highlights. Sizes cover seven DPI steps. `installer/brand/resources.json` lists role/DPI/size/SHA-256/source/generator and the static checker validates references, readability, dimensions and SHA. **Notes for packaging (C)**: include `installer/brand/`, the generator, `ChineseSimplified.isl` and `ArrayReader.iss` together in source manifests; never add these images to the candidate; preserve relative `brand\\` and `.isl` paths if copying the installer source; rerun generator/static checks/preview before compiling. Actual compile, install, upgrade, uninstall and native DPI screenshots remain packaging-stage work and cannot be replaced by the design preview.
+- 资源独立放在 `installer/brand/`，**不进入** `[Files]` 复制清单、候选目录、便携 ZIP 或运行时资源；`.iss` 只使用相对路径 `brand\...`，无绝对路径。生成方法：`python -B installer/tools/make_wizard_art.py`（读取 `assets/brand/smillogo.png`，无文字/版本烘焙）；清单/校验由 `tools/check_installer_source.py` 完成。
+- `SetupIconFile=..\assets\brand\ArrayReader.ico`；品牌图七档 DPI（100/125/150/175/200/225/250%）。**给后续打包 C 的注意事项**：`installer/brand/`、`installer/tools/make_wizard_art.py`、`installer/ChineseSimplified.isl`、`installer/ArrayReader.iss` 必须一起进入源码清单并保持相对目录；不属于候选目录或便携 ZIP。打包前重跑 `make_wizard_art.py`、静态检查与隔离 ISCC 编译；真实安装/升级/卸载、原生截图、/LOG、DPI、旧实例与协议场景留给候选阶段验收。`install_form.json` 仍只由安装器部署到 `{app}`。
+- `installer/brand/` is not in `[Files]`; preserve relative `brand\`/`.isl` paths if copying the source; rerun static checks and an isolated ISCC compile before packaging; native acceptance cannot be replaced by static checks or state models.
 
-## 行为保持与升级状态
+## 给主 Agent / App 侧的交接约束
 
-- 保持 `AppId`、`AppPublisher`、`PrivilegesRequired=lowest`、`{localappdata}\\Programs\\ArrayReader`、x64 架构、开始菜单/卸载、`DefaultGroupName`、输出命名与三个必填构建参数（`ARRAYREADER_VERSION/INPUT_DIR/OUTPUT_DIR`）、候选校验与 `UsePreviousAppDir=yes`。
-- 保持 `UsePreviousTasks=no`、`ShowLanguageDialog=yes`、快捷方式不带 `--lang`、`nowait postinstall skipifsilent`；桌面快捷方式任务每次默认不勾选（not inherited from a previous installation）。新增显式 `DisableWelcomePage=no` 与 `DisableDirPage=no`，升级跳过 Welcome 仍仅由 `ShouldSkipPage(wpWelcome)` 的 `IsUpgrade` 决定。
-- 升级判定：任务页/摘要页可看当前最终 `{app}` 的 `ArrayReader.exe`；**ssInstall（复制前）调用 `FreezeUpgradeState` 冻结**，`ssPostInstall` 只使用 `FrozenUpgrade`，绝不在复制后重查 EXE。
-- 语言交接：全新安装成功后写 `%LOCALAPPDATA%\\ArrayLab\\ArrayReader\\install_language.txt`；普通升级/修复默认不写；只有明确勾选 `changelanguage` 才写 `language_override.txt`。写失败提示区分新装（回退系统语言）与升级（保留原有软件语言），不崩溃、不改其他设置。
-- 安装器不触碰主题、工作区、记录或联网授权（`settings.ini` 不写入；不授予任何联网许可）；`install_form.json` 仍仅由安装器部署到 `{app}`，便携版/ZIP 不含该文件，更新选包与旧版识别逻辑不变。
-- The installer preserves AppId/AppPublisher/lowest privileges/per-user default dir/x64/uninstall/start-menu/output naming/build parameters and `UsePreviousAppDir=yes`. `UsePreviousTasks=no`, `ShowLanguageDialog=yes`, no `--lang` shortcut and `nowait postinstall skipifsilent` stay. Task visibility is based on the current final `{app}`; upgrade state is frozen at `ssInstall` before copying and `ssPostInstall` uses only `FrozenUpgrade`. Fresh successful installs write `install_language.txt`; upgrades write `language_override.txt` only for the explicit task. Failure messages distinguish fresh fallback vs upgrade keep-current; no crash and no other settings changed. The installer never writes theme/workspace/records/network consent and still deploys `install_form.json` only into `{app}`.
+- 冻结协议与 `languages.json`/`installer_state_model.py` 一致；`arrayreader/update_handoff.py` 与 `MainWindow` 由主 Agent 实现：轮询 `update_close_request.json`，校验 schema/kind/规范化目录/PID/nonce/新鲜度；立即写 `waiting`（per-PID 原子写后镜像共享），最终写 `exiting`/`declined` 并回显同一 `target_app_dir`/nonce。
+- 安全收尾成功后必须：落盘/停止/释放 → 原子写 ack `exiting`（空 reason）→ 再退出；不能退出写 `declined`+允许的 reason 并保持运行。`declined` 会让安装器立即中止且绝不回退旧版关闭；`exiting` 后仍由 RM 确认真退出（约 45 秒内）。
+- `target_app_dir` 规范化约定：绝对路径、反斜杠、无末尾反斜杠（盘符根除外）、保留大小写；双方比较时忽略大小写。风险：app `default_target_app_dir()` 若对 frozen EXE 使用 `resolve()`，而安装器写 `{app}` 原始选择路径，经符号链接/联接安装时可能不一致，候选机需确认路径一致。
+- 安装器不写 `settings.ini`、不改主题/工作区/记录/联网授权；只读写 `%LOCALAPPDATA%\ArrayLab\ArrayReader` 下语言交接与 close request/ack，以及目标安装目录。静默模式不弹关闭确认框；只有 confirmed legacy 才可能被 `RmShutdown` 正常请求关闭，且仅在交互授权后。
 
-## 静态阶段与验证状态（未编译/未安装）
+## 验证状态
 
-- 本轮（UI优化02 返工）没有运行 ISCC、`build_installer.ps1`、PyInstaller、安装、升级、卸载或真实向导截图；上文的页面外观来自 `.iss`、ISL 消息和设计预览，不是原生运行截图。
-- 已执行：`python -B tools/check_installer_source.py`（静态+资源+消息校验，UI优化02 扩展为 48 项）、`tests/test_ui02_installer_state.py`（新增：显式指令、选项页边界/大字体/返回目录重算、完成页正常/重启/快捷方式）、`tests/test_ui02_installer_source.py`（源码独立复核与静态证据）、以及保留的 `tests/test_ui01_installer_state.py`、`tests/test_ui01_installer_source.py`、`tests/test_bilingual02_rework.py`、`tests/test_feedback01_ui_sim.py` 回归。
-- 设计预览：`08_验证/待复验/UI优化02/installer/逐页设计预览.html`（离线双语，明确标注“设计预览，未运行安装器”），由实际 `.iss` 文本/ISL 消息和 `installer/brand/` 图像生成；不能替代实际编译安装。
-- **仍待以后打包实测**：ISCC 编译（含 Inno 6.5.2/6.7.3）、原生默认/自定义向导截图、100/125/150/200% DPI、小屏、键盘与高对比、新装、1.2.2 覆盖升级、同版修复、静默、取消、卸载、首次启动语言、语言写失败和真实路径权限/占用/长路径。清单见证据目录 `未测项.md`。
-- Not run this round: ISCC, `build_installer.ps1`, PyInstaller, installation, upgrade, uninstall or real wizard screenshots. Executed and unexecuted checks are listed in the delivery evidence; the offline HTML preview is explicitly a design preview generated from actual script strings/images, not a real installer run. UI优化02 A2 adds explicit `DisableWelcomePage=no` / `DisableDirPage=no`, reuses native `SelectTasksLabel` for the options note with baseline-guarded reflow, and limits custom finish text to normal completion while shifting `RunList` for the launch checkbox and conditionally mentioning the desktop shortcut.
+- 本轮**未运行安装器**、未运行真实安装/升级，未生成候选或发布包。
+- 已执行（本机，源码/隔离）：`python -B tools/check_installer_source.py`；安装器 source/state 测试（`test_ui01/02_installer_source/state`、`test_feedback01_installer_source/state`、新增 `test_rework01_installer_wait.py`）；隔离 ISCC 6.7.3 **语法编译**（dummy `0.0.0-syntaxcheck`，不运行安装器、不写 09_发布；记录体积/SHA-256 后删除 dummy 输入与产物，仅留 `iscc_compile.log` 与 `NOT_FOR_RELEASE.txt`）。本轮证据在 `08_验证/待复验/1.3.0实测反馈01/复修01/installer/`；未改 review 目录。
+- **未执行（必须在候选阶段实机验收）**：运行安装器、全新安装、1.2.2/1.3.0 覆盖升级、同版修复、真实旧实例运行/等待确认/拒绝/超时/采集/录制/固件忙、未知/>1.3.0 版本、静默、取消、返回改路径、/LOG 采集、原生全图/左边缘近图（中英、勾选/未勾选、键盘 Tab/空格、点击文字、升级/新装）、100/125/150/175/200/225/250% DPI、高对比、长中文路径、首次启动语言与写失败、卸载、与主 Agent app 侧新协议的端到端交接。详见 `08_验证/待复验/1.3.0实测反馈01/复修01/installer/未测项.md`。
+- 状态模型与静态检查只证明源码路径/矩形模型/协议字段/状态迁移成立，不能替代原生安装与真实 Windows 窗口验收。
 
-## UI优化02 A2 · 返工要点（源码阶段，未编译/未安装）
+## 历史记录（被取代的行为）
 
-- 显式页面指令：`DisableWelcomePage=no`、`DisableDirPage=no`；新装保留 Welcome，升级/修复继续按 `ShouldSkipPage(wpWelcome)` + `IsUpgrade` 跳过，升级亦可返回安装位置页并沿用已有目录预填。
-- 选项页说明：复用原生 `WizardForm.SelectTasksLabel`（`OptionsNote` 为别名，不新建控件）；`InitializeWizard` 保存原生基准，`UpdateTasksNote` 用 `AdjustLabelHeight` 后从基准重算 `TasksList.Top/Height`，在 `ScaleY(48)` 最小高度、说明/列表不重叠与父页面 `ClientHeight` 边界检查失败时回退原生短提示，防止越界/累计缩短。
-- 完成页：只在正常完成（`YesRadio/NoRadio` 不可见）覆盖正文；重启、错误、取消与原生向导流程保持。未勾选桌面快捷方式时用 `FinishedFreshBodyStart`（只提开始菜单）；`RunList` 按正文高度移动并保持底部锚定，过小则回退原正文与原位置；标题沿用原生 `FinishedHeadingLabel`。
-- 验证边界：静态检查与状态模型只证明源码路径/矩形模型成立；原生 `AdjustLabelHeight`/`IncTopDecHeight`、各 DPI 下真实布局、真实安装/升级/静默/取消/重启仍需在用户安排打包后实机验证。
+- 反馈01 的「约 8 秒无 ack 即判旧版并交互 RmShutdown」被复修01 取代：新协议先 `waiting`/`exiting` 确认，8 秒仅在完全无 waiting/exiting 时触发版本门控；只有版本可解析且 `<=1.3.0` 的 confirmed legacy 才可正常关闭，未知/>1.3.0 为 UNCONFIRMED；完整等待上限 45 秒，per-PID ack 优先。
+- 反馈01 的 `RunningInstancesPrompt` 预请求保存确认框被移除：新协议由 app 自身确认/收尾；`LegacyClosePrompt` 仅用于 confirmed legacy。
+- UI优化02 曾启用 `ShouldSkipPage(wpWelcome)` 与原生 `TasksList`，反馈01 已分别改为始终欢迎页与原生独立 `TNewCheckBox`。
+- Prior feedback-01 8-second legacy fallback, pre-request confirmation, Welcome skipping and native `TasksList` were superseded as described above.
 
-
-## 1.3.0 打包实测（2026-12-28，当前状态）
-
-- 本轮已按用户安排运行 Inno Setup 6.7.3 ISCC 并编译成功（48.078 秒），生成 `ArrayReader-1.3.0-win-x64-setup.exe`（52,402,080 字节，SHA-256 `d597af47d13b88c1b5ff367cc63288e710ff9591e2480e0766eabc9f991fc7d3`，ProductVersion 1.3.0，未签名 NotSigned）。
-- 安装器输入为已校验的 1.3.0 stage；7 档品牌侧图/页头图与 `ChineseSimplified.isl` 均从本 `installer/` 源码目录读取，不进入候选目录、便携 ZIP 或安装目录（应用自身图标在 `_internal/resources/brand/`，属正常应用资源）；`install_form.json` 仅由安装器写入安装目录。
-- 未在干净机执行真实安装、升级或卸载；原生向导截图、各 DPI、长文本、静默/取消、1.2.2 覆盖升级、卸载与首次启动语言仍待实机验收；安装器未代码签名。
-- 详细打包/回归/发布核对证据：`08_验证/待复验/发布1.3.0/host`；发布说明见 `09_发布/上位机/1.3.0/发布说明.md`。

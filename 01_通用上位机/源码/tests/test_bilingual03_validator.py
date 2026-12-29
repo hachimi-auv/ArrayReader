@@ -68,9 +68,17 @@ def main():
         # placeholder mismatch both directions | ZH: 两侧占位符不匹配。
         z=json.loads(oz); e=json.loads(oe); key=next(k for k in (set(z["messages"]) & set(e["messages"])) if "{_0}" in z["messages"][k]); e["messages"][key]=e["messages"][key].replace("{_0}",""); ep.write_text(json.dumps(e,ensure_ascii=False),encoding="utf-8")
         r=V.validate(APP_VERSION,cand); note("validator_placeholder_mismatch_rejected",(not r["resource_ok"]) and not r["resource_checks"]["i18n_placeholders"] and key in r.get("placeholder_mismatch",[]),key=key,errors=[x for x in r["errors"] if "placeholder" in x][:1]); ep.write_bytes(oe)
-        # missing required theme (sharing same contract) from candidate -> resource fail | ZH: 候选缺必需主题（共享同一契约）→ 资源检查失败。
+        # ZH: 候选缺任一必需内置主题（旧 paper 与新 polar）都失败；14 套清单来自 theme_contract。 EN: A missing required built-in theme (old paper or new polar) fails; the 14-theme list comes from theme_contract.
         th= cand/"_internal/resources/themes/paper.json"; oth=th.read_bytes(); th.unlink()
-        r=V.validate(APP_VERSION,cand); note("validator_missing_theme_rejected",(not r["resource_ok"]) and not r["resource_checks"]["themes_six"]); th.write_bytes(oth)
+        r=V.validate(APP_VERSION,cand); note("validator_missing_theme_rejected",(not r["resource_ok"]) and not r["resource_checks"]["themes_builtin"]); th.write_bytes(oth)
+        thn= cand/"_internal/resources/themes/polar.json"; othn=thn.read_bytes(); thn.unlink()
+        r=V.validate(APP_VERSION,cand); note("validator_missing_new_theme_rejected",(not r["resource_ok"]) and not r["resource_checks"]["themes_builtin"] and any("built-in themes missing" in e for e in r["errors"]), errors=r["errors"][:2]); thn.write_bytes(othn)
+        # ZH: 候选只带旧六套也必须拒绝（预期 14 套独立于目录枚举）。 EN: A candidate with only the legacy six is rejected too (expected 14 independent of directory enumeration).
+        legacy=td/"candlegacy"; shutil.copytree(cand,legacy)
+        for p in (legacy/"_internal/resources/themes").glob("*.json"):
+            if p.stem not in ("graphite","paper","lavender","ocean","contrast","contrast-light"): p.unlink()
+        r=V.validate(APP_VERSION,legacy); note("validator_legacy_six_candidate_rejected",(not r["resource_ok"]) and not r["resource_checks"]["themes_builtin"], errors=[e for e in r["errors"] if "themes" in e][:2])
+        rr_extra=V.validate_resources(cand); note("validator_theme_check_key_renamed", "themes_builtin" in rr_extra["resource_checks"] and "themes_six" not in rr_extra["resource_checks"], checks=sorted(k for k in rr_extra["resource_checks"] if k.startswith("themes")))
         # after all restores good again | ZH: 全部还原后再次通过。
         note("validator_restored_good",V.validate(APP_VERSION,cand)["ok"])
     OUT.mkdir(parents=True,exist_ok=True); (OUT/"bilingual03_validator_result.json").write_text(json.dumps(res,ensure_ascii=False,indent=1),encoding="utf-8")

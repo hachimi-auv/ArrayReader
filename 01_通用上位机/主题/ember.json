@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "ember",
+  "name": "深色 · 余烬",
+  "name_en": "Dark · Ember",
+  "kind": "dark",
+  "colors": {
+    "bg": "#241D1D",
+    "panel": "#2E2423",
+    "nav": "#1B1617",
+    "top": "#372824",
+    "border": "#503D38",
+    "text": "#FFEDE1",
+    "weak": "#D2B3A4",
+    "accent": "#FFA372",
+    "onAccent": "#361506",
+    "selected": "#513228",
+    "ok": "#A2D7A2",
+    "warn": "#FFDA84",
+    "error": "#FF9AAB",
+    "status": "#7A3923",
+    "onStatus": "#FFF3EA"
+  }
+}

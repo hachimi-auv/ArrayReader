@@ -118,10 +118,8 @@ def make_valid_candidate(root: Path):
     (r / "i18n").mkdir(parents=True)
     (r / "i18n" / "zh-CN.json").write_text(json.dumps({"schema": 1, "messages": {"a": "甲"}}, ensure_ascii=False), encoding="utf-8")
     (r / "i18n" / "en-US.json").write_text(json.dumps({"schema": 1, "messages": {"a": "A"}}, ensure_ascii=False), encoding="utf-8")
-    (r / "themes").mkdir()
-    cols = {k: "#000000" for k in TH.COLOR_KEYS}
-    for n in ("graphite", "paper", "lavender", "ocean", "contrast", "contrast-light"):
-        (r / "themes" / (n + ".json")).write_text(json.dumps({"schema": 1, "id": n, "name": n, "name_en": n, "kind": "dark", "colors": cols}), encoding="utf-8")
+    # ZH: 合法候选必须带齐 14 套内置主题（直接复制权威主题目录）。 EN: A valid candidate must ship all 14 built-in themes (copy the authoritative theme folder).
+    shutil.copytree(ROOT / "01_通用上位机" / "主题", r / "themes")
     man = r / "manual"
     shutil.copytree(ROOT / "10_用户手册", man)
     shutil.copytree(SRC / "assets" / "brand", r / "brand")
@@ -178,10 +176,10 @@ def a04():
     src_themes = R.themes_dir()
     with tempfile.TemporaryDirectory() as td0:
         td = Path(td0)
-        # standard six | ZH: 标准六主题。
+        # ZH: 标准 14 套内置主题（1.3.0 旧六套 + 新增八套）。 EN: Standard 14 built-in themes (legacy six from 1.3.0 plus eight new).
         try:
             got = TH.load_all()
-            note("a04_standard_six", len(got) == 6 and not R.THEME_LOAD_ERRORS, n=len(got))
+            note("a04_standard_fourteen", len(got) == 14 and not R.THEME_LOAD_ERRORS, n=len(got))
         finally: pass
         # zero themes -> builtin minimal, no crash, clear warning | ZH: 零主题 → 内置最小主题、不崩溃、明确警告。
         empty = td / "empty"; empty.mkdir()
@@ -207,7 +205,7 @@ def a04():
             close_win(w)
             note("a04_one_theme_no_crash_fallback", o[0] == 1 and o[1] and o[3], details=o)
         finally: R.themes_dir = orig
-        # corrupt one of valid six -> skipped, recorded, partial warning, still starts | ZH: 六个有效主题中损坏一个 → 跳过并记录/警告，仍可启动。
+        # ZH: 14 套有效主题中损坏一个（额外 broken.json）→ 跳过并记录/警告，仍可启动。 EN: One corrupt file alongside 14 valid themes is skipped/recorded with a warning and startup continues.
         bad = td / "bad"; bad.mkdir()
         for f in src_themes.glob("*.json"): shutil.copyfile(f, bad / f.name)
         (bad / "broken.json").write_text("{not json", encoding="utf-8")
@@ -217,7 +215,7 @@ def a04():
             w = UI.MainWindow(QSettings(str(td / "bad.ini"), QSettings.IniFormat)); w.show(); app.processEvents()
             b = (len(got), len(errs), w._theme_resource_warning != "", w._theme_resource_warning)
             close_win(w)
-            note("a04_corrupt_json_skipped_warns", b[0] == 6 and b[1] == 1 and b[2], details=b[:2])
+            note("a04_corrupt_json_skipped_warns", b[0] == 14 and b[1] == 1 and b[2], details=b[:2])
         finally: R.themes_dir = orig
 
 

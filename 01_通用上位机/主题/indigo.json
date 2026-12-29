@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "indigo",
+  "name": "深色 · 靛夜",
+  "name_en": "Dark · Indigo",
+  "kind": "dark",
+  "colors": {
+    "bg": "#161A2B",
+    "panel": "#1D2238",
+    "nav": "#111525",
+    "top": "#202845",
+    "border": "#383F5B",
+    "text": "#E6E9FF",
+    "weak": "#ACB6D8",
+    "accent": "#B1A1FF",
+    "onAccent": "#171330",
+    "selected": "#35355D",
+    "ok": "#84DCB3",
+    "warn": "#FCD385",
+    "error": "#FF9EAB",
+    "status": "#43397B",
+    "onStatus": "#F7F4FF"
+  }
+}

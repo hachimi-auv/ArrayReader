@@ -50,7 +50,7 @@ def catalog_test():
     z = json.loads((SRC/"arrayreader/i18n_data/zh-CN.json").read_text(encoding="utf-8"))["messages"]
     e = json.loads((SRC/"arrayreader/i18n_data/en-US.json").read_text(encoding="utf-8"))["messages"]
     bad = [k for k in z if i18n.placeholder_names(z[k]) != i18n.placeholder_names(e.get(k, ""))]
-    whitelist = {"ui.welcome.language_label", "ui.language.title", "ui.language.set_zh", "ui.settings.language", "ui.language.set_en"}
+    whitelist = {"ui.welcome.language_label", "ui.language.title", "ui.language.set_zh", "ui.settings.language", "ui.language.set_en", "ui.menu.lang.zh"}
     cjk = [k for k in e if re.search("[\u4e00-\u9fff]", e[k]) and k not in whitelist]
     note("catalog_keys_placeholders", set(z) == set(e) and not bad and not cjk,
          keys=len(z), placeholder_bad=bad[:5], cjk_non_whitelist=cjk[:5])

@@ -14,16 +14,17 @@ OUT = ROOT / "08_验证" / "待复验" / "UI优化03" / "host" / "evidence"
 sys.path.insert(0, str(SRC)); sys.path.insert(0, str(HERE))
 from PySide6.QtCore import Qt, QPoint, QTimer
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMenu, QToolButton
 import test_ui01_workspace as T
 from arrayreader.ui import mainwindow as UI
 from arrayreader.ui import workspace as WS
+from arrayreader.ui import workbench_actions as WB
 from arrayreader import protocol as P
 from arrayreader import i18n
 APP = QApplication.instance() or QApplication([])
 RES = {}
-TOP_NAMES = ("logo_btn", "search_btn", "badge", "cur_label", "top_version", "main_btn",
-             "stop_all_btn", "record_btn", "theme_btn", "help_btn", "top_more_btn")
+TOP_NAMES = ("logo_btn", "menu_bar", "search_btn", "badge", "cur_label", "top_version",
+             "side_toggle_btn", "output_toggle_btn", "main_btn", "stop_all_btn", "top_more_btn")
 WIDTHS = (520, 640, 700, 800, 830, 850, 920, 980, 1050, 1093, 1120, 1366)
 
 def note(name, fn):
@@ -73,8 +74,8 @@ def _stop_board(h, b, stopper=None, process_events=True):
             waited = h.wait(cond, 5.0) if process_events else _tick_until(h, cond, 5.0)
             assert waited, (b.key, b.state)
 
-def _menu_click_stop_all(w, h, on_menu=None):
-    "ZH: 以真实鼠标点击打开停止全部菜单，在菜单事件循环内执行可选变更后点击第一项启用的批量动作；返回菜单清单与结果。 EN: Open Stop All with a real mouse click, optionally mutate state inside the menu event loop, then click the first enabled batch action; return listed copy and outcome."
+def _menu_click_stop_all(w, h, on_menu=None, real_only=False):
+    "ZH: 通过顶栏真实板保护按钮（real_only）或设备菜单的“停止全部”命令打开停止全部菜单，在菜单事件循环内执行可选变更后点击第一项启用的批量动作；返回菜单清单与结果。 EN: Open Stop All through the top-bar real-board guard button (real_only) or Device → Stop All command, optionally mutate state inside the menu loop, then click the first enabled batch action; return listed copy and outcome."
     seen = {"visible": False, "listed": [], "still": [], "action": None, "mutated": None}
     def interact():
         "ZH: 菜单打开后的事件回调。 EN: Callback after the menu opens."
@@ -93,8 +94,16 @@ def _menu_click_stop_all(w, h, on_menu=None):
         else:
             menu.close()
     QTimer.singleShot(100, interact)
-    assert w.stop_all_btn.isEnabled(), "Stop All button must be enabled for an actionable target"
-    QTest.mouseClick(w.stop_all_btn, Qt.LeftButton)
+    if real_only:
+        assert w.stop_all_btn.isVisible() and w.stop_all_btn.isEnabled(), "top-bar real-board guard must be visible and enabled for a real target"
+        QTest.mouseClick(w.stop_all_btn, Qt.LeftButton)
+    else:
+        WB.refresh_menu_bar(w)
+        device_menu = w.menus.get("device")
+        assert device_menu is not None
+        act = next(a for a in device_menu.actions() if a.property("command_id") == "device.stop_all")
+        assert act.isEnabled(), "Device menu Stop All must be enabled for simulated or real actionable targets"
+        act.trigger()
     h.pump(0.5)
     return seen
 
@@ -105,6 +114,7 @@ def test_stop_all_menu_new_board_cancels_then_normal_two_boards():
         w, b1, b2 = h.w, h.boards[0], h.boards[1]
         w.set_language("zh-CN", persist=False); w._select_board(b1.key); w._set_page(UI.PAGE_HEAT)
         T.start_capture(h, b1); w.refresh(); h.pump(0.12)
+        assert not w.stop_all_btn.isVisible() and not w.main_btn.isVisible(), "simulation controls must not stay in the top bar"
         assert b2.state == "idle" and b1.state == "capturing"
         orig = h.e.stop_capture; rec_calls = []
         def rec(key, *a, **k):
@@ -246,9 +256,10 @@ def test_stop_all_partial_failure_single_stop_and_unconfirmed_only():
         details["partial"] = {"listed": seen["listed"], "calls": list(rec_calls), "stop_delta": delta, "results": w._last_stop_all_result, "states": [b1.state, b2.state]}
         h.e.stop_capture = orig
         # ZH: 单板“停止当前板”仍保持独立。 EN: Single-board Stop Current remains independent.
-        T.start_capture(h, b1); w.refresh(); h.pump(0.1)
+        T.start_capture(h, b1); w.refresh(); h.pump(0.15)
         rec_calls.clear(); before = _stop_counts(h); owner1 = b1.session.owner_port
-        QTest.mouseClick(w.main_btn, Qt.LeftButton); h.pump(0.4)
+        assert w.timeline.isVisible() and w.timeline.live_stop_btn.isVisible() and w.timeline.live_stop_btn.isEnabled()
+        QTest.mouseClick(w.timeline.live_stop_btn, Qt.LeftButton); h.pump(0.4)
         assert rec_calls == [], "wrapper is restored, so inspect actual command counters instead"
         delta = _stop_delta(before, _stop_counts(h))
         assert delta.get(owner1) == 1 and "simulated partial failure" not in str(delta), delta
@@ -258,7 +269,10 @@ def test_stop_all_partial_failure_single_stop_and_unconfirmed_only():
         # ZH: 仅未确认状态不提供可执行批量动作/数量。 EN: Unconfirmed-only state exposes no executable batch action or stoppable count.
         _stop_board(h, b2); h.pump(0.05)
         b1.state = "stop_unconfirmed"; w.refresh(); h.pump(0.1)
-        assert not w.stop_all_btn.isEnabled(), "only report-only targets must not enable Stop All"
+        assert not w.stop_all_btn.isEnabled(), "only report-only targets must not enable top-bar Stop All"
+        assert not w._wb_stop_all_guard()[0], "Device Stop All must be disabled for report-only targets"
+        WB.refresh_menu_bar(w); dm = w.menus.get("device"); da = next(a for a in dm.actions() if a.property("command_id") == "device.stop_all")
+        assert not da.isEnabled(), "Device menu Stop All must be disabled for report-only targets"
         assert "(1)" not in w.stop_all_btn.text() and "(1)" not in w.stop_all_btn.accessibleName(), (w.stop_all_btn.text(), w.stop_all_btn.accessibleName())
         snap = w._stop_all_snapshot()
         assert snap["actionable"] == [] and len(snap["report_only"]) == 1, snap
@@ -277,19 +291,24 @@ def test_stop_all_partial_failure_single_stop_and_unconfirmed_only():
         h.close()
 
 def _top_state(w):
-    "ZH: 读取顶栏布局完成后的真实控件矩形、文字宽度/所需宽度、重叠和隐藏/更多状态。 EN: Read completed top-bar widget rectangles, text/required widths, overlaps and hidden/More state."
+    "ZH: 读取新顶栏布局完成后的真实控件矩形、文字宽度/所需宽度、重叠、隐藏/更多状态与菜单可达性。 EN: Read completed new-top-bar rectangles, text/required widths, overlaps, hidden/More state and menu reachability."
     lay = w.top.layout(); lay.activate()
     items = []
     for name in TOP_NAMES:
         wd = getattr(w, name, None)
-        if wd is None or not wd.isVisible(): continue
+        if wd is None or not wd.isVisible():
+            continue
         p = wd.mapTo(w, QPoint(0, 0)); g = wd.geometry()
-        text = wd.text() if hasattr(wd, "text") else ""
+        if name == "menu_bar":
+            text = " | ".join(a.text() for a in wd.actions() if a.isVisible())
+        else:
+            text = wd.text() if hasattr(wd, "text") else ""
         hint = wd.sizeHint().width(); req = min(hint, wd.maximumWidth())
-        adv = wd.fontMetrics().horizontalAdvance(text) if text else 0
+        adv = wd.fontMetrics().horizontalAdvance(text) if (text and name != "menu_bar") else 0
         items.append({"name": name, "text": text, "window_rect": [p.x(), p.y(), wd.width(), wd.height()],
                       "top_rect": [g.x(), g.y(), g.width(), g.height()], "width": wd.width(), "size_hint_width": hint,
-                      "required_width": req, "text_advance": adv, "clipped": bool(wd.width() + 1 < req),
+                      "required_width": req, "text_advance": adv,
+                      "clipped": bool(name != "menu_bar" and wd.width() + 1 < req),
                       "enabled": wd.isEnabled()})
     overlaps = []
     for i in range(len(items)):
@@ -302,18 +321,31 @@ def _top_state(w):
                it["window_rect"][0] + it["window_rect"][2] > w.width() or it["window_rect"][1] + it["window_rect"][3] > w.height()]
     hidden = sorted(getattr(w, "top_hidden", set()))
     menu_labels = [a.text() for a in w._build_top_more_menu().actions()] if w.top_more_btn.isVisible() else []
+    ext = w.menu_bar.findChild(QToolButton, "qt_menubar_ext_button")
+    ext_geo = ext.geometry().getRect() if ext is not None else None
+    menu_geo = {}
+    ext_left = (ext_geo[0] if (ext is not None and ext.isVisible()) else w.menu_bar.width())
+    for mid in ("file", "edit"):
+        act = w.menu_bar_actions.get(mid)
+        geo = w.menu_bar.actionGeometry(act) if act is not None else None
+        menu_geo[mid] = {"visible": bool(act is not None and act.isVisible()), "rect": geo.getRect() if geo is not None else None,
+                         "inside_before_overflow": bool(geo is not None and geo.width() > 0 and geo.right() < ext_left)}
     return {"items": items, "overlaps": overlaps, "outside": outside, "hidden": hidden,
             "top_more_visible": w.top_more_btn.isVisible(), "top_more_menu": menu_labels, "top_width": w.top.width(), "window": [w.width(), w.height()],
-            "dpr": round(float(w.devicePixelRatioF()), 3)}
+            "dpr": round(float(w.devicePixelRatioF()), 3), "menu_geo": menu_geo,
+            "ext_visible": bool(ext is not None and ext.isVisible()), "ext_rect": ext_geo,
+            "legacy_visible": {n: bool(getattr(w, n).isVisible()) for n in ("record_btn", "theme_btn", "help_btn", "sb_theme")}}
+
 
 def test_top_bar_measured_widths_bilingual_dual_single_sidebar():
-    "ZH: 双语、单/双板采集、侧栏开关、12 个逻辑宽度下，以实际字体/布局矩形验证顶栏无重叠/越界/文字裁切，来源/目标尾号/停止当前板可见，固件短入口、更多菜单与搜索压缩按需生效。 EN: Across 12 logical widths with zh/en, dual/single captures, sidebar on/off, use actual font/layout rectangles to verify no overlap/outside/text clipping, visible source/target tail/Stop Current, short firmware entry, More menu and search compression when needed."
+    "ZH: 双语、单/双板采集、侧栏开关、12 个逻辑宽度下，以实际字体/布局矩形验证新顶栏无重叠/越界/裁切；仿真/记录/主题不常驻右上角，文件与编辑始终可见可达，首选项/主题菜单可达，窄屏更多只含布局/固件，真实板运行时才出现保护按钮。 EN: Across 12 logical widths with zh/en, dual/single captures and sidebar on/off, verify the new top bar with real font/layout rectangles: no overlap/outside/clipping; simulation/record/theme never stay top-right; File and Edit stay visible and reachable; Preferences/Theme menus are reachable; narrow More only contains layout/firmware; real-board protection appears only while a real board runs."
     rows = []; issues = []
     h = T.Harness(2)
     try:
         w, b1, b2 = h.w, h.boards[0], h.boards[1]
         w._select_board(b1.key); w._set_page(UI.PAGE_HEAT)
         T.start_capture(h, b1); T.start_capture(h, b2); h.pump(0.1)
+        allowed_more = {i18n.tr("ui.menu.view.toggle_side"), i18n.tr("ui.menu.view.toggle_output"), i18n.tr("ui.menu.device.firmware")}
         for mode in ("dual", "single"):
             if mode == "single":
                 _stop_board(h, b2); w.refresh(); h.pump(0.08)
@@ -332,30 +364,82 @@ def test_top_bar_measured_widths_bilingual_dual_single_sidebar():
                         if clipped: row_issues.append("clipped:" + ",".join(clipped))
                         names = {it["name"]: it for it in snap["items"]}
                         tail = b1.uid_hex[-4:].upper()
-                        for required in ("badge", "cur_label", "main_btn", "search_btn", "stop_all_btn"):
+                        for required in ("menu_bar", "search_btn", "badge", "cur_label"):
                             if required not in names: row_issues.append("missing:" + required)
                         if "badge" not in names or not names["badge"]["text"].strip(): row_issues.append("badge_text")
                         if tail not in (names.get("cur_label") or {}).get("text", ""): row_issues.append("target_tail_label")
-                        if b1.state == "capturing" and tail not in (names.get("main_btn") or {}).get("text", "") and width >= 520:
-                            row_issues.append("target_tail_stop")
-                        if "main_btn" not in names or names["main_btn"]["clipped"]: row_issues.append("stop_clip")
-                        if not side:
-                            if "top_version" not in names: row_issues.append("firmware_missing")
-                            elif not (names["top_version"]["text"] and "v" in names["top_version"]["text"].lower()): row_issues.append("firmware_short_text")
-                            elif w.top_version.toolTip() == "": row_issues.append("firmware_tooltip")
+                        for legacy, visible in snap["legacy_visible"].items():
+                            if visible: row_issues.append("legacy_top_control:" + legacy)
+                        for guard_name in ("main_btn", "stop_all_btn"):
+                            if guard_name in names: row_issues.append("simulation_control_in_top_bar:" + guard_name)
+                        for mid in ("file", "edit"):
+                            mg = snap["menu_geo"].get(mid, {})
+                            if not mg.get("visible") or not mg.get("inside_before_overflow"):
+                                row_issues.append("menu_not_reachable:" + mid)
+                        if snap["ext_visible"]:
+                            if not snap["ext_rect"] or snap["ext_rect"][2] < 8: row_issues.append("menu_overflow_too_small")
                         if names.get("search_btn", {}).get("text", "") == "":
                             if w.search_btn.icon().isNull() or not w.search_btn.toolTip(): row_issues.append("search_icon")
+                        if "top_version" in names:
+                            if not (names["top_version"]["text"] and "v" in names["top_version"]["text"].lower()): row_issues.append("firmware_short_text")
+                            if w.top_version.toolTip() == "": row_issues.append("firmware_tooltip")
+                        elif not side and "firmware" not in snap["hidden"]:
+                            row_issues.append("firmware_not_exposed")
+                        unknown_keys = set(snap["hidden"]) - {"side", "output", "firmware"}
+                        if unknown_keys: row_issues.append("unexpected_hidden:" + ",".join(sorted(unknown_keys)))
                         if bool(snap["hidden"]) != bool(snap["top_more_visible"]): row_issues.append("more_visibility")
-                        for hidden_name, expected in (("logo", i18n.tr("msg.79cc871ca992")), ("record", w.record_btn.text()), ("theme", i18n.tr("msg.e848ddd48253")), ("help", i18n.tr("msg.bf939021425b"))):
-                            if hidden_name in snap["hidden"] and expected not in snap["top_more_menu"]: row_issues.append("more_missing:" + hidden_name)
+                        if snap["top_more_visible"]:
+                            bad_more = [x for x in snap["top_more_menu"] if x not in allowed_more and x != i18n.tr("ui.top.more")]
+                            if bad_more: row_issues.append("more_has_migrated_or_unknown:" + ",".join(bad_more))
+                            key_label = {"side": i18n.tr("ui.menu.view.toggle_side"), "output": i18n.tr("ui.menu.view.toggle_output"), "firmware": i18n.tr("ui.menu.device.firmware")}
+                            for k in snap["hidden"]:
+                                if key_label[k] not in snap["top_more_menu"]: row_issues.append("more_missing:" + k)
                         row = {"mode": mode, "width": width, "height": height, "lang": lang, "side": side, "issues": row_issues, **snap}
                         rows.append(row)
                         if row_issues: issues.append(row)
-        assert not issues, [{"mode": r["mode"], "width": r["width"], "lang": r["lang"], "side": r["side"], "issues": r["issues"], "overlaps": r["overlaps"], "outside": r["outside"], "items": [(i["name"], i["text"], i["width"], i["required_width"]) for i in r["items"]]} for r in issues[:5]]
-        return {"rows": rows, "combinations": len(rows), "issues": issues}
+        assert not issues, [{"mode": r["mode"], "width": r["width"], "lang": r["lang"], "side": r["side"], "issues": r["issues"], "overlaps": r["overlaps"], "outside": r["outside"], "menu_geo": r["menu_geo"], "ext": r["ext_rect"], "items": [(i["name"], i["text"], i["width"], i["required_width"]) for i in r["items"]]} for r in issues[:5]]
+        # ZH: 极窄 520 下 Alt+E 仍打开编辑菜单；文件→首选项→主题菜单真实存在且可用。 EN: At 520 Alt+E still opens the Edit menu; File → Preferences → Theme exists and is enabled.
+        w.set_language("en-US", persist=False); w.resize(520, 480); w._side_override = False; w._arrange(); h.pump(0.12); w.refresh(); h.pump(0.06)
+        snap520 = _top_state(w)
+        w.menu_bar.setFocus(); h.pump(0.04)
+        QTest.keyClick(w.menu_bar, Qt.Key_E, Qt.AltModifier); h.pump(0.14)
+        pop = QApplication.activePopupWidget()
+        assert isinstance(pop, QMenu) and any("Undo" in a.text() or "Redo" in a.text() for a in pop.actions()), "Alt+E must open Edit at 520"
+        edit_actions = [a.text() for a in pop.actions() if a.text()]
+        pop.close(); h.pump(0.08)
+        fmenu = w.menus["file"]
+        prefs_act = next(a for a in fmenu.actions() if a.menu() is not None and a.text() == i18n.tr("ui.menu.file.prefs"))
+        prefs_menu = prefs_act.menu()
+        theme_act = next(a for a in prefs_menu.actions() if a.menu() is not None and a.text() == i18n.tr("ui.menu.prefs.theme"))
+        theme_items = [(a.property("command_id"), a.text(), a.isEnabled()) for a in theme_act.menu().actions()]
+        assert any(cid == "theme.pick" and en for cid, _txt, en in theme_items), theme_items
+        assert theme_act.isEnabled() and prefs_act.isEnabled()
+        # ZH: 模拟板运行态顶栏不出现保护按钮；临时标记真实板后，520–1366 才出现停止当前板/停止全部，且不重叠不越界。 EN: Simulated capture keeps protection out of the top bar; temporarily marking the board real shows Stop Current/Stop All at 520–1366 without overlap or overflow.
+        real_rows = []
+        orig_source = b1.source; w.timer.stop()
+        try:
+            b1.source = "usb"
+            for width in (520, 800, 1366):
+                w.resize(width, 480 if width < 980 else 614); w._side_override = False; w._arrange(); h.pump(0.08)
+                w._refresh_top(b1); w._refresh_stop_all_button(); w._fit_top_bar(force=True); h.pump(0.06)
+                guard_snap = _top_state(w)
+                gnames = {it["name"]: it for it in guard_snap["items"]}
+                assert "main_btn" in gnames and "stop_all_btn" in gnames, (width, guard_snap["items"])
+                assert not guard_snap["overlaps"] and not guard_snap["outside"], (width, guard_snap["overlaps"], guard_snap["outside"])
+                assert tail in gnames["main_btn"]["text"] and (("Stop" in gnames["main_btn"]["text"]) or ("停止" in gnames["main_btn"]["text"]) or ("停止" in gnames["main_btn"]["text"])), (width, gnames["main_btn"]["text"])
+                assert gnames["main_btn"]["width"] >= gnames["main_btn"]["size_hint_width"] - 1, (width, gnames["main_btn"])
+                assert not gnames["main_btn"]["clipped"] and not gnames["stop_all_btn"]["clipped"], (width, gnames["main_btn"], gnames["stop_all_btn"])
+                assert "1" in w.stop_all_btn.accessibleName() or "1" in w.stop_all_btn.text(), (width, w.stop_all_btn.text(), w.stop_all_btn.accessibleName())
+                real_rows.append({"width": width, "main": gnames["main_btn"]["text"], "stop_all": gnames["stop_all_btn"]["text"], "hidden": guard_snap["hidden"]})
+        finally:
+            b1.source = orig_source
+            w._refresh_top(b1); w._refresh_stop_all_button(); w._fit_top_bar(force=True); w.timer.start(); h.pump(0.12); w.refresh(); h.pump(0.06)
+        after = _top_state(w)
+        assert "main_btn" not in {it["name"] for it in after["items"]} and "stop_all_btn" not in {it["name"] for it in after["items"]}, after["items"]
+        return {"rows": rows, "combinations": len(rows), "issues": issues, "edit_actions_520": edit_actions,
+                "theme_menu_items": theme_items, "real_guard_rows": real_rows, "ext_520": snap520["ext_rect"]}
     finally:
         h.close()
-
 def test_english_direction_and_command_copy():
     "ZH: 检查英文 Order/Bank issue/List Issues 修正、同义方向/反向/固定方向提示、简短方向控件文案与完整提示，同时中文键值保持。 EN: Verify corrected English Order/Bank issue/List Issues copy, consistent forward/reverse/fixed-direction wording, concise direction control labels with full tooltips, while Chinese key values stay intact."
     en_zh = i18n.tr("msg.b114b91547d7")

@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "polar",
+  "name": "深色 · 极光",
+  "name_en": "Dark · Polar",
+  "kind": "dark",
+  "colors": {
+    "bg": "#101E2C",
+    "panel": "#142635",
+    "nav": "#0D1721",
+    "top": "#193047",
+    "border": "#2A435C",
+    "text": "#E0F4FF",
+    "weak": "#A3C3DA",
+    "accent": "#70D7FB",
+    "onAccent": "#072737",
+    "selected": "#1C425B",
+    "ok": "#7DE7C2",
+    "warn": "#FFD17C",
+    "error": "#FF9BA1",
+    "status": "#164C69",
+    "onStatus": "#E4F6FF"
+  }
+}

@@ -22,7 +22,7 @@ def check():
         except Exception: return {"<bad-format>"}
     bph = [k for k in zh if ph(zh[k]) != ph(en.get(k, ""))]
     if bph: report["ok"] = False; report["errors"].append("placeholders differ: " + str(bph[:10]))
-    whitelist = {"ui.welcome.language_label", "ui.language.title", "ui.language.set_zh", "ui.settings.language", "ui.language.set_en"}
+    whitelist = {"ui.welcome.language_label", "ui.language.title", "ui.language.set_zh", "ui.settings.language", "ui.language.set_en", "ui.menu.lang.zh"}
     cjk = [k for k in en if re.search(r"[\u4e00-\u9fff]", en[k]) and k not in whitelist]
     if cjk: report["ok"] = False; report["errors"].append("CJK in en catalog: " + str(cjk[:20]))
     used = set()

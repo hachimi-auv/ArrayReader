@@ -7,10 +7,11 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, QPoint, QPointF, QRect, QRectF, QSize, Signal
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import (QWidget, QPushButton, QToolButton, QMenu, QHBoxLayout, QVBoxLayout,
-                               QApplication, QToolTip, QSizePolicy)
+                               QApplication, QSizePolicy)
 
 from ..i18n import tr as _tr
 from .theme import _mix_hex, icon as theme_icon, tab_palette
+from . import tooltip as _tooltip
 
 # ZH: 活动栏按钮、卡片与页签的几何常量；布局、命中区、溢出计算和绘制共用这一尺寸来源。
 # EN: Shared geometry constants for rail buttons, cards and tabs; layout, hit testing, overflow and painting use this single size source.
@@ -27,6 +28,9 @@ RAIL_HOVER_RADIUS = 4
 CARD_RADIUS = 8
 TAB_RADIUS = 7
 TAB_FLARE = 5
+# ZH: 页签悬停停留多久后显示完整标题提示（交给 TooltipController 自绘，避免原生 QToolTip 透明）。 
+# EN: How long a tab must be hovered before the full-title tip appears (painted by TooltipController to avoid the transparent native QToolTip).
+TAB_TOOLTIP_DELAY_MS = 320
 
 # ZH: 视图按页面索引顺序给出稳定 ID；模型、样式与持久化均不使用翻译文字或可重排索引。
 # EN: Views are given stable IDs in page index order; model, styling and persistence never use translated text or reorderable indices.
@@ -83,6 +87,9 @@ class RailButton(QPushButton):
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setAttribute(Qt.WA_Hover, True)
+        # ZH: 通知提示控制器本控件自行延迟显示页签标题，避免原生/自绘双层提示。 
+        # EN: Tell the tooltip controller this widget shows tab titles with its own delay, preventing native/painted double tips.
+        self.setProperty("ar_custom_tooltip", True)
         self.setMouseTracking(True)
         self._icon_name = str(icon_name or "")
         self.setProperty("icon_name", self._icon_name)
@@ -612,9 +619,11 @@ class _TabStrip(QWidget):
             self.hover_index = idx
             if idx >= 0:
                 title = self._titles[idx] if idx < len(self._titles) else self._title(model.open_ids[idx])
-                QToolTip.showText(self.mapToGlobal(QPoint(pos.x(), self.height())), title, self)
+                # ZH: 换主题/悬停切换由控制器统一处理读数与清理，页签只更新延迟提示内容。 
+                # EN: The controller handles theme/cleanup and reading; the strip only updates the delayed tip content.
+                _tooltip.show_text(self, title, self.mapToGlobal(QPoint(pos.x(), self.height())), delay_ms=TAB_TOOLTIP_DELAY_MS)
             else:
-                QToolTip.hideText()
+                _tooltip.hide_text()
             self.update()
         if (e.buttons() & Qt.LeftButton) and self.press_index >= 0 and self.close_armed < 0:
             d = pos - self.press_pos
@@ -691,7 +700,7 @@ class _TabStrip(QWidget):
         "ZH: 鼠标离开时清除悬停态。 EN: Clear hover state when the mouse leaves."
         self.hover_index = -1
         self.hover_close = -1
-        QToolTip.hideText()
+        _tooltip.hide_text()
         self.update()
         super().leaveEvent(e)
 
@@ -1225,4 +1234,3 @@ class WorkspaceTabs(QWidget):
         if e.type() in (e.Type.WindowActivate, e.Type.WindowDeactivate, e.Type.ActivationChange):
             self.strip.update()
         return res
-

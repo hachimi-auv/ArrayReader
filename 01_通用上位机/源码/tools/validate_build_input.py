@@ -12,11 +12,14 @@ SRC = TOOLS.parent
 ROOT = SRC.parents[1]
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
-from arrayreader.theme_contract import COLOR_KEYS, validate_theme
+from arrayreader.theme_contract import (BUILTIN_THEME_COUNT, BUILTIN_THEME_IDS, COLOR_KEYS,
+                                        validate_theme)
 from arrayreader.brand_contract import missing_brand_files
 from build_paths import version_format_ok
 
-THEMES = ("graphite", "paper", "lavender", "ocean", "contrast", "contrast-light")
+# ZH: 预期内置主题清单来自 theme_contract（14 套），独立于候选目录枚举；缺一套即资源检查失败。 
+# EN: Expected built-in theme IDs come from theme_contract (14) independent of candidate directory enumeration; one missing fails the resource check.
+THEMES = BUILTIN_THEME_IDS
 SOURCE_HELP = ROOT / "10_用户手册" / "帮助索引.json"
 SOURCE_VERSION = SRC / "arrayreader" / "version.py"
 
@@ -88,9 +91,18 @@ def validate_resources(input_dir) -> dict:
             else: got[name] = True
         except Exception as exc:
             bad_themes[name] = ["JSON/file: " + str(exc)]
-    checks["themes_six"] = len(got) == 6
-    if not checks["themes_six"]:
-        errs.append("six valid themes missing; bad=" + json.dumps(bad_themes, ensure_ascii=False)[:800])
+    checks["themes_builtin"] = len(got) == BUILTIN_THEME_COUNT
+    if not checks["themes_builtin"]:
+        errs.append("built-in themes missing/invalid (%d/%d valid); bad=" % (len(got), BUILTIN_THEME_COUNT)
+                    + json.dumps(bad_themes, ensure_ascii=False)[:800])
+    # ZH: 额外主题文件只给警告（自定义扩展可用），但内置 14 套必须齐全且有效。 
+    # EN: Extra theme files only warn (custom extensions stay usable), while all 14 built-in themes must be present and valid.
+    try:
+        extra = sorted(set(p.stem for p in tdir.glob("*.json")) - set(THEMES))
+        if extra:
+            r["warnings"].append("unexpected theme files: " + ", ".join(extra[:12]))
+    except Exception:
+        pass
     brand_missing = missing_brand_files(base / "brand")
     checks["brand_files"] = not brand_missing
     if brand_missing: errs.append("required brand assets missing or empty: " + ", ".join(brand_missing))

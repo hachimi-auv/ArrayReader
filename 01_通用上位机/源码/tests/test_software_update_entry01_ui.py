@@ -106,7 +106,7 @@ def _window(folder, qs, svc, *, suppress_auto=True, width=1366, height=768):
     root = Path(folder)
     fw = FirmwareService(root / "fwcache")
     mgr = ComponentManager(root / "components", trust=CT.TRUST)
-    w = UI.MainWindow(qs, firmware_service=fw, software_service=svc, components_manager=mgr)
+    w = UI.MainWindow(qs, firmware_service=fw, software_service=svc, components_manager=mgr, auto_update_check=not suppress_auto)
     w._cache_root = root / "cache"
     if suppress_auto:
         w._software_auto_checked = True

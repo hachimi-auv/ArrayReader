@@ -68,13 +68,32 @@ def run_selfcheck(report_path=None) -> int:
     # ---- resources | ZH:  -  -  资源
     def c_resources():
         from . import resources
+        from .theme_contract import BUILTIN_THEME_COUNT, BUILTIN_THEME_IDS
+        from .ui.theme import tooltip_palette
         themes = resources.load_themes()
-        assert len(themes) >= 6, f"theme count {len(themes)}"
+        missing = [tid for tid in BUILTIN_THEME_IDS if tid not in themes]
+        assert not missing, f"built-in themes missing: {missing}"
+        assert not resources.THEME_LOAD_ERRORS, f"theme load errors: {resources.THEME_LOAD_ERRORS[:3]}"
+        # ZH: 校验 14 套内置主题的提示配色对比度（普通 ≥4.5，高对比 ≥7）且颜色为不透明 #RRGGBB。 
+        # EN: Verify tooltip palette contrast for all 14 built-in themes (normal >=4.5, high contrast >=7) and opaque #RRGGBB colours.
+        min_ratio = 99.0
+        hc_min = 99.0
+        for tid in BUILTIN_THEME_IDS:
+            data = themes[tid]
+            pal = tooltip_palette(data.get("colors", {}), data.get("kind", ""))
+            target = 7.0 if pal["high_contrast"] else 4.5
+            assert pal["contrast"] >= target, (tid, pal["contrast"], target)
+            assert len(pal["bg"]) == 7 and len(pal["fg"]) == 7 and len(pal["border"]) == 7, (tid, pal)
+            min_ratio = min(min_ratio, pal["contrast"])
+            if pal["high_contrast"]:
+                hc_min = min(hc_min, pal["contrast"])
         for n in ("dialogue.bin", "sim_2x3_both.bin", "sim_24x40_both.bin", "matrix_306.bin"):
             assert (resources.examples_dir() / n).exists(), n
         man = list(resources.manual_dir().glob("*.md"))
         assert len(man) >= 3, len(man)
-        return {"themes": sorted(themes), "manual_md": len(man)}
+        return {"themes": sorted(themes), "theme_count": len(themes), "expected_themes": BUILTIN_THEME_COUNT,
+                "manual_md": len(man), "tooltip_min_contrast": round(min_ratio, 2),
+                "tooltip_hc_min_contrast": round(hc_min, 2)}
     add("resources & themes", c_resources)
 
     # ---- R16 codec | ZH: ---- R16 编解码器
@@ -262,14 +281,15 @@ def run_selfcheck(report_path=None) -> int:
         from PySide6.QtCore import QSettings, QTemporaryDir
         from PySide6.QtWidgets import QApplication
         from .ui.mainwindow import MainWindow
+        from .theme_contract import BUILTIN_THEME_IDS
         td = QTemporaryDir()
         s = QSettings(td.path() + "/ui.ini", QSettings.IniFormat)
-        w = MainWindow(s)
+        w = MainWindow(s, auto_update_check=False, poll_update_close=False)
         w.resize(1280, 780)
         w.show()
         for i in range(3):
             QApplication.processEvents()
-        for th in ("graphite", "paper", "lavender", "ocean", "contrast", "contrast-light", "system"):
+        for th in tuple(BUILTIN_THEME_IDS) + ("system",):
             w._apply_theme(th, persist=False)
             QApplication.processEvents()
             assert not w.grab().isNull()
@@ -280,7 +300,7 @@ def run_selfcheck(report_path=None) -> int:
         w.heat.select(23, 36); w.refresh()
         assert "9.736" in w.hm_value.text()
         w.close()
-        return "window builds; 7 themes; demo values"
+        return "window builds; 14 themes + system; demo values"
     add("window / theme cycle", c_window)
 
     report["tests"] = checks

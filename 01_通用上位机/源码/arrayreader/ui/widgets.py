@@ -77,7 +77,7 @@ class HeatmapWidget(QWidget):
         self.setFocusPolicy(Qt.StrongFocus)
         # ZH: 允许热图在日志展开的 520×360 最小窗口内收缩；底部信息按实际高度重排。
         # EN: Let the heatmap shrink inside the 520×360 minimum window with logs expanded; footer info reflows by actual height.
-        self.setMinimumSize(220, 120)
+        self.setMinimumSize(220, 72)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.codes = None
         self.rows = 0

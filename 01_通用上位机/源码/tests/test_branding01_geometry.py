@@ -40,8 +40,8 @@ def main():
             w._apply_theme(th,persist=False); w._set_page(UI.PAGE_HEAT); pump(.02)
             for lg in LANGS:
                 w.set_language(lg); pump(.03)
-                crit=[w.logo_btn,w.main_btn,w.record_btn,w.theme_btn,w.help_btn,w.search_btn]; inside=all(b.isVisible() and wr(w,b).left()>=0 and wr(w,b).top()>=0 and wr(w,b).right()<=w.width() and wr(w,b).bottom()<=w.height() for b in crit)
-                mb=w.main_btn; pg=wr(w,mb)
+                crit=[w.logo_btn,w.menu_bar,w.search_btn,w.badge,w.cur_label,w.timeline.live_stop_btn]; inside=all(b.isVisible() and wr(w,b).left()>=0 and wr(w,b).top()>=0 and wr(w,b).right()<=w.width() and wr(w,b).bottom()<=w.height() for b in crit)
+                mb=w.timeline.live_stop_btn; pg=wr(w,mb)
                 w._set_page(UI.PAGE_WELCOME); pump(.03)
                 lbs=[w.language_buttons[c] for c in ("zh-CN","en-US")]
                 lang_in=all(lb.isVisible() and lb.width()>0 and wr(w,lb).right()<=w.width() for lb in lbs)
@@ -51,12 +51,14 @@ def main():
                        and 95<=wm.width()<=132 and wm.height()>0 and 1.8<=wm.width()/max(1,wm.height())<=3.2)
                 wmr=wr(w,wm); tr=wr(w,t); sr=wr(w,st)
                 no_overlap=not wmr.intersects(tr) and not wmr.intersects(sr) and wmr.right()<=w.width() and wmr.top()>=0
-                top_ok=(not w.logo_btn.icon().isNull() and w.logo_btn.iconSize().height()==22 and w.logo_btn.text().strip()=="ArrayReader"
-                        and wr(w,w.logo_btn).top()>=0 and wr(w,w.logo_btn).right()<=w.width())
+                # ZH: 新顶栏用 30×30 小品牌图标（无文字），与可展开菜单栏并列，不遮挡品牌菜单；欢迎页仍保留完整 ArrayReader 标题/横标。 EN: The new top bar uses a 30x30 compact brand icon (no text) next to the expandable menu bar without covering it; the welcome page still keeps the full ArrayReader title/wordmark.
+                top_ok=(not w.logo_btn.icon().isNull() and w.logo_btn.iconSize().height()==22 and w.logo_btn.text().strip()==""
+                        and wr(w,w.logo_btn).top()>=0 and wr(w,w.logo_btn).right()<=w.width()
+                        and not wr(w,w.logo_btn).intersects(wr(w,w.menu_bar)) and not wr(w,w.menu_bar).intersects(wr(w,w.search_btn)))
                 title_ok=(not t.wordWrap() and t.text()=="ArrayReader" and t.isVisible())
                 dpr=float(w.devicePixelRatioF()); ok=inside and lang_in and wm_ok and no_overlap and top_ok and title_ok and w.width()==sw and w.height()==sh and b.state=="capturing"
                 row={"size":"%dx%d"%(sw,sh),"theme":th,"lang":lg,"dpr":dpr,"ok":ok,"wordmark":wm.property("brand_asset"),"wordmark_logical":(wm.width(),wm.height()),
-                     "wordmark_expected":expect,"inside":inside,"lang_in":lang_in,"wm_ok":wm_ok,"no_overlap":no_overlap,"top_ok":top_ok,"title_ok":title_ok}
+                     "wordmark_expected":expect,"inside":inside,"lang_in":lang_in,"wm_ok":wm_ok,"no_overlap":no_overlap,"top_ok":top_ok,"title_ok":title_ok,"stop_text":mb.text()}
                 rows.append(row)
                 if not ok: fails.append(row)
                 if (("%dx%d"%(sw,sh)),lg,th,float(scale)) in SHOT:

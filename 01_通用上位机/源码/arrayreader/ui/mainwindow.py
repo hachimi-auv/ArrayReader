@@ -19,13 +19,14 @@ import numpy as np
 from PySide6.QtCore import (Qt, QTimer, QSettings, QPointF, QRectF, QSize, QUrl,
                             QStandardPaths, QEvent, QLocale)
 from PySide6.QtGui import (QAction, QColor, QFont, QKeySequence, QShortcut, QPainter,
-                           QPixmap, QImage, QGuiApplication, QDesktopServices, QIcon, QBrush)
+                           QPixmap, QImage, QGuiApplication, QDesktopServices, QIcon, QBrush, QCursor)
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QGridLayout, QPushButton, QLabel, QFrame, QSplitter, QTreeWidget, QTreeWidgetItem,
     QPlainTextEdit, QTextEdit, QComboBox, QCheckBox, QSlider, QStackedWidget, QScrollArea, QListWidget,
     QListWidgetItem, QFileDialog, QDialog, QLineEdit, QTableWidget, QTableWidgetItem,
     QTextBrowser, QDoubleSpinBox, QSpinBox, QToolButton, QMenu, QHeaderView,
-    QAbstractItemView, QFormLayout, QSizePolicy, QAbstractSpinBox)
+    QAbstractItemView, QFormLayout, QSizePolicy, QAbstractSpinBox, QProgressBar, QMessageBox, QMenuBar,
+    QProxyStyle, QStyle)
 
 from .. import protocol as P
 from .. import r16
@@ -52,6 +53,13 @@ from .workspace import (WorkspaceModel, WorkspaceTabs, RailButton, VIEW_ORDER, V
 from ..version import APP_NAME, APP_VERSION, PROTOCOL_VERSION, ORGANIZATION
 from ..brand_contract import BRAND_SYMBOL, wordmark_for_background
 from .branding import BrandImageCache
+from .update_dialogs import UpdateReadyDialog, format_bytes, format_rate
+from .theme_picker import ThemePicker
+from .theme_transition import ThemeRevealTransition
+from .tooltip import install_tooltip_controller
+from . import workbench_actions as WB
+from .timeline import TimelineWidget
+from ..theme_contract import BUILTIN_THEME_COUNT
 
 
 # ZH: 构造函数若收到 tr() 的带消息-ID 字符串则记录显式绑定；普通用户字符串不会。
@@ -82,6 +90,23 @@ class _BoundQCheckBox(QCheckBox):
 QLabel = _BoundQLabel
 QPushButton = _BoundQPushButton
 QCheckBox = _BoundQCheckBox
+
+
+class _OverflowMenuBarStyle(QProxyStyle):
+    "ZH: 仅在原生菜单栏中把溢出按钮的扩展范围从 12 px 提到与顶栏控件一致的 28 px，使窄屏省略号可见可点；其余绘制沿用 Fusion。 EN: For the native menu bar only, raise the overflow button extent from 12 px to 28 px to match top-bar controls so the narrow-screen ellipsis is visible and clickable; all other drawing stays Fusion."
+
+    def __init__(self, parent=None):
+        super().__init__("Fusion")
+        # ZH: 让样式对象归菜单栏所有，避免 Python/Qt 退出析构顺序导致离屏进程 0xC0000005；由父对象释放而不重复删除。
+        # EN: Parent the style to the menu bar so Python/Qt destruction order cannot crash offscreen shutdown with 0xC0000005; the parent frees it once.
+        if parent is not None:
+            self.setParent(parent)
+
+    def pixelMetric(self, metric, option=None, widget=None):
+        if metric == QStyle.PixelMetric.PM_ToolBarExtensionExtent:
+            return 28
+        return super().pixelMetric(metric, option, widget)
+
 
 PAGE_WELCOME, PAGE_HEAT, PAGE_TREND, PAGE_CAL, PAGE_REC, PAGE_HEALTH, PAGE_DIAG, PAGE_FW, PAGE_HELP, PAGE_EXTENSIONS = range(10)
 PAGE_NAMES = [_tr("msg.79cc871ca992"), _tr("msg.bc43f84d3913"), _tr("msg.376df657e6c7"), _tr("msg.a2ae3ee8e5d2"), _tr("msg.9058a1c2c59e"), _tr("msg.28ff5ffe95bb"), _tr("msg.e0b478941707"), _tr("msg.77cbfc012be0"), _tr("msg.adf465ebf0e6"), _tr("ui.extensions.title")]
@@ -126,7 +151,8 @@ def short_uid(uid_hex: str) -> str:
 class MainWindow(QMainWindow):
     def __init__(self, settings: QSettings | None = None, *, engine: Engine | None = None,
                  firmware_service: FirmwareService | None = None, language: str | None = None,
-                 software_service: SoftwareUpdateService | None = None, components_manager: ComponentManager | None = None):
+                 software_service: SoftwareUpdateService | None = None, components_manager: ComponentManager | None = None,
+                 auto_update_check: bool = True, poll_update_close: bool = True):
         super().__init__()
         self.settings = settings if settings is not None else QSettings(
             QSettings.IniFormat)
@@ -163,7 +189,7 @@ class MainWindow(QMainWindow):
             self.themes = theme_mod.minimal_themes()
             self._theme_resource_problem = ("missing", 0)
             self._theme_resource_warning = _tr("ui.theme.fallback_missing")
-        elif len(self.themes) < 6:
+        elif len(self.themes) < BUILTIN_THEME_COUNT or getattr(resources, "THEME_MISSING", ()):
             self._theme_resource_problem = ("partial", len(self.themes))
             self._theme_resource_warning = _tr("ui.theme.fallback_partial", _0=len(self.themes))
         elif self._theme_resource_errors:
@@ -192,8 +218,41 @@ class MainWindow(QMainWindow):
         self._ext_install_state = {}
         self._disc_sig = None
         self._software_auto_checked = False
+        self._auto_update_check_enabled = bool(auto_update_check)
         self._software_dialog = None
         self._software_chip_sig = None
+        # ZH: 更新安装确认/受控退出状态：记录已提示的资产身份，避免同一会话反复弹框；交接进行中锁定新操作。
+        # EN: Update-install prompt/controlled-exit state: remember prompted asset identities to avoid repeat prompts in one session; lock new actions while handing off.
+        self._update_prompted_identities = set()
+        self._install_exit_in_progress = False
+        self._install_exit_active = False
+        self._install_exit_plan = None
+        self._update_close_request_thread = None
+        self._update_close_timer = None
+        self._update_close_nonce = None
+        self._update_close_prompting = False
+        self._accepted_close_request = None
+        self._update_close_last_identity = None
+        self._update_close_invalidated = None
+        self._update_close_active_dialog = None
+        self._update_close_received_at = None
+        self._update_close_deadline = None
+        self._update_close_confirm_deadline = None
+        self._update_close_timed_out = False
+        self._update_close_confirm_timeout = 35.0
+        self._update_close_total_timeout = 43.0
+        self._update_close_request_max_age = 8.0
+        self._pending_update_exit = None
+        self._install_confirm_prompting = False
+        self._update_lock_enabled = {}
+        self._timeline_override = None
+        self._view_pause_codes = None
+        self._view_pause_meta = None
+        self._media_saved_board = None
+        self._media_saved_view = None
+        self._update_close_app_dir = None
+        self._update_close_target_dir = None
+        self._poll_update_close_enabled = bool(poll_update_close)
         self._component_transfer = None
         self._ext_catalog_generation = 0
         self._ext_install_generation = 0
@@ -255,7 +314,9 @@ class MainWindow(QMainWindow):
                 self._mru_filter_installed = True
         except Exception:
             self._mru_filter_installed = False
+        install_tooltip_controller(self)
         self._apply_theme(self.theme_id, persist=False)
+        self.theme_transition = ThemeRevealTransition(self, apply_theme=self._apply_theme)
         self._load_help_index()
         self._refresh_fw_view()
         self.timer = QTimer(self)
@@ -266,7 +327,12 @@ class MainWindow(QMainWindow):
         self.refresh()
         self._text_bindings = _i18n.end_binding_capture()
         self._bind_page_title(PAGE_TITLES[self.page])
-        QTimer.singleShot(0, self._software_auto_check)
+        if self._auto_update_check_enabled:
+            QTimer.singleShot(0, self._software_auto_check)
+        if self._poll_update_close_enabled:
+            self._update_close_timer = QTimer(self)
+            self._update_close_timer.timeout.connect(self._poll_update_close_request)
+            self._update_close_timer.start(500)
 
     # ------------------------------------------------------------------ UI helpers | ZH: ------------------------------------------------------------------ UI 助手
     def _btn(self, parent, text="", ico=None, tip="", callback=None, role="", checkable=False):
@@ -384,29 +450,51 @@ class MainWindow(QMainWindow):
         outer.setSpacing(0)
 
         # ---- top bar | ZH: ---- 顶栏
+        # ZH: VS Code 式菜单栏：小品牌图标 + 可展开文字菜单 + 命令搜索；右侧只保留窗口布局和真实采集运行保护。
+        # EN: VS Code style menu bar: compact brand icon + text menus + command search; the right side keeps only window layout and real-capture protection.
         self.top = QFrame()
         self.top.setObjectName("top")
         top = QHBoxLayout(self.top)
-        top.setContentsMargins(8, 5, 8, 5)
-        top.setSpacing(5)
-        self.logo_btn = QPushButton(" ArrayReader")
+        top.setContentsMargins(6, 4, 8, 4)
+        top.setSpacing(4)
+        self.logo_btn = QPushButton()
         self.logo_btn.setObjectName("logoButton")
         self.logo_btn.setFlat(True)
         self.logo_btn.setToolTip(_tr("msg.7b4e49131017"))
         self.logo_btn.setAccessibleName(_tr("msg.7b4e49131017"))
         self.logo_btn.setProperty("brand_symbol", "top")
+        self.logo_btn.setProperty("icon_name", "logo")
+        self.logo_btn.setIcon(icon("logo", self.colors.get("text", "#222222")))
+        self.logo_btn.setIconSize(QSize(22, 22))
+        self.logo_btn.setFixedSize(30, 30)
         self.logo_btn.clicked.connect(lambda: self._set_page(PAGE_WELCOME))
         top.addWidget(self.logo_btn)
-        self.badge = self._label(_tr("msg.211357d22f4d"), "badge")
-        self.badge.setToolTip(_tr("msg.694ddcdc9a62"))
+        self.menu_bar = QMenuBar(self.top)
+        self.menu_bar.setNativeMenuBar(False)
+        self.menu_bar.setObjectName("workbenchMenuBar")
+        # ZH: 原生 QMenuBar 溢出按钮默认仅 12 px；以 Fusion 代理样式扩大其命中区域，使 520 宽时可见可点。
+        # EN: The native QMenuBar overflow button defaults to 12 px; a Fusion proxy style enlarges its hit area so it is visible and clickable at 520 width.
+        self._menu_overflow_style = _OverflowMenuBarStyle(self.menu_bar)
+        self.menu_bar.setStyle(self._menu_overflow_style)
+        self.menu_bar.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        self.menu_bar.setMinimumWidth(0)
+        self.menus = {}
+        self.menu_bar_actions = {}
+        for _menu_spec in WB.TOP_MENUS:
+            _menu = WB.build_menu(self, _menu_spec.id)
+            self.menus[_menu_spec.id] = _menu
+            self.menu_bar_actions[_menu_spec.id] = self.menu_bar.addMenu(_menu)
+        top.addWidget(self.menu_bar, 0)
         top.addStretch(1)
         self.search_btn = self._btn(top, _tr("msg.f339b6438fd1"), "search",
                                     _tr("msg.c566fd18de95"), lambda: self._open_palette(), "paletteButton")
-        self.search_btn.setMinimumWidth(150)
+        self.search_btn.setMinimumWidth(44)
         self.search_btn.setMaximumWidth(420)
         self.search_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         top.setStretchFactor(self.search_btn, 1)
         top.addStretch(1)
+        self.badge = self._label(_tr("msg.211357d22f4d"), "badge")
+        self.badge.setToolTip(_tr("msg.694ddcdc9a62"))
         top.addWidget(self.badge)
         self.cur_label = self._label("", "small")
         self.cur_label.setMaximumWidth(280)
@@ -418,6 +506,22 @@ class MainWindow(QMainWindow):
         self.top_version.setVisible(False)
         self.top_version.setMaximumWidth(230)
         top.addWidget(self.top_version)
+        self.side_toggle_btn = QToolButton()
+        self.side_toggle_btn.setObjectName("linkIcon")
+        self.side_toggle_btn.setProperty("icon_name", "panel")
+        self.side_toggle_btn.setIcon(icon("panel", self.colors.get("text", "#222222")))
+        self.side_toggle_btn.setIconSize(QSize(16, 16))
+        self.side_toggle_btn.setFixedSize(28, 28)
+        self.side_toggle_btn.clicked.connect(self._toggle_side)
+        top.addWidget(self.side_toggle_btn)
+        self.output_toggle_btn = QToolButton()
+        self.output_toggle_btn.setObjectName("linkIcon")
+        self.output_toggle_btn.setProperty("icon_name", "log")
+        self.output_toggle_btn.setIcon(icon("log", self.colors.get("text", "#222222")))
+        self.output_toggle_btn.setIconSize(QSize(16, 16))
+        self.output_toggle_btn.setFixedSize(28, 28)
+        self.output_toggle_btn.clicked.connect(self._toggle_log)
+        top.addWidget(self.output_toggle_btn)
         self.main_btn = self._btn(top, _tr("msg.79cc871ca992"), "play", _tr("msg.3d1d2d6aefc5"), self._main_action, "mainAction")
         self.stop_all_btn = QToolButton()
         self.stop_all_btn.setObjectName("stopAll")
@@ -428,13 +532,17 @@ class MainWindow(QMainWindow):
         self.stop_all_btn.setText(_tr("ui.capture.stop_all"))
         self.stop_all_btn.setToolTip(_tr("ui.capture.stop_all_tip"))
         self.stop_all_btn.setAccessibleName(_tr("ui.capture.stop_all"))
-        self.stop_all_btn.clicked.connect(self._show_stop_all_menu)
+        self.stop_all_btn.clicked.connect(lambda: self._show_stop_all_menu(real_only=True))
         top.addWidget(self.stop_all_btn)
-        self.record_btn = self._btn(top, _tr("msg.9058a1c2c59e"), "record", _tr("msg.02b32285aa34"), self._toggle_record)
-        self.theme_btn = self._btn(top, _tr("msg.e848ddd48253"), "palette", _tr("msg.9656266a95ee"), self._open_theme_picker)
-        self.help_btn = self._btn(top, "", "help", _tr("msg.d96a96b619b4"), self._context_help)
+        # ZH: 旧顶栏控件保留属性（供更新锁定/兼容引用）但不再进入顶栏，也不存在主题/帮助迁移项。
+        # EN: Legacy top-bar widgets keep attributes for update locking/compatibility but never enter the top bar; there is no theme/help migration entry.
+        self.record_btn = self._btn(None, _tr("msg.9058a1c2c59e"), "record", _tr("msg.02b32285aa34"), self._toggle_record)
+        self.theme_btn = self._btn(None, _tr("msg.e848ddd48253"), "palette", _tr("msg.9656266a95ee"), self._open_theme_picker)
+        self.theme_btn.setVisible(False)
+        self.help_btn = self._btn(None, "", "help", _tr("msg.d96a96b619b4"), self._context_help)
         self.help_btn.setAccessibleName(_tr("msg.bf939021425b"))
-        self.help_btn.setMinimumWidth(32)
+        self.help_btn.setVisible(False)
+        self.record_btn.setVisible(False)
         self.top_more_btn = QToolButton()
         self.top_more_btn.setObjectName("topMore")
         self.top_more_btn.setProperty("icon_name", "more")
@@ -445,6 +553,7 @@ class MainWindow(QMainWindow):
         self.top_more_btn.setAccessibleName(_tr("ui.top.more_tip"))
         self.top_more_btn.clicked.connect(self._show_top_more_menu)
         self.top_more_btn.setVisible(False)
+        top.addWidget(self.top_more_btn)
         self.top_hidden = set()
         self._top_fit_sig = None
         self._top_search_mode = "full"
@@ -452,7 +561,9 @@ class MainWindow(QMainWindow):
         self._main_bg_mode = "full"
         self._main_bg_state = None
         self._heat_compact = False
-        top.addWidget(self.top_more_btn)
+        self.main_btn.setVisible(False)
+        self.stop_all_btn.setVisible(False)
+        self.top_menu_overflow_seen = []
         outer.addWidget(self.top)
 
         # ---- body | ZH:  -  -  身体
@@ -501,7 +612,7 @@ class MainWindow(QMainWindow):
         self.rail_settings.setCheckable(False)
         self.rail_settings.setIcon(icon("settings", self.colors.get("text", "#222222")))
         self.rail_settings.setToolTip(_tr("msg.07ea2267ad15"))
-        self.rail_settings.clicked.connect(self._open_theme_picker)
+        self.rail_settings.clicked.connect(self._show_gear_menu)
         self._rail_page_buttons = list(self.rail_buttons) + [self.rail_extensions]
         self._rail_priority = [1, 2, 4, 5, 3, 0, 9, 6, 7, 8]
         for page in self._rail_priority:
@@ -566,7 +677,17 @@ class MainWindow(QMainWindow):
         self.side_restore_btn.setVisible(False)
         self.workspace.layout().insertWidget(0, self.side_restore_btn)
         rlay.addWidget(self.workspace)
+        # ZH: 上部分割面板自上而下容纳数据页与共享时间轴：数据页伸展，时间轴按内容取高；欢迎页无任务时时间轴自行隐藏。
+        # EN: The upper splitter stacks the data page above the shared timeline: the page stretches while the timeline keeps its content height; the timeline hides itself on a static welcome page.
+        self.upper_split = QSplitter(Qt.Vertical)
+        self.upper_split.setObjectName("workspaceUpperSplit")
+        self.upper_split.setHandleWidth(3)
+        self.upper_split.setChildrenCollapsible(False)
+        rlay.addWidget(self.upper_split, 1)
+        self.timeline = TimelineWidget(self, right)
 
+        # ZH: vsplit 仍承载上部分割面板、输出区与收起条，保留输出区拖动能力；顺序严格为数据页→时间轴→输出。
+        # EN: vsplit still holds the upper splitter, output panel and collapsed bar, keeping output resizing; the order is strictly data page, timeline, output.
         self.vsplit = QSplitter(Qt.Vertical)
         self.vsplit.setObjectName("vsplit")
         self.vsplit.setHandleWidth(3)
@@ -575,18 +696,24 @@ class MainWindow(QMainWindow):
 
         self.stack = QStackedWidget()
         self.stack.setObjectName("workspaceStack")
-        self.vsplit.addWidget(self.stack)
+        self.upper_split.addWidget(self.stack)
         self._build_pages()
         for _i in range(self.stack.count()):
             _page = self.stack.widget(_i)
             _page.setProperty("workspacePage", True)
             _page.setAttribute(Qt.WA_StyledBackground, True)
+        self.upper_split.addWidget(self.timeline)
+        self.upper_split.setStretchFactor(0, 1)
+        self.upper_split.setStretchFactor(1, 0)
+        self.upper_split.setSizes([480, max(36, self.timeline.sizeHint().height())])
+        self.vsplit.addWidget(self.upper_split)
         self._build_log_panel()
         self.vsplit.setStretchFactor(0, 1)
-        self.vsplit.setSizes([560, 120])
+        self.vsplit.setSizes([560, 120, 0])
 
         self._build_statusbar()
         outer.addWidget(self.statusbar)
+        self._prepare_menu_overflow()
 
     # ------------------------------------------------------------------ sidebar | ZH: ------------------------------------------------------------------ 侧边栏
     def _build_sidebar(self):
@@ -796,10 +923,12 @@ class MainWindow(QMainWindow):
         self.sb_temp.setToolTip(_tr("msg.296ca7eaf617"))
         self.sb_temp.clicked.connect(lambda: self._set_page(PAGE_HEALTH))
         sb.addWidget(self.sb_temp)
+        # ZH: 主题不再常驻底栏；保留隐藏对象仅兼容旧引用/内部文本更新。
+        # EN: Theme is no longer permanent in the status bar; keep a hidden object only for legacy references/internal text updates.
         self.sb_theme = QPushButton(_tr("msg.e848ddd48253"))
         self.sb_theme.setFlat(True)
         self.sb_theme.clicked.connect(self._open_theme_picker)
-        sb.addWidget(self.sb_theme)
+        self.sb_theme.setVisible(False)
         self.statusbar.setFixedHeight(24)
     # ------------------------------------------------------------------ page builders are below (part 2) | ZH: ------------------------------------------------------------------ 页面构建器如下（第 2 部分）
 
@@ -1210,27 +1339,9 @@ class MainWindow(QMainWindow):
         self.rec_info = self._label(_tr("msg.2ba90f28ebcd"), "small")
         self.rec_info.setWordWrap(True)
         v.addWidget(self.rec_info)
-        row = QHBoxLayout()
-        self.rec_play_btn = QPushButton(_tr("msg.21925350deba"))
-        self.rec_play_btn.setEnabled(False)
-        self.rec_play_btn.clicked.connect(self._toggle_replay_play)
-        row.addWidget(self.rec_play_btn)
-        self.rec_slider = QSlider(Qt.Horizontal)
-        self.rec_slider.setRange(0, 1000)
-        self.rec_slider.setEnabled(False)
-        self.rec_slider.valueChanged.connect(self._replay_slider_changed)
-        row.addWidget(self.rec_slider, 1)
-        self.rec_time = self._label("0.000 / 0.000 s", "small")
-        row.addWidget(self.rec_time)
-        row.addWidget(QLabel(_tr("msg.e7d160e94d70")))
-        self.rec_speed = QComboBox()
-        for i, s in enumerate(("0.25", "0.5", "1", "2", "4", "8")):
-            self.rec_speed.addItem(s + "×", float(s))
-        self.rec_speed.setCurrentIndex(2)
-        self.rec_speed.currentIndexChanged.connect(
-            lambda i: setattr(self, "_replay_speed", self.rec_speed.itemData(i) or 1.0))
-        row.addWidget(self.rec_speed)
-        v.addLayout(row)
+        hint = self._label(_tr("ui.rec.timeline_hint"), "small")
+        hint.setWordWrap(True)
+        v.addWidget(hint)
         row = QHBoxLayout()
         for text, cb, tip in (
                 (_tr("msg.a04806901756"), self._export_point_dialog, _tr("msg.1e6811a2ac28")),
@@ -1444,21 +1555,24 @@ class MainWindow(QMainWindow):
         s.sync()
 
     def _bind_shortcuts(self):
+        "ZH: 全局快捷键只注册一次；菜单只显示提示。Ctrl+Tab 循环、Ctrl+W 关闭保留，其余来自统一命令表。 EN: Global shortcuts are registered once and only hinted in menus; Ctrl+Tab cycling and Ctrl+W close remain, the rest come from the shared command table."
         self.shortcuts = []
-        for seq, cb in (("Ctrl+Shift+P", self._open_palette),
-                        ("Ctrl+K, Ctrl+T", self._open_theme_picker),
-                        ("Ctrl+B", self._toggle_side),
-                        ("Ctrl+J", self._toggle_log),
-                        ("F1", self._context_help),
-                        ("Ctrl+,", self._open_theme_picker),
-                        # ZH: VS Code 式页签快捷键；保留既有命令面板、主题、侧栏与输出快捷键。
-                        # EN: VS Code style tab shortcuts while keeping the existing palette, theme, sidebar and output shortcuts.
-                        ("Ctrl+Tab", lambda: self._mru_step(1)),
-                        ("Ctrl+Shift+Tab", lambda: self._mru_step(-1)),
-                        ("Ctrl+PgDown", lambda: self._cycle_visual(1)),
-                        ("Ctrl+PgUp", lambda: self._cycle_visual(-1)),
-                        ("Ctrl+W", self._close_active_view),
-                        ("Ctrl+Shift+T", self._reopen_closed_view)):
+        pairs = []
+        for cid, seq in WB.SHORTCUT_COMMANDS:
+            cmd = WB.COMMANDS.get(cid)
+            if cmd is not None and cmd.callback is not None:
+                pairs.append((seq, lambda c=cmd: c.callback(self)))
+        pairs.extend([
+            ("Ctrl+Tab", lambda: self._mru_step(1)),
+            ("Ctrl+Shift+Tab", lambda: self._mru_step(-1)),
+            ("Ctrl+W", self._close_active_view),
+        ])
+        seen = set()
+        for seq, cb in pairs:
+            key = QKeySequence(seq).toString()
+            if key in seen:
+                continue
+            seen.add(key)
             sc = QShortcut(QKeySequence(seq), self)
             sc.activated.connect(cb)
             self.shortcuts.append(sc)
@@ -1550,6 +1664,12 @@ class MainWindow(QMainWindow):
                (hasattr(fw, "parent") and fw is not None and isinstance(fw.parent(), (QLineEdit, QPlainTextEdit)))
 
     def _apply_theme(self, key: str, persist: bool = True):
+        tr = getattr(self, "theme_transition", None)
+        try:
+            if tr is not None and tr.is_animating():
+                tr.finish()
+        except Exception:
+            pass
         if key not in self.themes and key != "system":
             key = "system"
         self.theme_id = key
@@ -1559,7 +1679,26 @@ class MainWindow(QMainWindow):
         kind = str(data.get("kind", ""))
         qss_colors = dict(c)
         qss_colors["_kind"] = kind
-        self.setStyleSheet(theme_qss(qss_colors))
+        base_qss = theme_qss(qss_colors)
+        menu_qss = (
+            "QMenuBar{background:transparent;color:%(text)s;border:0;padding:0;spacing:0;}"
+            "QMenuBar::item{background:transparent;color:%(text)s;padding:3px 7px;border-radius:4px;}"
+            "QMenuBar::item:selected{background:%(selected)s;color:%(text)s;}"
+            "QMenuBar::item:pressed{background:%(selected)s;}"
+            "QMenuBar::item:disabled{color:%(weak)s;}"
+            "QToolButton#qt_menubar_ext_button{background:%(panel)s;color:%(text)s;border:1px solid %(border)s;border-radius:4px;padding:0px;min-width:26px;min-height:26px;font-weight:600;}"
+            "QToolButton#qt_menubar_ext_button:hover{background:%(selected)s;border:1px solid %(accent)s;}"
+            "QToolButton#qt_menubar_ext_button:pressed{background:%(selected)s;border-color:%(accent)s;}"
+            "QToolButton#qt_menubar_ext_button:focus{border:1px solid %(accent)s;}"
+            "QSplitter#workspaceUpperSplit{background:transparent;}"
+            "QSplitter#workspaceUpperSplit::handle{background:%(border)s;}"
+            "QSplitter#workspaceUpperSplit::handle:hover{background:%(accent)s;}"
+            "QMenu{background:%(panel)s;color:%(text)s;border:1px solid %(border)s;}"
+            "QMenu::item:disabled{color:%(weak)s;}"
+        ) % {"text": c.get("text", "#222222"), "selected": c.get("selected", "#E4F6D4"),
+             "weak": c.get("weak", "#777777"), "panel": c.get("panel", "#FFFFFF"), "border": c.get("border", "#CFCFCF"),
+             "accent": c.get("accent", "#0078D4")}
+        self.setStyleSheet(base_qss + "\n" + menu_qss)
         for b in self.findChildren(QPushButton):
             ic = b.property("icon_name")
             if ic:
@@ -1596,6 +1735,11 @@ class MainWindow(QMainWindow):
                 w.set_theme(c)
             except Exception:
                 pass
+        try:
+            if hasattr(self, "timeline"):
+                self.timeline.apply_theme(c, kind)
+        except Exception:
+            pass
         self.sb_theme.setText(_tr("msg.2c6616edbc70") + str(data.get("name_en", data.get("name", key)) if _i18n.current_language() == "en-US" else data.get("name", key)))
         if persist:
             self.settings.setValue("theme", key)
@@ -1610,11 +1754,17 @@ class MainWindow(QMainWindow):
         dlg = ThemePicker(self, self.theme_id)
         dlg.exec()
         requested_updates = bool(getattr(dlg, "update_requested", False))
-        if dlg.choice:
-            self._apply_theme(dlg.choice)
-        else:
-            self._apply_theme(old, persist=False)
+        choice = getattr(dlg, "choice", None)
         dlg.deleteLater()
+        if choice:
+            # ZH: 用户确认后由固定揭色协调器应用一次并写设置；试色已应用同一主题时按同外观即时完成、不闪回。
+            # EN: On confirm the fixed reveal coordinator applies once and persists; if try-on already shows the same theme it completes instantly with no flash.
+            try:
+                self.theme_transition.apply(str(choice), persist=True)
+            except Exception:
+                self._apply_theme(str(choice), persist=True)
+        elif self.theme_id != old:
+            self._apply_theme(old, persist=False)
         if requested_updates:
             # ZH: 从设置/主题类对话框进入同一个软件更新流程；先关闭临时预览，不复制第二套对话框。
             # EN: Enter the same software-update flow from the settings/theme-style dialog after closing the temporary preview; never duplicate the dialog logic.
@@ -1779,8 +1929,12 @@ class MainWindow(QMainWindow):
         self._workspace_model.clear_history()
         if hasattr(self, "hsplit"):
             self.hsplit.setSizes([260, max(320, self.width() - 280)])
+        upper_h = max(220, self.height() - 240)
+        if hasattr(self, "upper_split"):
+            timeline_h = max(36, self.timeline.sizeHint().height())
+            self.upper_split.setSizes([max(120, upper_h - timeline_h), timeline_h])
         if hasattr(self, "vsplit"):
-            self.vsplit.setSizes([max(220, self.height() - 240), 140])
+            self.vsplit.setSizes([upper_h, 140, 0])
         if hasattr(self, "workspace"):
             self.workspace.refresh()
         self._arrange()
@@ -1915,8 +2069,30 @@ class MainWindow(QMainWindow):
         sb.setMinimumWidth(min(420, width))
         sb.setMaximumWidth(420)
 
+    def _real_guard_state(self):
+        "ZH: 顶栏只在真实板采集/停止运行态显示保护按钮（当前板停止当前板、任一真实板显示停止全部）；仿真采集只走时间轴/菜单。 EN: The top bar shows protection only for real-board capture/stop states (Stop Current for the selected real board, Stop All when any real board is active); simulation capture stays in the timeline/menus."
+        b = self._current_board() if self.engine.boards else None
+        busy = ("capturing", "waiting_first", "starting", "stopping", "stop_unconfirmed")
+        cur_real = bool(b is not None and getattr(b, "source", "") != "sim" and getattr(b, "state", "") in busy)
+        any_real = any(getattr(x, "source", "") != "sim" and getattr(x, "state", "") in busy for x in self.engine.boards.values())
+        return cur_real, any_real
+
+    def _menu_bar_min_width(self):
+        "ZH: 顶栏菜单栏至少容纳文件、编辑与原生溢出入口，极窄时其余菜单进溢出；保证主菜单始终可达。 EN: The top menu bar always fits File, Edit and the native overflow entry; remaining menus move to overflow on narrow widths so the main menus stay reachable."
+        try:
+            fm = self.menu_bar.fontMetrics()
+            total = 0
+            for mid in ("file", "edit"):
+                act = self.menu_bar_actions.get(mid)
+                if act is None:
+                    continue
+                geo = self.menu_bar.actionGeometry(act)
+                total += max(40, (geo.width() if geo.width() > 0 else 0), fm.horizontalAdvance(act.text()) + 24)
+            return int(total + 16)
+        except Exception:
+            return 120
     def _top_fits(self):
-        "ZH: 以布局完成后的真实矩形、按钮所需文本宽度和互不相交判定顶栏是否放得下；不只检查窗口内。 EN: Decide whether the top bar fits from completed layout rectangles, required text widths and pairwise non-intersection; being inside the window alone is not enough."
+        "ZH: 以布局完成后的真实矩形、控件所需宽度和互不相交判定顶栏是否放得下；QMenuBar 允许内部原生溢出，因此只要求其位于顶栏且不与他人重叠。 EN: Decide whether the top bar fits from completed rectangles, required widths and pairwise non-intersection; QMenuBar may overflow natively, so it only needs to stay inside the bar without overlapping others."
         try:
             self.top.layout().activate()
         except Exception:
@@ -1925,17 +2101,20 @@ class MainWindow(QMainWindow):
         if width <= 0 or height <= 0:
             return False
         visible = []
-        for wd in (self.logo_btn, self.search_btn, self.badge, self.cur_label, self.top_version,
-                   self.main_btn, self.stop_all_btn, self.record_btn, self.theme_btn, self.help_btn, self.top_more_btn):
-            if not wd.isVisible():
+        for wd in (self.logo_btn, self.menu_bar, self.search_btn, self.badge, self.cur_label, self.top_version,
+                   self.side_toggle_btn, self.output_toggle_btn, self.main_btn, self.stop_all_btn, self.top_more_btn):
+            if wd is None or not wd.isVisible():
                 continue
             g = wd.geometry()
             if g.left() < 0 or g.top() < 0 or g.right() >= width or g.bottom() >= height:
                 return False
-            required = wd.sizeHint().width()
-            if wd.maximumWidth() < required:
-                required = wd.maximumWidth()
-            if wd.width() + 1 < required:
+            if wd is not self.menu_bar:
+                required = wd.sizeHint().width()
+                if wd.maximumWidth() < required:
+                    required = wd.maximumWidth()
+                if wd.width() + 1 < required:
+                    return False
+            elif wd.width() < max(24, wd.minimumWidth()):
                 return False
             visible.append((wd, g))
         for i in range(len(visible)):
@@ -1944,54 +2123,85 @@ class MainWindow(QMainWindow):
                     return False
         return True
 
+    def _prepare_menu_overflow(self):
+        "ZH: 原生 QMenuBar 溢出按钮使用清晰省略号，具备可点击尺寸、主题样式、Tab 焦点与 Enter/Space 打开能力；菜单项仍由 Qt 原生溢出管理。 EN: The native QMenuBar overflow button uses a legible ellipsis with a clickable size, themed styling, Tab focus and Enter/Space opening; menu entries remain managed by Qt's native overflow."
+        try:
+            ext = self.menu_bar.findChild(QToolButton, "qt_menubar_ext_button")
+        except Exception:
+            ext = None
+        if ext is None:
+            return None
+        if getattr(self, "_menu_ext_button", None) is not ext:
+            self._menu_ext_button = ext
+            ext.setAutoRaise(False)
+            ext.setToolButtonStyle(Qt.ToolButtonTextOnly)
+            ext.setText("…")
+            ext.setFocusPolicy(Qt.StrongFocus)
+            try:
+                QWidget.setTabOrder(self.search_btn, ext)
+                QWidget.setTabOrder(ext, self.side_toggle_btn)
+            except Exception:
+                pass
+        tip = _tr("ui.top.more_tip")
+        if ext.toolTip() != tip:
+            ext.setToolTip(tip)
+        if ext.accessibleName() != tip:
+            ext.setAccessibleName(tip)
+        return ext
+
     def _fit_top_bar(self, force=False):
-        "ZH: 按可用宽度为顶栏分配控件：始终保留来源、目标尾号、停止当前板与固件短入口；依次缩短搜索、隐藏快捷键、把主题/记录/帮助/开始移入“更多”，再退到纯图标搜索；后台采集停止标签仅在实测完整文案放不下时缩为保留目标尾号与 BG 的短文案，完整含义保留在提示与无障碍名。 EN: Allocate top-bar controls by available width: always keep source, target tail, Stop Current and a short firmware entry; shorten search/hide shortcut hints, move Theme/Record/Help/Start into More, then fall back to icon-only search; the background-stop label shrinks to a short form that keeps the target tail and BG only when the measured full text does not fit, with the full meaning kept in tooltip/accessibility."
+        "ZH: 按可用宽度为顶栏分配控件：始终保留小品牌图标、可键盘进入的官方菜单栏、命令搜索、来源/目标与真实采集保护；先缩短搜索、收起窗口布局按钮到更多、再切纯图标搜索；仿真/记录/主题不再进入右上角。 EN: Allocate top-bar controls by width: always keep the compact brand, keyboard-accessible menu bar, command search, source/target and real-capture protection; first shorten search, move layout buttons into More, then use icon-only search; simulation/record/theme never enter the top-right."
         if not hasattr(self, "top_more_btn") or not hasattr(self, "top"):
             return
+        self.menu_bar.setMinimumWidth(self._menu_bar_min_width())
         b = self._current_board() if self.engine.boards else None
         bg = getattr(self, "_main_bg_variants", None)
         main_sig = bg["full"] if bg else self.main_btn.text()
+        cur_real, any_real = self._real_guard_state()
         sig = (self.width(), self.height(), _i18n.current_language(), self.side.isVisible(), self.theme_id,
                self.badge.text(), self.cur_label.text(), main_sig, self.main_btn.isEnabled(),
                self.top_version.text() if self.top_version.isVisible() else "", bool(self.top_version.isVisible()),
-               self.stop_all_btn.text(), self.stop_all_btn.isEnabled(), self.record_btn.text(), self.record_btn.isEnabled(),
-               self.top.width())
+               self.stop_all_btn.text(), self.stop_all_btn.isEnabled(), cur_real, any_real, self.top.width())
         if bg:
             sig = sig + (bg["short"],)
-        if not force and sig == getattr(self, "_top_fit_sig", None):
-            return
         self._top_fit_sig = sig
         fw_visible = bool(b is not None and not self.side.isVisible())
-        self.top_version.setVisible(fw_visible)
-        for wd in (self.logo_btn, self.search_btn, self.badge, self.cur_label, self.main_btn,
-                   self.stop_all_btn, self.record_btn, self.theme_btn, self.help_btn):
+        self.main_btn.setVisible(bool(cur_real))
+        self.stop_all_btn.setVisible(bool(any_real))
+        for wd in (self.logo_btn, self.menu_bar, self.search_btn, self.badge, self.cur_label,
+                   self.side_toggle_btn, self.output_toggle_btn):
             wd.setVisible(True)
+        self.top_version.setVisible(fw_visible)
         self.top_more_btn.setVisible(False)
         self.top_hidden = set()
         self._set_top_search_mode("full")
+        if cur_real and self.width() < 700:
+            # ZH: 极窄且真实板运行时把目标与停止按钮压到最短仍保留尾号和操作；完整信息留在工具提示/状态栏。
+            # EN: On very narrow widths with a real board running, shorten target/stop while keeping the tail and action; full details stay in tooltips/status bar.
+            tail = "#" + str(getattr(b, "uid_hex", ""))[-4:].upper()
+            self.cur_label.setText(tail)
+            self.cur_label.setToolTip(self.engine.board_display(b) + " · " + b.uid_hex)
+            self.main_btn.setText(_tr("ui.capture.stop_current_short", _0=tail))
+            self.main_btn.setAccessibleName(self.main_btn.toolTip() or self.main_btn.text())
         if bg:
-            # ZH: 每次重排从完整后台采集文案开始，再按实测宽度决定是否缩短，避免残留上一次的短标签。
-            # EN: Start each reflow from the full background-acquisition label, then decide by measured width so no stale short label survives a resize.
             self._main_bg_mode = "full"
             self.main_btn.setText(bg["full"])
-        steps = [("search", "short"), ("hide", "theme"), ("hide", "help"), ("hide", "record"),
-                 ("search", "icon"), ("hide", "logo")]
-        if not self._top_fits():
-            for kind, value in steps:
-                if kind == "search":
-                    self._set_top_search_mode(value)
-                else:
-                    target = {"theme": self.theme_btn, "record": self.record_btn,
-                              "logo": self.logo_btn, "help": self.help_btn}.get(value)
-                    if target is not None:
-                        target.setVisible(False)
-                        self.top_hidden.add(value)
-                    self.top_more_btn.setVisible(bool(self.top_hidden))
-                if self._top_fits():
-                    break
+        def _hide_layout(key, wd):
+            wd.setVisible(False)
+            self.top_hidden.add(key)
+            self.top_more_btn.setVisible(True)
+        for kind, value in (("search", "short"), ("layout", "side"), ("layout", "output"), ("hide_top_version", ""), ("search", "icon")):
+            if self._top_fits():
+                break
+            if kind == "search":
+                self._set_top_search_mode(value)
+            elif kind == "layout":
+                _hide_layout(value, self.side_toggle_btn if value == "side" else self.output_toggle_btn)
+            elif kind == "hide_top_version" and self.top_version.isVisible():
+                self.top_version.setVisible(False)
+                self.top_hidden.add("firmware")
+                self.top_more_btn.setVisible(True)
         if bg:
-            # ZH: 对后台采集文案采用严格实测宽度（不靠 1px 容差）；完整文案放不下时改用保留目标尾号与 BG 的短文案。
-            # EN: Require the full background-acquisition label to fit strictly (no 1px tolerance); if it does not, switch to the short form that keeps the target tail and BG.
             full_ok = self.main_btn.width() >= self.main_btn.sizeHint().width() and self._top_fits()
             if not full_ok:
                 self._main_bg_mode = "short"
@@ -2000,40 +2210,39 @@ class MainWindow(QMainWindow):
                     self.top.layout().activate()
                 except Exception:
                     pass
-        self.top_more_btn.setVisible(bool(self.top_hidden))
-        more_tip = _tr("ui.top.more") + " — " + _tr("ui.top.more_tip")
-        self.top_more_btn.setToolTip(more_tip)
-        self.top_more_btn.setAccessibleName(more_tip)
         try:
             self.top.layout().activate()
         except Exception:
             pass
+        self.menu_bar.updateGeometry()
+        try:
+            self._prepare_menu_overflow()
+        except Exception:
+            pass
+        more_tip = _tr("ui.top.more") + " — " + _tr("ui.top.more_tip")
+        self.top_more_btn.setToolTip(more_tip)
+        self.top_more_btn.setAccessibleName(more_tip)
 
     def _build_top_more_menu(self):
-        "ZH: 构建顶栏“更多”菜单，列出被收起但可用的开始、记录、主题与帮助动作。 EN: Build the top-bar More menu listing hidden but available Start, Record, Theme and Help actions."
+        "ZH: 构建顶栏“更多”菜单，仅列出被收起的窗口布局/固件入口；不再迁移主题、记录、帮助或仿真按钮。 EN: Build the top-bar More menu listing only hidden window-layout/firmware entries; never migrate Theme, Record, Help or simulation buttons."
         menu = QMenu(self.top_more_btn)
         menu.setToolTipsVisible(True)
         ink = self.colors.get("text", "#222222")
-        if "logo" in self.top_hidden:
-            act = menu.addAction(icon("logo", ink), _tr("msg.79cc871ca992"))
-            act.triggered.connect(lambda checked=False: self._set_page(PAGE_WELCOME))
-        if "record" in self.top_hidden:
-            act = menu.addAction(icon("record", ink), self.record_btn.text())
-            act.setEnabled(self.record_btn.isEnabled())
-            act.setToolTip(self.record_btn.toolTip())
-            act.triggered.connect(lambda checked=False: self._toggle_record())
-        if "theme" in self.top_hidden:
-            act = menu.addAction(icon("palette", ink), _tr("msg.e848ddd48253"))
-            act.triggered.connect(lambda checked=False: self._open_theme_picker())
-        if "help" in self.top_hidden:
-            act = menu.addAction(icon("help", ink), _tr("msg.bf939021425b"))
-            act.setToolTip(self.help_btn.toolTip())
-            act.triggered.connect(lambda checked=False: self._context_help())
+        if "side" in self.top_hidden:
+            act = menu.addAction(icon("panel", ink), _tr("ui.menu.view.toggle_side"))
+            act.setCheckable(True); act.setChecked(bool(self.side.isVisible()))
+            act.triggered.connect(lambda checked=False: self._toggle_side())
+        if "output" in self.top_hidden:
+            act = menu.addAction(icon("log", ink), _tr("ui.menu.view.toggle_output"))
+            act.setCheckable(True); act.setChecked(bool(self.logframe.isVisible()))
+            act.triggered.connect(lambda checked=False: self._toggle_log())
+        if "firmware" in self.top_hidden:
+            act = menu.addAction(icon("chip", ink), _tr("ui.menu.device.firmware"))
+            act.triggered.connect(lambda checked=False: self._open_current_fw_center())
         if not menu.actions():
             none = menu.addAction(_tr("ui.top.more"))
             none.setEnabled(False)
         return menu
-
     def _show_top_more_menu(self):
         "ZH: 弹出顶栏更多菜单，执行被收起控件的同一动作。 EN: Pop up the top-bar More menu, invoking the same actions as the hidden controls."
         menu = self._build_top_more_menu()
@@ -2070,10 +2279,7 @@ class MainWindow(QMainWindow):
             if need <= remaining:
                 w.setVisible(True)
                 remaining -= need
-        theme_need = max(0, self.sb_theme.sizeHint().width()) + 6
-        if self.width() >= 1000 and theme_need <= remaining:
-            self.sb_theme.setVisible(True)
-            remaining -= theme_need
+        self.sb_theme.setVisible(False)
 
     def _style_workbench_corners(self):
         "ZH: 根据侧栏状态切换活动栏/设备树合并圆角，并在收起时由宿主留出 4px 窄缝。 EN: Toggle merged rail/sidebar corners from sidebar visibility and leave a 4px host gap when the sidebar is collapsed."
@@ -2354,6 +2560,22 @@ class MainWindow(QMainWindow):
             self._update_empty_workspace(self._current_board() if self.engine.boards else None)
         except Exception:
             pass
+        try:
+            WB.refresh_menu_bar(self)
+        except Exception:
+            pass
+        try:
+            if hasattr(self, "timeline"):
+                self.timeline.retranslate()
+        except Exception:
+            pass
+        for btn, tip in ((getattr(self, "side_toggle_btn", None), _tr("ui.menu.view.toggle_side") + " (Ctrl+B)"),
+                         (getattr(self, "output_toggle_btn", None), _tr("ui.menu.view.toggle_output") + " (Ctrl+J)"),
+                         (getattr(self, "logo_btn", None), _tr("msg.7b4e49131017")),
+                         (getattr(self, "top_more_btn", None), _tr("ui.top.more_tip"))):
+            if btn is not None:
+                btn.setToolTip(tip)
+                btn.setAccessibleName(tip)
 
     # ------------------------------------------------------------------ board helpers | ZH: ------------------------------------------------------------------ 董事会帮手
     def _current_board(self):
@@ -2606,6 +2828,8 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ simulators and demos | ZH: ------------------------------------------------------------------ 模拟器和演示
     def _add_sim_preset(self, preset: str):
+        if self._exit_new_work_locked():
+            return
         self._log("INFO", _tr("msg.b63d8b5e42b9"), _tr("msg.3e1bcd5f96ed", _0=preset))
         made = []
         try:
@@ -2651,29 +2875,88 @@ class MainWindow(QMainWindow):
             return
         self._load_demo(d)
 
+    def _snapshot_live_view_for_media(self):
+        "ZH: 进入演示/回放前记录原板与热图位置；仅在从实时上下文进入时保存，切演示/记录不覆盖。 EN: Save the original board and heat-map position before demo/replay; only when entering from live context, so switching demos/records never overwrites it."
+        if self.demo is not None or self.recording is not None:
+            return
+        key = self.selected_key
+        if key and key in self.engine.boards:
+            self._save_board_view_state(key)
+            self._media_saved_board = key
+            self._media_saved_view = dict(self._board_view_state.get(key) or {})
+        else:
+            self._media_saved_board = None
+            self._media_saved_view = None
+
+    def _restore_live_view_after_media(self):
+        "ZH: 退出演示/回放后恢复原板、选点、缩放和色标；后台采集/录制对象未被停止或重建。 EN: Restore the original board, selected point, zoom and colour scale after demo/replay; background captures/recordings are never stopped or rebuilt."
+        key = self._media_saved_board; st = self._media_saved_view
+        self._media_saved_board = None; self._media_saved_view = None
+        self._heat_key = None
+        self._view_pause_codes = None; self._view_pause_meta = None
+        try:
+            if hasattr(self, "timeline"):
+                self.timeline.view_paused = False
+        except Exception:
+            pass
+        if key and key in self.engine.boards:
+            if key != self.selected_key:
+                self.selected_key = key
+                self._controls_key = key
+                self._load_capture_controls(key)
+            if st:
+                self._board_view_state[key] = dict(st)
+            self._restore_board_view_state(key)
+
     def _load_demo(self, d):
+        self._snapshot_live_view_for_media()
         self.recording = None
         self.demo = d
         self.demo_session_i = 0
+        self.replay_playing = False
+        self.replay_t = 0.0; self.replay_index = 0
         self.heat.set_data(d.sessions[0].codes, d.rows, d.cols)
         self._set_page(PAGE_HEAT)
         self._log("INFO", _tr("msg.b7518ad52fb7"), _tr("msg.c0cd7cb4b941", _0=d.title, _1=d.rows, _2=d.cols, _3=len(d.sessions)))
 
+    def _demo_set_session(self, index):
+        "ZH: 切换到指定演示会话/方向（离线静态，不伪造成连续时间轴，不改后台采集）。 EN: Switch to the requested demo session/direction (offline static, never a fake continuous timeline, background capture untouched)."
+        if self.demo is None or not self.demo.sessions:
+            return False
+        try:
+            idx = int(index)
+        except Exception:
+            return False
+        self.demo_session_i = max(0, min(len(self.demo.sessions) - 1, idx))
+        s = self.demo.sessions[self.demo_session_i]
+        self.heat.set_data(s.codes, self.demo.rows, self.demo.cols)
+        self._heat_key = None
+        self._log("INFO", _tr("msg.b7518ad52fb7"), _tr("msg.002e0558e1bc", _0=s.direction_name, _1=s.sid))
+        self.refresh()
+        return True
+
     def _demo_toggle_direction(self):
         if self.demo is None or len(self.demo.sessions) < 2:
             return
-        self.demo_session_i = (self.demo_session_i + 1) % len(self.demo.sessions)
-        s = self.demo.sessions[self.demo_session_i]
-        self.heat.set_data(s.codes, self.demo.rows, self.demo.cols)
-        self._log("INFO", _tr("msg.b7518ad52fb7"), _tr("msg.002e0558e1bc", _0=s.direction_name, _1=s.sid))
+        return self._demo_set_session((self.demo_session_i + 1) % len(self.demo.sessions))
 
     def _exit_replay(self):
+        had_media = self.demo is not None or self.recording is not None
         self.demo = None
         self.recording = None
         self.replay_playing = False
-        self.rec_play_btn.setText(_tr("msg.21925350deba"))
-        self.rec_slider.setEnabled(False)
-        self.rec_play_btn.setEnabled(False)
+        try:
+            self.rec_play_btn.setText(_tr("msg.21925350deba"))
+            self.rec_slider.setEnabled(False)
+            self.rec_play_btn.setEnabled(False)
+        except Exception:
+            pass
+        if had_media:
+            self._restore_live_view_after_media()
+        try:
+            self.timeline.refresh_state()
+        except Exception:
+            pass
         self.refresh()
 
     # ------------------------------------------------------------------ capture actions | ZH: ------------------------------------------------------------------ 捕捉动作
@@ -2692,14 +2975,14 @@ class MainWindow(QMainWindow):
                 "name": self.engine.board_display(board), "label": self._stop_all_target_label(board, kind),
                 "state": board.state, "uid_hex": board.uid_hex}
 
-    def _stop_all_snapshot(self):
-        "ZH: 在菜单打开/动作触发前生成一份完整目标快照；可停止与只报告项分开，只有可停止项计入停止数量。 EN: Capture one complete target snapshot when the menu opens or before an action; actionable and report-only entries are separated, and only actionable entries count as stoppable targets."
+    def _stop_all_snapshot(self, real_only=False):
+        "ZH: 在菜单打开/动作触发前生成一份完整目标快照；可停止与只报告项分开，只有可停止项计入停止数量；real_only 仅用于顶栏真实板保护。 EN: Capture one complete target snapshot when the menu opens or before an action; actionable and report-only entries are separated and only actionable entries count; real_only is only for top-bar real-board protection."
         actionable = []
         report_only = []
-        for kind, board in self._stop_all_targets():
+        for kind, board in self._stop_all_targets(real_only=real_only):
             entry = self._stop_all_target_entry(kind, board)
             (actionable if kind == "stop" else report_only).append(entry)
-        return {"actionable": actionable, "report_only": report_only}
+        return {"actionable": actionable, "report_only": report_only, "real_only": bool(real_only)}
 
     @staticmethod
     def _stop_all_public(snapshot):
@@ -2713,10 +2996,12 @@ class MainWindow(QMainWindow):
         return {(str(e.get("key")), str(e.get("kind")), e.get("token"))
                 for group in ("actionable", "report_only") for e in (snapshot or {}).get(group, [])}
 
-    def _stop_all_targets(self):
-        "ZH: 返回采集状态板卡（保持旧接口）：采集/等待/启动中可发送停止，停止中/未确认只报告而不再发命令。 EN: Return capture-state boards (legacy interface): active/starting captures may receive STOP, while stopping/unconfirmed boards are reported without another command."
+    def _stop_all_targets(self, real_only=False):
+        "ZH: 返回采集状态板卡（保持旧接口）：采集/等待/启动中可发送停止，停止中/未确认只报告而不再发命令；real_only 过滤掉模拟板。 EN: Return capture-state boards (legacy interface): active/starting captures may receive STOP, while stopping/unconfirmed boards are reported without another command; real_only excludes simulated boards."
         rows = []
         for _key, board in list(self.engine.boards.items()):
+            if real_only and getattr(board, "source", "") == "sim":
+                continue
             if board.state in ("capturing", "waiting_first", "starting"):
                 rows.append(("stop", board))
             elif board.state in ("stopping", "stop_unconfirmed"):
@@ -2728,11 +3013,11 @@ class MainWindow(QMainWindow):
         state = STATE_CN.get(board.state, board.state)
         return self.engine.board_display(board) + " · " + str(state)
 
-    def _build_stop_all_menu(self):
-        "ZH: 用同一份打开时快照构建菜单：可停止目标及数量、只报告的停止中/未确认项、一个带快照的批量动作。 EN: Build the menu from one open-time snapshot: stoppable targets/count, report-only stopping/unconfirmed entries and one batch action bound to that snapshot."
+    def _build_stop_all_menu(self, real_only=False):
+        "ZH: 用同一份打开时快照构建菜单：可停止目标及数量、只报告的停止中/未确认项、一个带快照的批量动作；顶栏真实板保护只列真实板。 EN: Build the menu from one open-time snapshot: stoppable targets/count, report-only stopping/unconfirmed entries and one batch action bound to that snapshot; top-bar real protection lists real boards only."
         menu = QMenu(self.stop_all_btn)
         menu.setToolTipsVisible(True)
-        snapshot = self._stop_all_snapshot()
+        snapshot = self._stop_all_snapshot(real_only=real_only)
         self._stop_all_menu_snapshot = snapshot
         actionable = snapshot["actionable"]
         report_only = snapshot["report_only"]
@@ -2760,28 +3045,39 @@ class MainWindow(QMainWindow):
             act.triggered.connect(lambda checked=False, s=snapshot: self._stop_all_captures(s))
         return menu
 
-    def _show_stop_all_menu(self):
-        "ZH: 打开菜单时清掉旧提示并立即取目标快照；菜单动作只使用这份快照，执行前再核对。 EN: Clear any old notice and snapshot targets immediately when opening; the menu action uses only this snapshot and re-validates before acting."
-        if not self.stop_all_btn.isEnabled():
+    def _show_stop_all_menu(self, real_only=False):
+        "ZH: 打开菜单时清掉旧提示并立即取目标快照；顶部真实板保护只停止真实板（real_only），设备菜单的停止全部可覆盖模拟板；动作只使用这份快照，执行前再核对。 EN: Clear any old notice and snapshot targets immediately when opening; top-bar real protection stops real boards only (real_only), while Device → Stop All may cover simulated boards; the action uses only this snapshot and re-validates before acting."
+        if self._install_exit_in_progress:
             return
+        if real_only:
+            if not self.stop_all_btn.isEnabled():
+                return
+        else:
+            ok, why = self._wb_stop_all_guard()
+            if not ok:
+                self._log("WARN", _tr("ui.capture.stop_all"), why)
+                return
         self._stop_all_notice = ""
-        menu = self._build_stop_all_menu()
+        menu = self._build_stop_all_menu(real_only=real_only)
         self._stop_all_menu = menu
-        menu.exec(self.stop_all_btn.mapToGlobal(self.stop_all_btn.rect().bottomLeft()))
+        # ZH: 顶栏真实板保护从按钮下方展开；设备菜单入口（含模拟板）从鼠标位置展开，避免使用隐藏按钮坐标。
+        # EN: Top-bar real protection opens below its button; the Device-menu entry (including simulated boards) opens at the cursor instead of a hidden button position.
+        anchor = self.stop_all_btn.mapToGlobal(self.stop_all_btn.rect().bottomLeft()) if (real_only and self.stop_all_btn.isVisible()) else QCursor.pos()
+        menu.exec(anchor)
         menu.deleteLater()
 
     def _refresh_stop_all_button(self):
         "ZH: 按可停止目标刷新停止全部的数量/启用态/提示与紧凑模式；停止中或未确认只报告，不计入“可停止 N 个”。 EN: Refresh Stop All count/enabled state/tooltip/compact mode from actionable targets; stopping/unconfirmed entries are report-only and never counted as stoppable targets."
         if not hasattr(self, "stop_all_btn"):
             return
-        snapshot = self._stop_all_snapshot()
+        snapshot = self._stop_all_snapshot(real_only=True)
         actionable = snapshot["actionable"]
         report_only = snapshot["report_only"]
         n = len(actionable)
         label = _tr("ui.capture.stop_all")
         full = label + (" (%d)" % n if n else "")
         self.stop_all_btn.setText(full)
-        self.stop_all_btn.setEnabled(bool(n))
+        self.stop_all_btn.setEnabled(bool(n) and not self._install_exit_in_progress)
         self.stop_all_btn.setToolButtonStyle(Qt.ToolButtonIconOnly if self.width() < 1120 else Qt.ToolButtonTextBesideIcon)
         sep = "、" if _i18n.current_language() == "zh-CN" else ", "
         names = sep.join(e["name"] for e in actionable)
@@ -2799,7 +3095,7 @@ class MainWindow(QMainWindow):
     def _stop_all_captures(self, snapshot=None):
         "ZH: 仅对快照仍完全匹配的板卡/会话执行逐板停止并报告请求、失败、未确认；触发前目标集合或会话变化即取消并提示重新确认，不使用新目标补停。 EN: Stop only boards whose keys and sessions still exactly match the snapshot, reporting requested/failed/unconfirmed; any target/session change before triggering cancels the action with a re-confirm notice and never stops newly appeared targets."
         snapshot = self._stop_all_snapshot() if snapshot is None else snapshot
-        current = self._stop_all_snapshot()
+        current = self._stop_all_snapshot(real_only=bool(snapshot.get("real_only", False)))
         if self._stop_all_signature(snapshot) != self._stop_all_signature(current):
             self._stop_all_notice = _tr("ui.capture.stop_all_changed")
             self._last_stop_all_result = []
@@ -2864,6 +3160,8 @@ class MainWindow(QMainWindow):
         return results
 
     def _main_action(self):
+        if self._exit_new_work_locked():
+            return
         b = self._current_board()
         if b is None:
             self._log("WARN", _tr("msg.c3f8933d77a3"), _tr("msg.fe4fb92312c3"))
@@ -2901,6 +3199,8 @@ class MainWindow(QMainWindow):
             self._log("WARN", _tr("msg.c3f8933d77a3"), _tr("msg.fbe9f209d3f4") + msg)
 
     def _toggle_record(self):
+        if self._exit_new_work_locked():
+            return
         b = self._current_board()
         if b is None:
             return
@@ -3187,6 +3487,8 @@ class MainWindow(QMainWindow):
 
     def _fw_download(self, device, target):
         "ZH: 下载+验证在工作线程中运行； UI线程立即返回。\n\nEN: Download+verify runs in a worker thread; the UI thread returns at once."
+        if self._exit_new_work_locked():
+            return
         ver = str(target.get("version") or "?")
         cur = self.fw.download_state.get(ver) or {}
         if cur.get("state") == "downloading":
@@ -3270,6 +3572,10 @@ class MainWindow(QMainWindow):
             elif self.page == -1:
                 self._update_empty_workspace(b)
             self._refresh_statusbar(b)
+            try:
+                self.timeline.refresh_state()
+            except Exception:
+                pass
             self._tick_n += 1
         except Exception as exc:
             try:
@@ -3443,12 +3749,12 @@ class MainWindow(QMainWindow):
                 mtip = _tr("ui.controls.start.disabled.readonly", _0=why)
             else:
                 main_enabled = True; mtip = _tr("msg.3d1d2d6aefc5")
-        self.main_btn.setEnabled(main_enabled)
+        self.main_btn.setEnabled(bool(main_enabled and not self._install_exit_in_progress))
         self.main_btn.setToolTip(mtip)
         self.main_btn.setAccessibleName(mtip or self.main_btn.text())
         rec_on = b is not None and b.recorder is not None
         self.record_btn.setText(_tr("msg.9aa72a2a599b") if rec_on else _tr("msg.9058a1c2c59e"))
-        record_enabled = (not replay) and b is not None and (rec_on or (b.session is not None and b.session.active))
+        record_enabled = (not replay) and (not self._install_exit_in_progress) and b is not None and (rec_on or (b.session is not None and b.session.active))
         # ZH: 仅在门控值变化时更新启用态，避免每个刷新周期无条件撤销控件的样式状态。
         # EN: Update enabled state only when the gating value changes so refreshes never invalidate the control style unconditionally.
         if getattr(self, "_record_enabled_state", None) != record_enabled:
@@ -3695,12 +4001,27 @@ class MainWindow(QMainWindow):
             self.hm_mode_label.setVisible(False)
             self.hm_dir_btn.setVisible(False)
             self.hm_exit_btn.setVisible(False)
-            if b is not None and b.latest_codes is not None and b.rows > 0:
-                dkey = ("live", b.key, b.latest_seq, id(b.latest_codes))
+            # ZH: 暂停查看只冻结热图/时间显示，后台采集与录制继续；不实现回拖缓存，时间轴不可回拖。
+            # EN: Pause View freezes only the displayed heat map/time while background capture and recording continue; no review cache, so the timeline is not seekable.
+            paused_view = bool(getattr(getattr(self, "timeline", None), "view_paused", False))
+            if paused_view and b is not None and b.latest_codes is not None and b.rows > 0:
+                meta = getattr(self, "_view_pause_meta", None)
+                if getattr(self, "_view_pause_codes", None) is None or not isinstance(meta, dict) or meta.get("key") != b.key:
+                    self._view_pause_codes = np.array(b.latest_codes, copy=True)
+                    self._view_pause_meta = {"key": b.key, "seq": b.latest_seq, "us": b.latest_us, "host": b.latest_host}
+            elif not paused_view:
+                self._view_pause_codes = None; self._view_pause_meta = None
+            live_codes = b.latest_codes if b is not None else None
+            live_seq = b.latest_seq if b is not None else None
+            if paused_view and b is not None and getattr(self, "_view_pause_codes", None) is not None:
+                live_codes = self._view_pause_codes
+                live_seq = (self._view_pause_meta or {}).get("seq")
+            if b is not None and live_codes is not None and b.rows > 0:
+                dkey = ("live", b.key, "paused" if paused_view else "live", live_seq, id(live_codes))
                 if getattr(self, "_heat_key", None) != dkey:
                     self._heat_key = dkey
-                    self.heat.set_data(b.latest_codes, b.rows, b.cols)
-                    qc = r16.quality_codes(b.latest_codes)
+                    self.heat.set_data(live_codes, b.rows, b.cols)
+                    qc = r16.quality_codes(live_codes)
                     self._qcounts = np.bincount(qc, minlength=5).tolist()
             elif getattr(self, "_heat_key", None) is not None:
                 self._heat_key = None
@@ -3759,7 +4080,7 @@ class MainWindow(QMainWindow):
         fps = 0.0
         gaps = 0
         if view is None and b is not None:
-            fps = float(len(b.rate_times))
+            fps = 0.0 if bool(getattr(getattr(self, "timeline", None), "view_paused", False)) else float(len(b.rate_times))
             gaps = b.gaps_total
         self.hm_stats.setText(_tr("msg.4127b70954f8", _0=valid, _1=total, _2=r16.format_ohm(peak), _3=fps, _4=gaps))
         self.hm_range.setText(_tr("msg.7776542d7a93", _0=r16.format_ohm(lo), _1=r16.format_ohm(peak), _2=r16.format_ohm(avg)))
@@ -3774,6 +4095,11 @@ class MainWindow(QMainWindow):
             idx = self.recording.index[self.replay_index]
             return (_tr("msg.5ccb039fa89a", _0=self.replay_t, _1=self.recording.duration_s(), _2=idx['seq'], _3=idx['us']))
         if b is not None and b.latest_codes is not None:
+            tl = getattr(self, "timeline", None)
+            meta = getattr(self, "_view_pause_meta", None)
+            if bool(getattr(tl, "view_paused", False)) and isinstance(meta, dict) and meta.get("key") == b.key:
+                return (_tr("msg.44cb1891316a", _0=meta.get("seq"), _1=meta.get("us"), _2=fmt_age(time.monotonic() - float(meta.get("host") or 0.0)))
+                        + " · " + _tr("ui.timeline.live_paused_badge"))
             return (_tr("msg.44cb1891316a", _0=b.latest_seq, _1=b.latest_us, _2=fmt_age(time.monotonic() - b.latest_host)))
         return "—"
 
@@ -4248,6 +4574,7 @@ class MainWindow(QMainWindow):
             self.rec_msg.setText(_tr("msg.2b05f4b464f3") + str(exc))
             self._log("ERROR", _tr("msg.9058a1c2c59e"), _tr("msg.2b05f4b464f3") + str(exc))
             return False
+        self._snapshot_live_view_for_media()
         self.demo = None
         self.recording = rec
         self.replay_t = 0.0
@@ -4297,9 +4624,88 @@ class MainWindow(QMainWindow):
     def _toggle_replay_play(self):
         if self.recording is None:
             return
+        if not self.replay_playing:
+            dur = self.recording.duration_s()
+            if dur > 0 and self.replay_t >= dur - 1e-6:
+                self.replay_t = 0.0
+                self._set_replay_index(0, from_slider=True)
+                self._heat_key = None
         self.replay_playing = not self.replay_playing
         self.replay_last = time.monotonic()
         self.rec_play_btn.setText(_tr("msg.130448bce675") if self.replay_playing else _tr("msg.21925350deba"))
+        try:
+            self.timeline.refresh_state()
+        except Exception:
+            pass
+
+    def _replay_seek_ratio(self, ratio):
+        "ZH: 从时间尺点击/拖动按比例定位记录帧（不改变播放状态）。 EN: Locate a recording frame by fraction from ruler click/drag (playback state unchanged)."
+        rec = self.recording
+        if rec is None:
+            return
+        try:
+            r = max(0.0, min(1.0, float(ratio)))
+        except Exception:
+            return
+        dur = float(rec.duration_s())
+        self.replay_t = r * dur
+        self._set_replay_index(rec.index_at_time(self.replay_t), from_slider=False)
+        self._heat_key = None
+        self.refresh()
+
+    def _replay_step_frame(self, delta):
+        "ZH: 逐帧前后移动并暂停播放；单帧记录保持不动。 EN: Step one frame forward/backward and pause playback; a single-frame record stays put."
+        rec = self.recording
+        if rec is None or rec.n <= 1:
+            return
+        self.replay_playing = False
+        try:
+            self.rec_play_btn.setText(_tr("msg.21925350deba"))
+        except Exception:
+            pass
+        new_idx = max(0, min(rec.n - 1, int(self.replay_index) + int(delta)))
+        self.replay_t = float(rec.time_seconds()[new_idx])
+        self._set_replay_index(new_idx, from_slider=True)
+        self._heat_key = None
+        self.refresh()
+
+    def _replay_jump(self, where):
+        "ZH: 跳到记录首帧或末帧（单帧/空范围不移动）。 EN: Jump to first or last recording frame (no-op for single frame/empty range)."
+        rec = self.recording
+        if rec is None or rec.n <= 1:
+            return
+        self.replay_playing = False
+        try:
+            self.rec_play_btn.setText(_tr("msg.21925350deba"))
+        except Exception:
+            pass
+        if str(where) == "first":
+            self.replay_t = 0.0; idx = 0
+        else:
+            idx = rec.n - 1; self.replay_t = float(rec.duration_s())
+        self._set_replay_index(idx, from_slider=True)
+        self._heat_key = None
+        self.refresh()
+
+    def _replay_set_speed(self, value):
+        "ZH: 设置回放倍速并同步时间轴组合框；不改采集或设备状态。 EN: Set replay speed and synchronise the timeline combo; capture/device state is untouched."
+        try:
+            v = float(value)
+        except Exception:
+            return
+        if v not in (0.25, 0.5, 1.0, 2.0, 4.0, 8.0):
+            return
+        self._replay_speed = v
+        try:
+            idx = self.rec_speed.findData(v)
+            if idx >= 0:
+                self.rec_speed.blockSignals(True)
+                self.rec_speed.setCurrentIndex(idx)
+                self.rec_speed.blockSignals(False)
+            self.replay_last = time.monotonic()
+            self.timeline.refresh_state()
+        except Exception:
+            pass
 
     def _refresh_recent_records(self):
         self.rec_list.clear()
@@ -4528,6 +4934,15 @@ class MainWindow(QMainWindow):
                     self._rail_resize_pending = True
                     QTimer.singleShot(0, self._run_deferred_rail_arrange)
                 return super().eventFilter(obj, ev)
+            # ZH: 溢出按钮聚焦时 Enter/Return/Down 直接打开被收起菜单；Space 由 QToolButton 原生处理。
+            # EN: Enter/Return/Down on the focused overflow button opens the collapsed menu directly; Space stays native to QToolButton.
+            ext = getattr(self, "_menu_ext_button", None)
+            if ext is not None and obj is ext and ev.type() == QEvent.KeyPress and ev.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Down):
+                if ext.isEnabled() and ext.isVisible():
+                    menu = ext.menu()
+                    if menu is not None:
+                        menu.popup(ext.mapToGlobal(ext.rect().bottomLeft()))
+                return True
             # ZH: 纯说明子项不可选中，点击时吞掉按下事件以保持当前板卡选中行。 EN: Pure-info children are not selectable; swallow presses so the current board row keeps selection.
             if obj is self.tree.viewport() and ev.type() == QEvent.MouseButtonPress and ev.button() == Qt.LeftButton:
                 pos = ev.position().toPoint() if hasattr(ev, "position") else ev.pos()
@@ -4723,6 +5138,281 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
 
+    # ------------------------------------------------------------------ workbench commands/menus | ZH: ------------------------------------------------------------------ 工作台命令/菜单
+    def _show_gear_menu(self):
+        "ZH: 左下设置齿轮展开同源菜单：首选项、颜色主题、语言、检查软件更新（不迁移主题按钮）。 EN: Bottom-left gear opens the shared menu: Preferences, Color Theme, Language, Check for Updates (no migrated theme button)."
+        menu = WB.build_gear_menu(self)
+        self._gear_menu = menu
+        menu.exec(self.rail_settings.mapToGlobal(self.rail_settings.rect().bottomLeft()))
+        menu.deleteLater()
+
+    def _open_preferences(self):
+        "ZH: 首选项窗口：语言即时切换、颜色主题与软件更新设置入口共用同一流程。 EN: Preferences dialog: immediate language switch, Color Theme and Software Update Settings share the existing flows."
+        dlg = WB.PreferencesDialog(self)
+        dlg.exec()
+        theme_req = bool(getattr(dlg, "theme_requested", False))
+        upd_req = bool(getattr(dlg, "updates_requested", False))
+        dlg.deleteLater()
+        if theme_req:
+            self._open_theme_picker()
+        if upd_req:
+            self._open_software_updates()
+
+    def _show_about(self):
+        "ZH: 关于对话框显示版本与协议；不访问设备或网络。 EN: About dialog shows version and protocol; no device or network access."
+        msg = _tr("ui.about.text", _0=APP_VERSION, _1=PROTOCOL_VERSION)
+        try:
+            QMessageBox.about(self, _tr("ui.menu.help.about").replace("…", ""), msg)
+        except Exception:
+            self._log("INFO", _tr("ui.menu.help.about"), msg)
+
+    def _wb_goto(self, name):
+        if name in VIEW_PAGE:
+            self._set_page(VIEW_PAGE[name])
+        return False
+
+    def _wb_has_board(self):
+        return self._current_board() is not None
+
+    def _wb_open_firmware(self):
+        b = self._current_board()
+        if b is not None:
+            self._fw_for_board(b)
+        else:
+            self._set_page(PAGE_FW)
+
+    def _wb_open_manual(self):
+        "ZH: 打开帮助页中的使用手册入口（本地离线帮助）。 EN: Open the user manual entry in the local offline Help page."
+        self._load_help_index()
+        self._set_page(PAGE_HELP)
+        try:
+            self.help_search.setText("")
+            self.help_list.setCurrentRow(0)
+            if self.help_list.currentItem() is not None:
+                self._help_selected(self.help_list.currentItem())
+        except Exception:
+            pass
+
+    def _wb_go_guard(self):
+        try:
+            n = len(self._workspace_model.open_ids)
+        except Exception:
+            n = 0
+        return (n > 1, "" if n > 1 else _tr("ui.wb.reason.single_view"))
+
+    def _wb_locate_point(self):
+        "ZH: 跳到热图并聚焦当前测点；不改采集/会话/数据。 EN: Go to the heat map and focus the selected point; capture/session/data stay untouched."
+        self._set_page(PAGE_HEAT)
+        try:
+            self.heat.setFocus()
+            self.heat.update()
+        except Exception:
+            pass
+        return True
+
+    def _wb_timeline_guard(self):
+        tl = getattr(self, "timeline", None)
+        if self.recording is not None or self.demo is not None or (tl is not None and tl.task_active()):
+            return True, ""
+        b = self._current_board()
+        s = getattr(b, "session", None) if b is not None else None
+        if b is not None and s is not None and (getattr(s, "active", False) or getattr(b, "state", "") in ("stopping", "stop_unconfirmed")):
+            return True, ""
+        return False, _tr("ui.wb.reason.no_timeline")
+
+    def _wb_toggle_timeline(self):
+        ok, _why = self._wb_timeline_guard()
+        if not ok:
+            return
+        cur = bool(getattr(self, "timeline", None) and self.timeline.isVisible())
+        self._timeline_override = not cur
+        try:
+            self.timeline.refresh_state()
+        except Exception:
+            pass
+        self._arrange()
+
+    def _wb_inspector_checked(self):
+        return bool(getattr(self, "hm_inspect_scroll", None) is not None and self.hm_inspect_scroll.isVisible())
+
+    def _wb_toggle_inspector(self):
+        self._inspect_override = not self._wb_inspector_checked()
+        self._arrange()
+
+    def _wb_export_guard(self, kind):
+        if self.recording is not None:
+            return True, ""
+        return False, _tr("ui.menu.file.reason.no_record")
+
+    def _text_edit_focus(self):
+        fw = QApplication.focusWidget()
+        if isinstance(fw, (QLineEdit, QPlainTextEdit, QTextEdit, QTextBrowser)):
+            return fw
+        return None
+
+    def _wb_edit_guard(self, kind):
+        "ZH: 编辑菜单按当前焦点提供撤销/重做/剪切/复制/粘贴/全选；热图仅提供复制测点值；其余明确禁用。 EN: Edit menu offers undo/redo/cut/copy/paste/select-all for the focused text widget; the heat map offers Copy Point Value; everything else is disabled with a reason."
+        if kind == "copy_heat":
+            if self.heat is not None and self.heat.codes is not None:
+                return True, ""
+            return False, _tr("ui.wb.reason.no_heat")
+        fw = self._text_edit_focus()
+        if fw is None:
+            return False, _tr("ui.menu.edit.reason.no_text")
+        if isinstance(fw, QLineEdit):
+            editable = not fw.isReadOnly()
+            has_sel = bool(fw.hasSelectedText())
+            has_text = bool(fw.text())
+            undo_ok = bool(fw.isUndoAvailable()) if hasattr(fw, "isUndoAvailable") else True
+            redo_ok = bool(fw.isRedoAvailable()) if hasattr(fw, "isRedoAvailable") else True
+        else:
+            editable = not fw.isReadOnly()
+            cur = fw.textCursor()
+            has_sel = bool(cur.hasSelection())
+            has_text = bool(fw.toPlainText())
+            doc = fw.document()
+            undo_ok = bool(doc.isUndoAvailable())
+            redo_ok = bool(doc.isRedoAvailable())
+        if kind in ("undo",):
+            return (undo_ok and editable, _tr("ui.menu.edit.reason.no_undo") if not undo_ok else _tr("ui.menu.edit.reason.readonly"))
+        if kind in ("redo",):
+            return (redo_ok and editable, _tr("ui.menu.edit.reason.no_redo") if not redo_ok else _tr("ui.menu.edit.reason.readonly"))
+        if kind in ("cut",):
+            if not editable: return False, _tr("ui.menu.edit.reason.readonly")
+            return (has_sel, "" if has_sel else _tr("ui.menu.edit.reason.no_selection"))
+        if kind == "copy":
+            return (has_sel, "" if has_sel else _tr("ui.menu.edit.reason.no_selection"))
+        if kind == "paste":
+            if not editable: return False, _tr("ui.menu.edit.reason.readonly")
+            return True, ""
+        if kind == "select_all":
+            return (has_text, "" if has_text else _tr("ui.menu.edit.reason.no_selection"))
+        return False, _tr("ui.menu.edit.reason.no_text")
+
+    def _wb_edit(self, kind):
+        if kind == "copy_heat":
+            self._wb_copy_heat()
+            return
+        fw = self._text_edit_focus()
+        if fw is None:
+            return
+        try:
+            if kind == "undo": fw.undo()
+            elif kind == "redo": fw.redo()
+            elif kind == "cut": fw.cut()
+            elif kind == "copy": fw.copy()
+            elif kind == "paste": fw.paste()
+            elif kind == "select_all": fw.selectAll()
+        except Exception:
+            pass
+
+    def _wb_copy_heat(self):
+        "ZH: 复制当前热图测点的坐标、原码、阻值与质量；不修改测点或数据。 EN: Copy the selected heat-map point coordinates, raw code, resistance and quality; selection/data stay untouched."
+        try:
+            if self.heat.codes is None:
+                return False
+            r, c = int(self.heat.sel_r), int(self.heat.sel_c)
+            code = int(self.heat.codes[r, c])
+            ohm = float(r16.R16_LUT[code])
+            quality = r16.quality_of(code)
+            text = "R%02d C%02d\tcode=%d\t%s\t%s" % (r + 1, c + 1, code, r16.format_ohm(ohm) if code <= r16.MAX_CODE else "—", quality)
+            cb = QApplication.clipboard()
+            if cb is not None:
+                cb.setText(text)
+            self._log("INFO", _tr("ui.menu.edit.copy_heat"), text)
+            return True
+        except Exception:
+            return False
+
+    def _wb_start_guard(self, kind):
+        if self._exit_new_work_locked():
+            return False, _tr("ui.wb.reason.locked")
+        b = self._current_board()
+        if b is None:
+            return False, _tr("ui.menu.device.reason.no_board")
+        if self.recording is not None or self.demo is not None:
+            return False, _tr("ui.wb.reason.replay")
+        if kind == "real" and getattr(b, "source", "") == "sim":
+            return False, _tr("ui.wb.reason.not_real")
+        if kind == "sim" and getattr(b, "source", "") != "sim":
+            return False, _tr("ui.wb.reason.not_sim")
+        if b.state in ("capturing", "waiting_first", "starting"):
+            return False, _tr("ui.wb.reason.busy")
+        if b.state in ("stopping", "stop_unconfirmed"):
+            return False, _tr("ui.wb.reason.stopping")
+        if b.info is None:
+            return False, _tr("ui.wb.reason.await_info")
+        if not getattr(b, "controllable", False) or b.readonly_reason or b.conflict:
+            why = b.readonly_reason or b.conflict or self._component_reason_text(self._component_reason_code(self._resolve_device(b)))
+            return False, _tr("ui.wb.reason.readonly") + ((": " + why) if why else "")
+        return True, ""
+
+    def _wb_start_capture(self, kind):
+        ok, why = self._wb_start_guard(kind)
+        if not ok:
+            self._log("WARN", _tr("ui.menu.device.start" if kind == "real" else "ui.menu.sim.start"), why)
+            return
+        self._main_action()
+
+    def _wb_stop_guard(self, kind):
+        if self._install_exit_in_progress:
+            return False, _tr("ui.wb.reason.locked")
+        b = self._current_board()
+        if b is None:
+            return False, _tr("ui.menu.device.reason.no_board")
+        if kind == "sim" and getattr(b, "source", "") != "sim":
+            return False, _tr("ui.wb.reason.not_sim")
+        if kind == "real" and getattr(b, "source", "") == "sim":
+            return False, _tr("ui.wb.reason.not_real")
+        if b.state in ("capturing", "waiting_first", "starting"):
+            return True, ""
+        if b.state in ("stopping", "stop_unconfirmed"):
+            return False, _tr("ui.wb.reason.stopping")
+        return False, _tr("ui.menu.device.reason.not_capturing")
+
+    def _wb_stop_selected(self, kind):
+        ok, why = self._wb_stop_guard(kind)
+        if not ok:
+            self._log("WARN", _tr("ui.capture.stop_all"), why)
+            return False
+        b = self._current_board()
+        if b is None:
+            return False
+        try:
+            ok2, msg = self.engine.stop_capture(b.key)
+            if not ok2 and msg:
+                self._log("WARN", _tr("ui.capture.stop_all"), msg)
+            self.refresh()
+            return bool(ok2)
+        except Exception as exc:
+            self._log("ERROR", _tr("ui.capture.stop_all"), str(exc))
+            return False
+
+    def _wb_stop_all_guard(self):
+        if self._install_exit_in_progress:
+            return False, _tr("ui.wb.reason.locked")
+        snap = self._stop_all_snapshot()
+        if snap["actionable"]:
+            return True, ""
+        return False, _tr("ui.capture.stop_all_none")
+
+    def _wb_record_guard(self):
+        if self._exit_new_work_locked():
+            return False, _tr("ui.wb.reason.locked")
+        b = self._current_board()
+        if b is None:
+            return False, _tr("ui.menu.device.reason.no_board")
+        if b.recorder is not None:
+            return True, ""
+        if self.recording is not None or self.demo is not None:
+            return False, _tr("ui.controls.record.disabled.replay")
+        if b.session is not None and b.session.active:
+            return True, ""
+        return False, _tr("ui.controls.record.disabled.no_session")
+
+    def _wb_record_label(self):
+        b = self._current_board()
+        return _tr("msg.9aa72a2a599b") if (b is not None and b.recorder is not None) else _tr("msg.9058a1c2c59e")
     @staticmethod
     def _software_network_cache_blocked(dec):
         "ZH: 远程源有已验证缓存但未授权联网时，缓存可查看但必须提示未联网并禁用下载。\n\nEN: A verified cache from a remote source stays viewable without consent, but network-off is shown and download stays disabled."
@@ -4799,12 +5489,20 @@ class MainWindow(QMainWindow):
             return
         self._software_auto_checked = True
         try:
+            # ZH: GUI 正常冷启动显式标记 startup：每次启动检查一次，不受上次启动 24h 冷却抑制；未授权/无源/无信任仍由服务门禁拦截，同进程并发合并保持不变。
+            # EN: Normal GUI cold start passes startup explicitly: each launch checks once regardless of the previous launch's 24h throttle; consent/source/trust gates still apply and in-process coalescing stays intact.
+            self.software.check_async(manual=False, startup=True)
+        except TypeError:
+            # ZH: 兼容尚未提供 startup 参数的服务替身；正式服务始终支持 startup。
+            # EN: Compatibility with service doubles lacking startup; the real service always supports it.
             self.software.check_async(manual=False)
         except Exception:
             pass
 
     def _open_software_updates(self):
         "ZH: 唯一的软件更新入口流程；对话已打开时复用并激活，不创建第二个窗口。\n\nEN: The single software-update entry flow; reuse and raise the open dialog instead of creating a second window."
+        if self._exit_new_work_locked():
+            return None
         current = getattr(self, "_software_dialog", None)
         if current is not None:
             try:
@@ -4816,11 +5514,16 @@ class MainWindow(QMainWindow):
                 self._software_dialog = None
         dlg = SoftwareUpdatesDialog(self)
         self._software_dialog = dlg
+        install_plan = None
         try:
             dlg.exec()
+            if getattr(dlg, "install_action", False) and getattr(dlg, "verified_plan", None):
+                install_plan = dlg.verified_plan
         finally:
             self._software_dialog = None
             dlg.deleteLater()
+        if not install_plan:
+            self._pending_update_exit = None
         self._refresh_software_chip()
         self._disc_sig = None
         try:
@@ -4828,7 +5531,1201 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
         self.refresh()
+        if install_plan:
+            self._begin_install_exit(install_plan)
         return dlg
+
+    # ------------------------------------------------------------------ update install handoff | ZH: ------------------------------------------------------------------ 更新安装交接
+    def _exit_active_entries(self):
+        "ZH: 列出当前会阻止退出安装的采集/录制板卡；用于确认文案、目标快照与停止范围。 EN: List boards currently blocking exit-and-install; used for confirmation copy, target snapshot and stop scope."
+        out = []
+        for board in list(self.engine.boards.values()):
+            rec = board.recorder is not None
+            if board.state in ("capturing", "waiting_first", "starting", "stopping", "stop_unconfirmed") or rec:
+                out.append({"key": board.key, "name": self.engine.board_display(board),
+                            "state": board.state, "recording": bool(rec),
+                            "sid": int(getattr(getattr(board, "session", None), "sid", 0) or 0),
+                            "board_id": id(board), "boot": getattr(board, "boot", None)})
+        return out
+
+    @staticmethod
+    def _exit_session_key(s):
+        "ZH: 会话身份（对象、SID、启动/端口代次、启动时间）；不包含帧数等会随采集变化的值。 EN: Session identity (object, SID, boot/port generation, start time) excluding values that change during capture such as frame counts."
+        if s is None:
+            return None
+        return {"id": id(s), "sid": int(getattr(s, "sid", 0) or 0),
+                "boot": getattr(s, "boot", None), "owner_port": getattr(s, "owner_port", None),
+                "owner_generation": getattr(s, "owner_generation", None),
+                "started_at": getattr(s, "started_at", None),
+                "started_wall": getattr(s, "started_wall", None),
+                "active": bool(getattr(s, "active", False))}
+
+    @staticmethod
+    def _exit_recorder_key(b):
+        "ZH: 录制身份（写入器对象与其目录）；更换录制器或目录都视为录制更换。 EN: Recording identity (writer object and its directory); replacing either counts as a recording change."
+        rw = getattr(b, "recorder", None)
+        if rw is None:
+            return None
+        return {"id": id(rw), "dir": str(getattr(rw, "dir", getattr(b, "recording_dir", "")) or "")}
+
+    def _exit_target_snapshot(self):
+        "ZH: 冻结全部在线板卡的身份、连接代次、启动标识、会话、录制与录制目录；用于确认前冻结及停止/保存期间复核。 EN: Freeze every online board identity, connection generations, boot, session, recording and recording dir for pre-confirmation freezing and stop/save rechecks."
+        snap = {}
+        for key, b in list(self.engine.boards.items()):
+            ports = {}
+            try:
+                port_items = sorted((getattr(b, "ports", {}) or {}).items(), key=lambda kv: str(kv[0]))
+            except Exception:
+                port_items = []
+            for role, pid in port_items:
+                p = self.engine.ports.get(pid)
+                ports[str(role)] = {"pid": pid, "generation": getattr(p, "generation", None),
+                                    "closed": bool(getattr(p, "closed", False))}
+            snap[key] = {"id": id(b), "uid": getattr(b, "uid_hex", None),
+                         "source": getattr(b, "source", None), "boot": getattr(b, "boot", None),
+                         "model": getattr(b, "model", None), "ports": ports,
+                         "session": self._exit_session_key(getattr(b, "session", None)),
+                         "recorder": self._exit_recorder_key(b),
+                         "recording_dir": str(getattr(b, "recording_dir", "") or "")}
+        return snap
+
+    def _exit_targets_valid(self, frozen, phase="pre"):
+        "ZH: 校验冻结目标。pre：板卡集合/连接代次/启动标识/会话/录制必须与确认时完全一致；stopping/post：允许原会话停止、原录制关闭，但禁止重连、新板、新会话、新录制或录制器更换。 EN: Validate frozen targets. pre: board set/connection generations/boot/session/recording must exactly match confirmation; stopping/post: original sessions may stop and original recordings close, but reconnect, new boards, new sessions, new recordings or recorder replacement are refused."
+        try:
+            old = (frozen or {}).get("snapshot") or {}
+            cur = self._exit_target_snapshot()
+        except Exception as exc:
+            return False, "snapshot failed: " + str(exc)
+        if set(cur) != set(old):
+            added = sorted(str(x) for x in (set(cur) - set(old)))
+            removed = sorted(str(x) for x in (set(old) - set(cur)))
+            return False, "board set changed (added=%s removed=%s)" % (added, removed)
+        for key in old:
+            o = old[key]; n = cur[key]
+            for field in ("id", "uid", "source", "boot", "model", "ports"):
+                if n.get(field) != o.get(field):
+                    return False, "%s %s changed" % (key, field)
+            osess = o.get("session"); nsess = n.get("session")
+            if phase == "pre":
+                if nsess != osess:
+                    return False, "%s session/active state changed" % key
+                if n.get("recorder") != o.get("recorder"):
+                    return False, "%s recording changed" % key
+                if o.get("recorder") is not None and n.get("recording_dir") != o.get("recording_dir"):
+                    return False, "%s recording path changed" % key
+            else:
+                if osess is None:
+                    if nsess is not None:
+                        return False, "%s new session started" % key
+                else:
+                    if nsess is None:
+                        return False, "%s session vanished" % key
+                    for field in ("id", "sid", "boot", "owner_port", "owner_generation", "started_at", "started_wall"):
+                        if nsess.get(field) != osess.get(field):
+                            return False, "%s session changed (%s)" % (key, field)
+                orec = o.get("recorder"); nrec = n.get("recorder")
+                if orec is None:
+                    if nrec is not None:
+                        return False, "%s new recording started" % key
+                elif nrec is not None and nrec != orec:
+                    return False, "%s recording replaced" % key
+        return True, ""
+
+    def _freeze_exit_targets(self):
+        "ZH: 在弹确认框或开始退出前冻结目标、活动条目与录制写入器；后续所有 STOP、保存与提交都只针对此快照。 EN: Freeze targets, active entries and recorder writers before a confirmation dialog or exit; all later STOPs, saving and commits are checked against this snapshot."
+        snap = self._exit_target_snapshot()
+        entries = self._exit_active_entries()
+        recs = {}
+        for key, b in list(self.engine.boards.items()):
+            rw = getattr(b, "recorder", None)
+            if rw is not None:
+                recs[key] = rw
+        return {"snapshot": snap, "entries": entries, "recorders": recs}
+
+    def _firmware_busy(self):
+        "ZH: 检查实际固件任务与下载/准备/校验/写入/安装各阶段；同时检查 download_state、任务/阶段属性、线程/任务对象与忙标志。 EN: Check actual firmware tasks and download/prepare/verify/write/install stages via download_state, task/stage attributes, thread/task objects and busy flags."
+        fw = getattr(self, "fw", None)
+        if fw is None:
+            return False, ""
+        busy_states = {"downloading", "connecting", "preparing", "verifying", "writing", "installing",
+                       "erasing", "flashing", "programming", "committing", "rebooting", "updating",
+                       "starting", "busy", "active", "in_progress", "in-progress"}
+        def state_busy(value):
+            if not isinstance(value, str):
+                return False
+            return value.strip().lower().replace(" ", "_") in busy_states
+        def obj_active(obj):
+            if obj is None or obj is False:
+                return False
+            if obj is True:
+                return True
+            if state_busy(obj):
+                return True
+            for name in ("is_alive", "isRunning", "isActive"):
+                fn = getattr(obj, name, None)
+                if callable(fn):
+                    try:
+                        if fn():
+                            return True
+                    except Exception:
+                        pass
+            for name in ("running", "busy", "active"):
+                try:
+                    if getattr(obj, name, False) is True:
+                        return True
+                except Exception:
+                    pass
+            for name in ("state", "phase", "stage", "status"):
+                try:
+                    if state_busy(getattr(obj, name, None)):
+                        return True
+                except Exception:
+                    pass
+            return False
+        def dict_busy(rec, where):
+            if isinstance(rec, dict):
+                for k in ("state", "phase", "stage", "status"):
+                    if state_busy(rec.get(k)):
+                        return where + "=" + str(rec.get(k))
+                for k in ("task", "thread", "worker", "job", "handle"):
+                    if obj_active(rec.get(k)):
+                        return where + "." + k
+            elif state_busy(rec):
+                return where + "=" + str(rec)
+            elif obj_active(rec):
+                return where
+            return ""
+        ds = getattr(fw, "download_state", None)
+        if isinstance(ds, dict):
+            for ver, rec in list(ds.items()):
+                detail = dict_busy(rec, "download_state[%s]" % ver)
+                if detail:
+                    return True, detail
+        for attr in ("download_state", "install_state", "write_state", "task_state", "update_state",
+                     "firmware_state", "state", "phase", "stage", "status"):
+            try:
+                val = getattr(fw, attr, None)
+            except Exception:
+                continue
+            if attr == "download_state" and isinstance(val, dict):
+                continue
+            detail = dict_busy(val, attr)
+            if detail:
+                return True, detail
+        for attr in ("busy", "is_busy", "downloading", "writing", "installing", "preparing", "verifying"):
+            try:
+                val = getattr(fw, attr, None)
+            except Exception:
+                continue
+            if val is True:
+                return True, attr
+            if callable(val):
+                try:
+                    if val() is True:
+                        return True, attr + "()"
+                except Exception:
+                    pass
+        for attr in ("active_task", "current_task", "install_task", "write_task", "firmware_task", "task",
+                     "task_obj", "_task", "_thread", "_download_thread", "_install_thread", "_write_thread",
+                     "worker", "_worker"):
+            try:
+                obj = getattr(fw, attr, None)
+            except Exception:
+                continue
+            if obj_active(obj):
+                return True, attr
+        return False, ""
+
+    @staticmethod
+    def _recorder_finished(rw):
+        "ZH: 录制写入器是否已完全收尾（线程结束、清单完成、文件关闭）；用于等待真实落盘。 EN: Whether a recorder has fully finished (writer thread ended, manifest complete, files closed); used to wait for real flushing."
+        try:
+            th = getattr(rw, "_thread", None)
+            if th is not None and hasattr(th, "is_alive") and th.is_alive():
+                return False
+            man = getattr(rw, "manifest", None)
+            if isinstance(man, dict) and man.get("status") not in (None, "complete"):
+                return False
+            if hasattr(rw, "closed") and not getattr(rw, "closed", False):
+                return False
+        except Exception:
+            return False
+        return True
+
+    def _exit_new_work_locked(self):
+        "ZH: 确认/等待/交接期间禁止开始新的采集、录制、设备/模拟板或固件下载等冲突操作；停止与已开始的后台记录不被新入口启动。 EN: Block new conflicting capture/recording/device-or-simulator/firmware-download actions while confirming, waiting or handing off; stopping existing work is not started by new entries."
+        return bool(self._install_exit_in_progress or self._update_close_prompting or
+                    getattr(self, "_install_confirm_prompting", False) or
+                    getattr(self, "_pending_update_exit", None) is not None)
+
+
+    def _handoff_module(self):
+        "ZH: 延迟载入安装交接模块；缺少时返回 None 而不执行任何安装动作。 EN: Lazily load the install handoff module; return None without any install action when unavailable."
+        try:
+            from .. import update_handoff as mod
+            return mod
+        except Exception:
+            return None
+
+    def _verify_update_plan(self, plan):
+        "ZH: 安装前复核；优先使用已载入交接层的校验函数，缺失时明确失败而不是放行。 EN: Pre-install re-verification; use the handoff layer validator and fail closed when unavailable."
+        try:
+            from .. import update_handoff as uh
+        except Exception as exc:
+            raise RuntimeError("install handoff verification unavailable: " + str(exc)) from exc
+        if hasattr(uh, "verify_install_plan"):
+            return uh.verify_install_plan(self.software, plan)
+        fn = getattr(uh, "build_install_plan", None)
+        if fn is None:
+            raise RuntimeError("install handoff verification unavailable")
+        path = plan.get("installer_path") or plan.get("path") or ""
+        cache_dir = plan.get("cache_dir") or (Path(self._cache_root) / "software_downloads")
+        fresh = fn(self.software, path, cache_dir=cache_dir)
+        if not fresh.get("identity") or str(fresh.get("identity")) != str(plan.get("identity", "")):
+            raise ValueError("install plan identity changed")
+        return fresh
+
+    def _launch_update_handoff(self, plan):
+        "ZH: 调用独立启动器（等待原 PID 退出后再交互启动安装器）；测试可替换此方法。 EN: Call the independent launcher (waits for this PID to exit, then starts the installer interactively); tests may replace this method."
+        try:
+            from .. import update_launcher as ul
+        except Exception as exc:
+            raise RuntimeError("update launcher unavailable: " + str(exc)) from exc
+        fn = getattr(ul, "launch_update_handoff", None)
+        if fn is None:
+            raise RuntimeError("update launcher entry unavailable")
+        cache_dir = plan.get("cache_dir") or (Path(self._cache_root) / "software_downloads")
+        kwargs = {"pid": os.getpid(), "cache_dir": cache_dir}
+        try:
+            info = fn(plan, **kwargs)
+        except TypeError:
+            info = fn(plan, os.getpid(), self._cache_root)
+        if isinstance(info, dict):
+            if info.get("ok") is False:
+                raise RuntimeError(str(info.get("error") or "launcher failed"))
+            return info
+        return {"ok": True, "result": info}
+
+    def _show_install_error(self, message: str):
+        "ZH: 显示安装交接失败原因（日志 + 可见消息框）；测试可替换以记录而不弹模态框。 EN: Show install handoff failure (log + visible message box); tests may replace it to record without a modal."
+        try:
+            self._log("ERROR", _tr("ui.update.title"), message)
+        except Exception:
+            pass
+        try:
+            QMessageBox.warning(self, _tr("ui.update.title"), message)
+        except Exception:
+            pass
+
+    def _confirm_install_ready(self, dialog, plan, *, manual=False):
+        "ZH: 显示一次“更新已准备好”确认；弹窗前冻结目标，确认后再校验版本、固件与快照，任一变化都取消并要求重新确认。 EN: Show the single “Update is ready” confirmation; freeze targets before the dialog and recheck version, firmware and snapshot after confirmation, cancelling and requiring fresh confirmation on any change."
+        self._pending_update_exit = None
+        try:
+            fresh = self._verify_update_plan(plan)
+        except Exception as exc:
+            msg = _tr("ui.update.install_recheck_failed", _0=str(exc))
+            try:
+                if dialog is not None:
+                    dialog._verified_plan = None
+                    if hasattr(dialog, "btn_install"):
+                        dialog.btn_install.setEnabled(False)
+                    dialog._download["phase"] = "failed"
+                    dialog._download["message"] = msg
+                    dialog._set_display_text("status", dialog._state_text(dialog._dec) + "\n" + msg, dialog.status.setText)
+            except Exception:
+                pass
+            self._log("ERROR", _tr("ui.update.title"), msg)
+            return "later"
+        current_v = str(getattr(self.software, "host_version", APP_VERSION))
+        target_v = str(fresh.get("version") or ((self._active_update_target() or {}).get("version") or ""))
+        if str(fresh.get("current_version", current_v)) != current_v:
+            msg = _tr("ui.update.exit.version_changed")
+            self._show_install_error(msg)
+            return "later"
+        busy, fw_detail = self._firmware_busy()
+        if busy:
+            self._show_install_error(self._exit_failure_message("firmware_busy", fw_detail))
+            return "later"
+        frozen = self._freeze_exit_targets()
+        entries = list(frozen.get("entries") or [])
+        unconf0 = [e["name"] for e in entries if e.get("state") == "stop_unconfirmed"]
+        if unconf0:
+            self._show_install_error(_tr("ui.update.exit.blocked_stop_unconfirmed", _0=", ".join(unconf0)))
+            return "later"
+        warning = ""
+        if entries:
+            labels = []
+            for e in entries:
+                label = str(e.get("name") or e.get("key") or "?")
+                if e.get("recording"):
+                    label += " · " + _tr("ui.update.recording_tag")
+                labels.append(label)
+            warning = _tr("ui.update.install_ready.active", _0=", ".join(labels))
+        dlg = UpdateReadyDialog(self, current_version=current_v, target_version=target_v, active_warning=warning)
+        self._install_confirm_prompting = True
+        try:
+            dlg.exec()
+            choice = str(getattr(dlg, "choice", "later") or "later")
+        finally:
+            self._install_confirm_prompting = False
+            try:
+                dlg.deleteLater()
+            except Exception:
+                pass
+        ident = str(fresh.get("identity") or fresh.get("asset_sha256") or "")
+        if choice == "folder":
+            self._open_plan_folder(fresh)
+            choice = "later"
+        if choice != "install":
+            if ident:
+                self._update_prompted_identities.add(ident)
+            return "later"
+        if ident:
+            self._update_prompted_identities.add(ident)
+        # ZH: 确认后、发出任何 STOP 前再次校验版本、固件与冻结目标。 EN: After confirmation and before any STOP, recheck version, firmware and frozen targets.
+        try:
+            fresh2 = self._verify_update_plan(fresh)
+        except Exception as exc:
+            self._show_install_error(_tr("ui.update.install_recheck_failed", _0=str(exc)))
+            return "later"
+        current_v2 = str(getattr(self.software, "host_version", APP_VERSION))
+        if str(fresh2.get("current_version", current_v2)) != current_v2:
+            self._show_install_error(_tr("ui.update.exit.version_changed"))
+            return "later"
+        busy, fw_detail = self._firmware_busy()
+        if busy:
+            self._show_install_error(self._exit_failure_message("firmware_busy", fw_detail))
+            return "later"
+        valid, detail = self._exit_targets_valid(frozen, "pre")
+        if not valid:
+            self._show_install_error(self._exit_failure_message("target_changed", detail))
+            return "later"
+        unconf = [e["name"] for e in self._exit_active_entries() if e.get("state") == "stop_unconfirmed"]
+        if unconf:
+            self._show_install_error(_tr("ui.update.exit.blocked_stop_unconfirmed", _0=", ".join(unconf)))
+            return "later"
+        self._pending_update_exit = {"snapshot": frozen.get("snapshot") or {},
+                                     "entries": entries,
+                                     "recorders": dict(frozen.get("recorders") or {}),
+                                     "identity": ident, "frozen_at": time.monotonic()}
+        return "install"
+
+    def _open_plan_folder(self, plan):
+        "ZH: 打开已核验更新资产所在目录（仅打开文件夹，不执行文件）。 EN: Open the folder containing the verified update asset (never execute it)."
+        p = str(plan.get("installer_path") or plan.get("path") or "")
+        if not p:
+            return
+        try:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(p).parent)))
+        except Exception:
+            pass
+
+    def _active_update_target(self):
+        try:
+            return (self.software.decision(self.components.installed_versions()) or {}).get("target")
+        except Exception:
+            return None
+
+    def _set_update_lock(self, locked: bool):
+        "ZH: 交接期间禁用开始/记录/设备/批量停止/时间轴入口并记住原启用态，防止确认后又启动新操作；错误中止时恢复并由刷新纠正。 EN: Disable start/record/device/batch-stop/timeline entries during handoff while remembering prior enabled states, so no new work starts after confirmation; restore on abort and let refresh correct."
+        locked = bool(locked)
+        names = ("main_btn", "stop_all_btn", "record_btn", "btn_connect_serial", "tl_play", "tl_record", "tl_stop", "timeline")
+        if locked:
+            prev = {}
+            for name in names:
+                wd = getattr(self, name, None)
+                if wd is None:
+                    continue
+                try:
+                    prev[name] = bool(wd.isEnabled())
+                except Exception:
+                    pass
+                try:
+                    wd.setEnabled(False)
+                except Exception:
+                    pass
+            self._update_lock_enabled = prev
+        else:
+            prev = getattr(self, "_update_lock_enabled", {}) or {}
+            for name in names:
+                wd = getattr(self, name, None)
+                if wd is None:
+                    continue
+                try:
+                    wd.setEnabled(bool(prev.get(name, True)))
+                except Exception:
+                    pass
+            self._update_lock_enabled = {}
+        self._install_exit_in_progress = locked
+
+    def _abort_install_exit(self, message: str):
+        "ZH: 中止退出并安装：撤销锁定与冻结、恢复入口、记录原因并显示可见错误；不关闭软件也不启动安装器。 EN: Abort exit-and-install: release lock and frozen state, restore entries, log the reason and show a visible error without closing the app or starting the installer."
+        self._install_exit_in_progress = False
+        self._install_exit_active = False
+        self._install_exit_plan = None
+        self._pending_update_exit = None
+        self._install_confirm_prompting = False
+        self._update_close_prompting = False
+        self._accepted_close_request = None
+        self._update_close_invalidated = None
+        self._update_close_active_dialog = None
+        self._update_close_received_at = None
+        self._update_close_deadline = None
+        self._update_close_confirm_deadline = None
+        self._update_close_timed_out = False
+        self._set_update_lock(False)
+        try:
+            self._refresh_software_chip()
+            self._refresh_top(self._current_board())
+            self.refresh()
+        except Exception:
+            pass
+        self._show_install_error(message)
+
+    def _persist_exit_state(self):
+        "ZH: 两条退出路径共用的持久化步骤：写工作区、几何与设备选择并 sync，随后显式检查写入异常与 QSettings.status；失败返回 (False, 说明)，成功返回 (True, "")。 EN: Shared persistence step for both exit paths: write workspace, geometry and selected board, sync, then explicitly check write errors and QSettings.status; returns (False, detail) on failure and (True, "") on success."
+        try:
+            self.settings.setValue("workspace/state", json.dumps(self._workspace_model.snapshot(), ensure_ascii=False))
+            self.settings.setValue("geometry", self.saveGeometry())
+            self.settings.setValue("ui/selected_board_key", self.selected_key or "")
+            self.settings.sync()
+            status = self.settings.status()
+            try:
+                no_error = QSettings.NoError
+            except Exception:
+                no_error = None
+            if no_error is None:
+                try:
+                    no_error = QSettings.Status.NoError
+                except Exception:
+                    no_error = 0
+            if status != no_error:
+                return False, "QSettings status: " + str(status)
+            return True, ""
+        except Exception as exc:
+            return False, type(exc).__name__ + ": " + str(exc)
+
+    def _exit_failure_message(self, status, detail=""):
+        "ZH: 把公共退出流程状态映射为可见的中英文原因。 EN: Map shared exit status to a visible bilingual reason."
+        suffix = (" — " + str(detail)) if detail else ""
+        if status == "target_changed":
+            return _tr("ui.update.exit.blocked_target_changed") + suffix
+        if status == "firmware_busy":
+            return _tr("ui.update.exit.blocked_firmware") + suffix
+        if status == "unconfirmed":
+            return _tr("ui.update.exit.blocked_stop_unconfirmed", _0=str(detail or "?"))
+        if status in ("stop_timeout", "timeout"):
+            return _tr("ui.update.exit.blocked_stop_timeout", _0=str(detail or _tr("ui.update.close_request.reason.timeout")))
+        if status == "stop_failed":
+            return _tr("ui.update.exit.blocked_stop_failed", _0=str(detail or "?"))
+        if status == "save_failed":
+            return _tr("ui.update.exit.blocked_recording_save", _0=str(detail or "?"))
+        if status == "settings_save":
+            return _tr("ui.update.exit.blocked_settings_save", _0=str(detail or "?"))
+        return _tr("ui.update.exit.blocked_target_changed") + suffix
+
+    @staticmethod
+    def _external_decline_reason(status):
+        "ZH: 公共退出流程失败状态 → 安装器回执原因。 EN: Map shared exit failure status to an installer ack reason."
+        return {"target_changed": "target_changed", "firmware_busy": "firmware_busy",
+                "timeout": "timeout", "stop_timeout": "timeout",
+                "unconfirmed": "device_busy", "stop_failed": "device_busy",
+                "save_failed": "save_failed", "settings_save": "save_failed"}.get(status, "device_busy")
+
+    def _wait_for_exit_release(self, frozen, timeout_s, *, deadline=None):
+        "ZH: 处理事件并等待已冻结目标停止与录制落盘；每轮复核目标、固件与总时限。不强制杀进程/线程、不删记录。返回 (状态, 说明)。 EN: Process events while waiting for frozen targets to stop and recordings to flush; recheck targets, firmware and overall deadline every iteration. Never kills processes/threads or deletes records. Returns (status, detail)."
+        stop_deadline = time.monotonic() + float(timeout_s)
+        while True:
+            try:
+                QApplication.processEvents()
+            except Exception:
+                pass
+            now = time.monotonic()
+            still_ok, why, why_detail = self._external_close_guard()
+            if not still_ok:
+                return "request_invalid", why
+            if deadline is not None and now >= deadline:
+                return "timeout", ""
+            valid, detail = self._exit_targets_valid(frozen, "stopping")
+            if not valid:
+                return "target_changed", detail
+            busy, fw_detail = self._firmware_busy()
+            if busy:
+                return "firmware_busy", fw_detail
+            active = self._exit_active_entries()
+            unconf = [e["name"] for e in active if e.get("state") == "stop_unconfirmed"]
+            if unconf:
+                return "unconfirmed", ", ".join(unconf)
+            pending_recs = []
+            for key, rw in (frozen.get("recorders") or {}).items():
+                if rw is None:
+                    continue
+                if not self._recorder_finished(rw):
+                    err = getattr(rw, "error", None)
+                    if not err:
+                        pending_recs.append(str(key))
+            if not active and not pending_recs:
+                break
+            if now >= stop_deadline:
+                names = [str(e.get("name") or e.get("key")) for e in active] + pending_recs
+                return "timeout", ", ".join(names)
+            time.sleep(0.01)
+        still_ok, why, why_detail = self._external_close_guard()
+        if not still_ok:
+            return "request_invalid", why
+        valid, detail = self._exit_targets_valid(frozen, "post")
+        if not valid:
+            return "target_changed", detail
+        busy, fw_detail = self._firmware_busy()
+        if busy:
+            return "firmware_busy", fw_detail
+        bad = []
+        for key, rw in (frozen.get("recorders") or {}).items():
+            if rw is None:
+                continue
+            err = getattr(rw, "error", None)
+            overflow = bool(getattr(rw, "overflow", False))
+            man = getattr(rw, "manifest", None)
+            integ = man.get("integrity") if isinstance(man, dict) else None
+            if err or overflow or not self._recorder_finished(rw) or (isinstance(integ, dict) and integ and not integ.get("ok", False)):
+                bad.append(str(key))
+        if bad:
+            return "save_failed", ", ".join(bad)
+        return "ok", ""
+
+    def _stop_and_wait_targets(self, frozen, *, deadline=None):
+        "ZH: 按冻结目标逐个发出 STOP（每次前复核），等待停止与录制真实落盘；任何漂移/固件忙/停止失败/超时立即返回。 EN: Issue STOP for frozen targets one by one with checks before each, then wait for real stop and recorder flush; any drift, firmware busy, stop failure or timeout returns immediately."
+        still_ok, why, why_detail = self._external_close_guard()
+        if not still_ok:
+            return "request_invalid", why
+        valid, detail = self._exit_targets_valid(frozen, "pre")
+        if not valid:
+            return "target_changed", detail
+        busy, fw_detail = self._firmware_busy()
+        if busy:
+            return "firmware_busy", fw_detail
+        if deadline is not None and time.monotonic() >= deadline:
+            return "timeout", ""
+        unconf = [e["name"] for e in self._exit_active_entries() if e.get("state") == "stop_unconfirmed"]
+        if unconf:
+            return "unconfirmed", ", ".join(unconf)
+        problems = []
+        for e in list(frozen.get("entries") or []):
+            still_ok, why, why_detail = self._external_close_guard()
+            if not still_ok:
+                return "request_invalid", why
+            valid, detail = self._exit_targets_valid(frozen, "stopping")
+            if not valid:
+                return "target_changed", detail
+            busy, fw_detail = self._firmware_busy()
+            if busy:
+                return "firmware_busy", fw_detail
+            if deadline is not None and time.monotonic() >= deadline:
+                return "timeout", ""
+            unconf_now = [x["name"] for x in self._exit_active_entries() if x.get("state") == "stop_unconfirmed"]
+            if unconf_now:
+                return "unconfirmed", ", ".join(unconf_now)
+            key = e["key"]
+            b = self.engine.boards.get(key)
+            if b is None:
+                return "target_changed", "board missing: " + str(key)
+            s = getattr(b, "session", None)
+            need_stop = (s is not None and getattr(s, "active", False)) or b.state == "starting" or getattr(b, "recorder", None) is not None
+            if need_stop and b.state != "stopping":
+                try:
+                    ok, msg = self.engine.stop_capture(key)
+                except Exception as exc:
+                    ok, msg = False, str(exc)
+                if not ok:
+                    b2 = self.engine.boards.get(key)
+                    s2 = getattr(b2, "session", None) if b2 is not None else None
+                    still_busy = bool((s2 is not None and getattr(s2, "active", False)) or getattr(b2, "recorder", None) is not None or getattr(b2, "state", "") == "starting")
+                    if still_busy:
+                        problems.append(str(e.get("name") or key) + ": " + str(msg))
+        if problems:
+            return "stop_failed", "; ".join(problems)
+        return self._wait_for_exit_release(frozen, getattr(self, "_exit_stop_timeout", 8.0), deadline=deadline)
+
+    def _commit_exit_targets(self, frozen, *, deadline=None):
+        "ZH: 两条入口共用的提交前步骤：停止/落盘 → 复核固件与目标 → 持久化一次 → 再复核固件/目标/总时限/活动项。返回 (状态, 说明)。 EN: Shared pre-commit steps for both entries: stop/flush → recheck firmware and targets → persist once → recheck firmware/targets/deadline/activity. Returns (status, detail)."
+        still_ok, why, why_detail = self._external_close_guard()
+        if not still_ok:
+            return "request_invalid", why
+        status, detail = self._stop_and_wait_targets(frozen, deadline=deadline)
+        if status != "ok":
+            return status, detail
+        busy, fw_detail = self._firmware_busy()
+        if busy:
+            return "firmware_busy", fw_detail
+        valid, detail = self._exit_targets_valid(frozen, "post")
+        if not valid:
+            return "target_changed", detail
+        if deadline is not None and time.monotonic() >= deadline:
+            return "timeout", ""
+        still_ok, why, why_detail = self._external_close_guard()
+        if not still_ok:
+            return "request_invalid", why
+        ok, detail = self._persist_exit_state()
+        if not ok:
+            return "settings_save", detail
+        busy, fw_detail = self._firmware_busy()
+        if busy:
+            return "firmware_busy", fw_detail
+        valid, detail = self._exit_targets_valid(frozen, "post")
+        if not valid:
+            return "target_changed", detail
+        if deadline is not None and time.monotonic() >= deadline:
+            return "timeout", ""
+        still_ok, why, why_detail = self._external_close_guard()
+        if not still_ok:
+            return "request_invalid", why
+        active = self._exit_active_entries()
+        if active:
+            names = ", ".join(str(e.get("name") or e.get("key") or "?") for e in active)
+            return "target_changed", "active targets after save: " + names
+        return "ok", ""
+
+    def _begin_install_exit(self, plan):
+        "ZH: 用户确认后受控退出并交接安装：复核资产/版本 → 使用确认时冻结的目标（直接调用则即时冻结）→ 固件/目标/版本校验 → 锁定新操作 → 停止/落盘 → 持久化一次 → 再校验 → 启动独立启动器 → 关闭窗口。失败保留软件并给出可见原因。 EN: Controlled exit and installer handoff after confirmation: re-verify asset/version → use targets frozen at confirmation (or freeze now on direct call) → validate firmware/targets/version → lock new actions → stop/flush → persist once → recheck → start independent launcher → close window. Failures keep the app open with a visible reason."
+        if self._install_exit_in_progress or self._install_exit_active:
+            return False
+        pending = self._pending_update_exit
+        self._pending_update_exit = None
+        try:
+            fresh = self._verify_update_plan(plan)
+        except Exception as exc:
+            self._show_install_error(_tr("ui.update.install_recheck_failed", _0=str(exc)))
+            return False
+        current_v = str(getattr(self.software, "host_version", APP_VERSION))
+        if str(fresh.get("current_version", current_v)) != current_v:
+            self._show_install_error(_tr("ui.update.exit.version_changed"))
+            return False
+        ident = str(fresh.get("identity") or fresh.get("asset_sha256") or "")
+        if pending is not None:
+            if str(pending.get("identity") or "") != ident:
+                self._abort_install_exit(_tr("ui.update.exit.blocked_target_changed"))
+                return False
+            frozen = {"snapshot": pending.get("snapshot") or {},
+                      "entries": list(pending.get("entries") or []),
+                      "recorders": dict(pending.get("recorders") or {})}
+        else:
+            frozen = self._freeze_exit_targets()
+        busy, fw_detail = self._firmware_busy()
+        if busy:
+            self._abort_install_exit(self._exit_failure_message("firmware_busy", fw_detail))
+            return False
+        valid, detail = self._exit_targets_valid(frozen, "pre")
+        if not valid:
+            self._abort_install_exit(self._exit_failure_message("target_changed", detail))
+            return False
+        unconf = [e["name"] for e in self._exit_active_entries() if e.get("state") == "stop_unconfirmed"]
+        if unconf:
+            self._abort_install_exit(_tr("ui.update.exit.blocked_stop_unconfirmed", _0=", ".join(unconf)))
+            return False
+        self._install_exit_plan = fresh
+        self._set_update_lock(True)
+        try:
+            self.sb_update.setText(_tr("ui.update.exit.pending"))
+        except Exception:
+            pass
+        try:
+            status, detail = self._commit_exit_targets(frozen, deadline=None)
+        except Exception as exc:
+            self._abort_install_exit(_tr("ui.update.exit.launch_failed", _0=str(exc)))
+            return False
+        if status != "ok":
+            self._abort_install_exit(self._exit_failure_message(status, detail))
+            return False
+        current_now = str(getattr(self.software, "host_version", APP_VERSION))
+        if str(fresh.get("current_version", current_now)) != current_now:
+            self._abort_install_exit(_tr("ui.update.exit.version_changed"))
+            return False
+        try:
+            info = self._launch_update_handoff(fresh)
+        except Exception as exc:
+            self._abort_install_exit(_tr("ui.update.exit.launch_failed", _0=str(exc)))
+            return False
+        self._install_exit_active = True
+        try:
+            self._log("INFO", _tr("ui.update.title"), _tr("ui.update.exit.launcher_started"))
+        except Exception:
+            pass
+        QTimer.singleShot(0, self._close_for_update)
+        return True
+
+    def _close_for_update(self):
+        "ZH: 启动器拉起后关闭唯一主窗口，让原进程真正退出；不抢在 launcher 等待前强制退出。 EN: Close the main window after the launcher starts so this process truly exits; never force-exit before the launcher observes the PID exit."
+        try:
+            self.close()
+        except Exception:
+            pass
+
+    def _ack_update_close_request(self, req, status: str, reason: str = "") -> bool:
+        "ZH: 向安装器写回新协议 ack（waiting/exiting/declined）；exiting 只在安全收尾与持久化后写入，declined 必须带原因。 EN: Write new-protocol ack to the installer (waiting/exiting/declined); exiting only after safe shutdown and persistence, declined always with a reason."
+        mod = self._handoff_module()
+        fn = getattr(mod, "ack_close_request", None) if mod is not None else None
+        if fn is None:
+            return False
+        kwargs = {"pid": os.getpid()}
+        if self._update_close_app_dir:
+            kwargs["app_dir"] = self._update_close_app_dir
+        if self._update_close_target_dir:
+            kwargs["target_app_dir"] = self._update_close_target_dir
+        try:
+            fn(req, status, reason, **kwargs)
+            return True
+        except Exception as exc:
+            try:
+                self._log("ERROR", _tr("ui.update.title"), "close ack failed: " + str(exc))
+            except Exception:
+                pass
+            return False
+
+    def _decline_external_close(self, req, reason: str, detail: str = ""):
+        "ZH: 新协议拒绝退出：仅在本轮请求仍有效时写 declined+明确原因；若请求已撤销或被替换则转为失效处理，绝不向新请求写旧 declined。随后撤销锁定与冻结状态、显示原因并继续运行。 EN: Decline new-protocol close only while this round is still valid, writing declined with an explicit reason; if the request was withdrawn or replaced, switch to invalidation and never write an old declined into a new request. Then release lock/frozen state, show the reason and keep running."
+        if getattr(self, "_accepted_close_request", None) is not None:
+            still_ok, why, why_detail = self._external_close_guard()
+            if not still_ok:
+                self._invalidate_external_close(why, why_detail)
+                return
+        self._update_close_prompting = False
+        self._pending_update_exit = None
+        self._install_confirm_prompting = False
+        self._install_exit_in_progress = False
+        self._install_exit_active = False
+        self._install_exit_plan = None
+        self._accepted_close_request = None
+        self._update_close_invalidated = None
+        self._update_close_active_dialog = None
+        self._update_close_received_at = None
+        self._update_close_deadline = None
+        self._update_close_confirm_deadline = None
+        self._update_close_timed_out = False
+        self._ack_update_close_request(req, "declined", reason)
+        self._set_update_lock(False)
+        try:
+            self._refresh_software_chip()
+            self._refresh_top(self._current_board())
+            self.refresh()
+        except Exception:
+            pass
+        known = ("recording", "device_busy", "save_failed", "user_cancelled", "capture_active", "firmware_busy", "target_changed", "timeout")
+        reason_key = "ui.update.close_request.reason." + str(reason or "")
+        reason_text = _tr(reason_key) if str(reason or "") in known else str(reason or detail or "?")
+        if detail and str(reason or "") not in ("user_cancelled",):
+            reason_text += (": " + str(detail)) if detail not in reason_text else ""
+        self._show_install_error(_tr("ui.update.close_request.declined", _0=reason_text))
+
+    def _bind_external_close_request(self, req):
+        "ZH: 将当前外部请求绑定为一轮已受理请求，记录原始请求、规范化身份与本机轮次；后续确认、STOP、等待、保存和 exiting 只对这一轮有效。 EN: Bind the current external request as one accepted round, recording the original request, canonical identity and local round; confirmation, STOP, waiting, saving and exiting apply only to this round."
+        mod = self._handoff_module()
+        identity = None
+        fn = getattr(mod, "close_request_identity", None) if mod is not None else None
+        if fn is not None:
+            try:
+                identity = fn(req)
+            except Exception:
+                identity = None
+        if not isinstance(identity, dict):
+            identity = {"nonce": str((req or {}).get("nonce") or ""),
+                        "target_app_dir": str((req or {}).get("target_app_dir") or ""),
+                        "pid": (req or {}).get("pid"), "pids": list((req or {}).get("pids") or []),
+                        "requested_utc": str((req or {}).get("requested_utc") or "")}
+        self._accepted_close_request = {"request": dict(req or {}), "identity": identity,
+                                        "nonce": str((req or {}).get("nonce") or ""),
+                                        "bound_at": time.monotonic()}
+        self._update_close_last_identity = identity
+        return self._accepted_close_request
+
+    def _accepted_external_close_state(self):
+        "ZH: 专门核对已受理外部请求是否仍指向本轮：读取当前请求文件（不走首次受理/去重/8s 期限），比较 nonce、目标目录、本机 PID 与原始请求身份。返回 (状态, 说明, 当前请求)。 EN: Dedicated liveness check for the accepted external request: read the current request file (not the initial acceptance/dedupe/8s path) and compare nonce, target folder, own PID and original request identity. Returns (state, detail, current_request)."
+        accepted = getattr(self, "_accepted_close_request", None)
+        if not accepted:
+            return "none", "", None
+        mod = self._handoff_module()
+        inspect_fn = getattr(mod, "inspect_close_request_current", None) if mod is not None else None
+        identity_fn = getattr(mod, "close_request_identity", None) if mod is not None else None
+        if inspect_fn is None or identity_fn is None:
+            return "unavailable", "close request current-inspection API unavailable", None
+        kw = {"pid": os.getpid()}
+        if self._update_close_app_dir:
+            kw["app_dir"] = self._update_close_app_dir
+        target = self._update_close_target_dir
+        if not target and hasattr(mod, "default_target_app_dir"):
+            try:
+                target = mod.default_target_app_dir()
+            except Exception:
+                target = None
+        if target:
+            kw["target_app_dir"] = target
+        try:
+            status, current = inspect_fn(**kw)
+        except Exception as exc:
+            return "invalid", type(exc).__name__ + ": " + str(exc), None
+        if status != "valid" or not isinstance(current, dict):
+            return str(status or "invalid"), "", None
+        try:
+            current_identity = identity_fn(current)
+        except Exception as exc:
+            return "invalid", str(exc), None
+        if current_identity != accepted.get("identity"):
+            return "replaced", "", current
+        # ZH: 身份相等后再显式核对 nonce、目标目录与本机 PID，避免仅凭同名文件或摘要误判。 EN: After identity equality, explicitly recheck nonce, target folder and own PID so a same-named file or digest alone cannot validate the round.
+        if str(current.get("nonce") or "").strip() != str(accepted.get("nonce") or "").strip():
+            return "replaced", "", current
+        if target and not mod.dirs_equal(current.get("target_app_dir"), target):
+            return "foreign_target", "", current
+        own_pid = os.getpid()
+        pid0 = current.get("pid")
+        pids = current.get("pids") or []
+        if not (pid0 == 0 or own_pid == 0 or pid0 == own_pid or own_pid in pids or 0 in pids):
+            return "other_pid", "", current
+        return "valid", "", current
+
+    @staticmethod
+    def _external_invalidation_reason(state, detail=""):
+        "ZH: 已受理请求失效状态 → 可见原因键。 EN: Accepted-request invalidation state to a visible reason key."
+        return {"missing": "request_withdrawn", "foreign_target": "request_replaced",
+                "other_pid": "request_replaced", "replaced": "request_replaced",
+                "invalid": "request_invalid", "unavailable": "request_invalid"}.get(str(state or ""), "request_invalid")
+
+    def _accepted_external_close_valid(self):
+        "ZH: 已受理外部请求专用检查：返回 (是否仍有效, 原因键, 说明)；未受理外部请求时返回 (True, '', '')，因此不影响应用内更新路径。 EN: Dedicated check for an accepted external request: returns (still_valid, reason_key, detail); with no accepted external request it returns (True, '', ''), so the in-app update path is unaffected."
+        accepted = getattr(self, "_accepted_close_request", None)
+        if not accepted:
+            return True, "", ""
+        state, detail, _current = self._accepted_external_close_state()
+        if state in ("valid", "none"):
+            return True, "", ""
+        return False, self._external_invalidation_reason(state, detail), detail
+
+    def _mark_external_close_invalid(self, reason, detail=""):
+        "ZH: 记录失效原因并自动撤下仍打开的旧确认框；不写任何回执、不停止目标。 EN: Record the invalidation reason and auto-dismiss any open old confirmation dialog; writes no ack and stops no target."
+        reason = str(reason or "request_invalid")
+        if not self._update_close_invalidated:
+            self._update_close_invalidated = reason
+        dlg = getattr(self, "_update_close_active_dialog", None)
+        if dlg is not None:
+            try:
+                dlg.reject()
+            except Exception:
+                try:
+                    active = QApplication.activeModalWidget()
+                    if active is not None:
+                        active.reject()
+                except Exception:
+                    pass
+        return reason
+
+    def _external_close_guard(self):
+        "ZH: 外部请求守卫：非本轮有效请求时标记失效并返回 (False, 原因键, 说明)；无已受理外部请求时返回 (True, '', '') 供内部路径复用。 EN: External-round guard: on an invalid accepted round it marks invalidation and returns (False, reason_key, detail); with no accepted external request it returns (True, '', '') so internal paths can reuse it."
+        ok, reason, detail = self._accepted_external_close_valid()
+        if ok:
+            return True, "", ""
+        self._mark_external_close_invalid(reason, detail)
+        return False, reason, detail
+
+    def _invalidate_external_close(self, reason=None, detail=""):
+        "ZH: 旧确认失效：不写任何旧回执（waiting/exiting/declined 均不写），清除绑定与锁，保留窗口与仍在运行的目标（已停止的不重启、剩余的不再 STOP），显示原因。 EN: Invalidate an old confirmation: write no old ack of any kind, clear binding/lock, keep the window and still-running targets (stopped targets are not restarted and remaining ones receive no STOP), and show the reason."
+        reason = str(reason or self._update_close_invalidated or "request_invalid")
+        accepted = getattr(self, "_accepted_close_request", None)
+        if accepted is not None:
+            mod = self._handoff_module()
+            clear_fn = getattr(mod, "clear_close_ack_for_round", None) if mod is not None else None
+            if clear_fn is not None:
+                try:
+                    kw = {"app_dir": self._update_close_app_dir} if self._update_close_app_dir else {}
+                    clear_fn(accepted.get("request") or {}, **kw)
+                except Exception:
+                    pass
+        self._accepted_close_request = None
+        self._update_close_invalidated = None
+        self._update_close_active_dialog = None
+        self._update_close_prompting = False
+        self._pending_update_exit = None
+        self._install_confirm_prompting = False
+        self._install_exit_in_progress = False
+        self._install_exit_active = False
+        self._install_exit_plan = None
+        self._update_close_received_at = None
+        self._update_close_deadline = None
+        self._update_close_confirm_deadline = None
+        self._update_close_timed_out = False
+        self._set_update_lock(False)
+        try:
+            self._refresh_software_chip()
+            self._refresh_top(self._current_board())
+            self.refresh()
+        except Exception:
+            pass
+        known = ("request_withdrawn", "request_replaced", "request_invalid", "target_changed")
+        reason_key = "ui.update.close_request.reason." + str(reason)
+        reason_text = _tr(reason_key) if str(reason) in known else str(reason)
+        if detail and str(detail) not in reason_text:
+            reason_text += ": " + str(detail)
+        try:
+            self._log("WARN", _tr("ui.update.close_request.title"), _tr("ui.update.close_request.invalidated", _0=reason_text))
+        except Exception:
+            pass
+        self._show_install_error(_tr("ui.update.close_request.invalidated", _0=reason_text))
+
+    def _poll_update_close_request(self):
+        "ZH: 500ms 轮询：已受理外部轮次只做有效性监督（失效即记录并自动撤下旧弹窗，不写任何回执）；未受理时按目标目录、自身 PID、8s 新鲜度与请求身份去重受理新请求。内部确认/交接或已完成退出时不抢占。 EN: 500ms poll: an accepted external round is only monitored for validity (invalidation is recorded and the old dialog auto-dismissed with no ack); otherwise a new request is accepted using target folder, own PID, 8s freshness and request-identity dedupe. Never pre-empts an internal confirmation/handoff or a finished exit."
+        if self._closed:
+            return
+        if getattr(self, "_install_confirm_prompting", False) or getattr(self, "_pending_update_exit", None) is not None:
+            return
+        accepted = getattr(self, "_accepted_close_request", None)
+        if accepted is not None or self._update_close_prompting:
+            # ZH: 已受理轮次只监督有效性，绝不在这里改写回执或受理另一轮。 EN: An accepted round is only monitored here; never rewrite an ack or accept another round from this branch.
+            if self._update_close_prompting or self._install_exit_in_progress:
+                self._external_close_guard()
+            return
+        if self._install_exit_in_progress or self._install_exit_active:
+            return
+        mod = self._handoff_module()
+        fn = getattr(mod, "read_close_request", None) if mod is not None else None
+        if fn is None:
+            return
+        kw = {"pid": os.getpid(), "max_age_seconds": float(getattr(self, "_update_close_request_max_age", 8.0))}
+        if self._update_close_app_dir:
+            kw["app_dir"] = self._update_close_app_dir
+        try:
+            if self._update_close_target_dir:
+                kw["target_app_dir"] = self._update_close_target_dir
+            elif hasattr(mod, "default_target_app_dir"):
+                kw["target_app_dir"] = mod.default_target_app_dir()
+            req = fn(**kw)
+        except Exception:
+            return
+        if not isinstance(req, dict):
+            return
+        nonce = str(req.get("nonce") or "")
+        if not nonce:
+            return
+        identity = None
+        id_fn = getattr(mod, "close_request_identity", None)
+        if id_fn is not None:
+            try:
+                identity = id_fn(req)
+            except Exception:
+                identity = None
+        last_identity = getattr(self, "_update_close_last_identity", None)
+        if identity is not None and last_identity is not None and identity == last_identity:
+            return
+        if identity is None and nonce == self._update_close_nonce:
+            return
+        self._update_close_nonce = nonce
+        self._update_close_invalidated = None
+        self._bind_external_close_request(req)
+        self._update_close_prompting = True
+        self._update_close_received_at = time.monotonic()
+        self._update_close_timed_out = False
+        QTimer.singleShot(0, lambda r=dict(req): self._handle_update_close_request(r))
+
+    def _handle_update_close_request(self, req):
+        "ZH: 处理安装器关闭请求：绑定本轮请求，先查固件与冻结目标并立即写 waiting；确认框与后续 STOP/等待/保存/exiting 均绑定该轮；确认返回、每个 STOP 前、等待期间、保存前后与提交 exiting 前核对请求是否仍有效。失效时只提示原因、解除锁、保留窗口与仍在运行的目标，不写任何旧回执；有效成功才持久化并写 exiting，其余有效失败写明确 declined。 EN: Handle an installer close request: bind this round, check firmware and freeze targets, write waiting immediately; bind dialog and later STOP/wait/save/exiting to this round; validate current request at confirmation return, before every STOP, during wait, around save and before writing exiting. On invalidation show the reason, release the lock and keep the window and still-running targets without writing any old ack; only a valid success persists and writes exiting, while other valid failures write an explicit declined."
+        mod = self._handoff_module()
+        nonce = str(req.get("nonce") or "") if isinstance(req, dict) else ""
+        if not nonce or self._closed or self._install_exit_in_progress or self._install_exit_active or getattr(self, "_install_confirm_prompting", False):
+            self._update_close_prompting = False
+            self._update_close_received_at = None
+            self._accepted_close_request = None
+            self._update_close_last_identity = None
+            self._update_close_invalidated = None
+            self._update_close_active_dialog = None
+            return
+        if getattr(self, "_accepted_close_request", None) is None:
+            self._bind_external_close_request(req)
+        if self._update_close_invalidated:
+            self._invalidate_external_close(self._update_close_invalidated)
+            return
+        still_ok, why, why_detail = self._external_close_guard()
+        if not still_ok:
+            self._invalidate_external_close(why, why_detail)
+            return
+        if self._update_close_received_at is None:
+            self._update_close_received_at = time.monotonic()
+        start = self._update_close_received_at
+        confirm_timeout = float(getattr(self, "_update_close_confirm_timeout", 35.0))
+        total_timeout = float(getattr(self, "_update_close_total_timeout", 43.0))
+        self._update_close_deadline = start + total_timeout
+        self._update_close_confirm_deadline = start + confirm_timeout
+        self._update_close_timed_out = False
+        deadline = self._update_close_deadline
+        def expired():
+            return deadline is not None and time.monotonic() >= deadline
+        try:
+            # ZH: 收到请求即校验固件忙；忙时直接拒绝，不开确认框、不写 waiting 承诺。 EN: Check firmware busy on receipt; when busy decline directly without promising waiting or opening a dialog.
+            busy, fw_detail = self._firmware_busy()
+            if busy:
+                self._decline_external_close(req, "firmware_busy", fw_detail)
+                return
+            if expired():
+                self._decline_external_close(req, "timeout", "")
+                return
+            frozen = self._freeze_exit_targets()
+            entries = list(frozen.get("entries") or [])
+            unconf0 = [e["name"] for e in entries if e.get("state") == "stop_unconfirmed"]
+            if unconf0:
+                self._decline_external_close(req, "device_busy", ", ".join(unconf0))
+                return
+            # ZH: 在任何弹窗/等待前立即写 waiting，安装器据此继续有界等待而不是判为旧版。 EN: Write waiting before any dialog/wait so the installer continues a bounded wait instead of classifying legacy.
+            if not self._ack_update_close_request(req, "waiting", ""):
+                self._decline_external_close(req, "save_failed", "waiting ack write failed")
+                return
+            if entries:
+                if expired():
+                    self._decline_external_close(req, "timeout", "")
+                    return
+                labels = []
+                for e in entries:
+                    label = str(e.get("name") or e.get("key") or "?")
+                    if e.get("recording"):
+                        label += " · " + _tr("ui.update.recording_tag")
+                    labels.append(label)
+                warning = _tr("ui.update.install_ready.active", _0=", ".join(labels))
+                dlg = UpdateReadyDialog(self, title=_tr("ui.update.close_request.title"),
+                                        body=_tr("ui.update.close_request.body"), active_warning=warning,
+                                        install_label=_tr("ui.update.close_request.exit"),
+                                        later_label=_tr("ui.update.close_request.cancel"), show_folder=False)
+                self._update_close_timed_out = False
+                timer = QTimer(self)
+                timer.setSingleShot(True)
+                def _timeout_confirm(d=dlg):
+                    self._update_close_timed_out = True
+                    try:
+                        d.reject()
+                    except Exception:
+                        try:
+                            active = QApplication.activeModalWidget()
+                            if active is not None:
+                                active.reject()
+                        except Exception:
+                            pass
+                timer.timeout.connect(_timeout_confirm)
+                limit = min(x for x in (self._update_close_confirm_deadline, deadline) if x is not None)
+                remaining = limit - time.monotonic()
+                if remaining <= 0:
+                    self._update_close_timed_out = True
+                    try:
+                        dlg.deleteLater()
+                    except Exception:
+                        pass
+                    self._decline_external_close(req, "timeout", "")
+                    return
+                timer.start(max(1, int(remaining * 1000)))
+                self._update_close_active_dialog = dlg
+                try:
+                    dlg.exec()
+                    choice = str(getattr(dlg, "choice", "later") or "later")
+                finally:
+                    self._update_close_active_dialog = None
+                    try:
+                        timer.stop()
+                    except Exception:
+                        pass
+                    try:
+                        timer.deleteLater()
+                    except Exception:
+                        pass
+                    try:
+                        dlg.deleteLater()
+                    except Exception:
+                        pass
+                # ZH: 先判断请求是否已失效：失效弹窗（自动撤下或用户点击）不得写旧 declined/timeout，也不得继续 STOP。 EN: Check invalidation first: a dialog dismissed automatically or clicked after withdrawal must not write an old declined/timeout or proceed to STOP.
+                if self._update_close_invalidated:
+                    self._invalidate_external_close(self._update_close_invalidated)
+                    return
+                still_ok, why, why_detail = self._external_close_guard()
+                if not still_ok:
+                    self._invalidate_external_close(why, why_detail)
+                    return
+                # ZH: 即使关闭确认框阻塞事件循环未触发定时器，只要返回时已超过确认时限（允许 0.25s 正常点击延迟），仍按超时拒绝。 EN: Even if a blocking dialog prevented the timer from firing, return past the confirmation limit (0.25s normal-click tolerance) still counts as timeout.
+                finished_late = (self._update_close_confirm_deadline is not None and
+                                 time.monotonic() > self._update_close_confirm_deadline + 0.25)
+                if self._update_close_timed_out or finished_late:
+                    self._decline_external_close(req, "timeout", "")
+                    return
+                if choice != "install":
+                    self._decline_external_close(req, "user_cancelled", "")
+                    return
+            # ZH: 用户确认后（或空闲请求）、发任何 STOP 前再次核对已受理请求、时限、固件、冻结快照与未确认停止。 EN: After confirmation (or for an idle request), before any STOP, recheck the accepted request, deadline, firmware, frozen snapshot and unconfirmed stops.
+            if self._update_close_invalidated:
+                self._invalidate_external_close(self._update_close_invalidated)
+                return
+            still_ok, why, why_detail = self._external_close_guard()
+            if not still_ok:
+                self._invalidate_external_close(why, why_detail)
+                return
+            if expired():
+                self._decline_external_close(req, "timeout", "")
+                return
+            busy, fw_detail = self._firmware_busy()
+            if busy:
+                self._decline_external_close(req, "firmware_busy", fw_detail)
+                return
+            valid, detail = self._exit_targets_valid(frozen, "pre")
+            if not valid:
+                self._decline_external_close(req, "target_changed", detail)
+                return
+            unconf = [e["name"] for e in self._exit_active_entries() if e.get("state") == "stop_unconfirmed"]
+            if unconf:
+                self._decline_external_close(req, "device_busy", ", ".join(unconf))
+                return
+            self._set_update_lock(True)
+            try:
+                self.sb_update.setText(_tr("ui.update.exit.pending"))
+            except Exception:
+                pass
+        except Exception as exc:
+            if self._update_close_invalidated:
+                self._invalidate_external_close(self._update_close_invalidated)
+            else:
+                self._decline_external_close(req, "save_failed", str(exc))
+            return
+        try:
+            status, detail = self._commit_exit_targets(frozen, deadline=deadline)
+        except Exception as exc:
+            if self._update_close_invalidated:
+                self._invalidate_external_close(self._update_close_invalidated)
+            else:
+                self._decline_external_close(req, "save_failed", str(exc))
+            return
+        if status == "request_invalid" or self._update_close_invalidated:
+            self._invalidate_external_close(self._update_close_invalidated or "request_invalid")
+            return
+        if status != "ok":
+            self._decline_external_close(req, self._external_decline_reason(status), detail)
+            return
+        if expired():
+            self._decline_external_close(req, "timeout", "")
+            return
+        still_ok, why, why_detail = self._external_close_guard()
+        if not still_ok:
+            self._invalidate_external_close(why, why_detail)
+            return
+        try:
+            ack_ok = self._ack_update_close_request(req, "exiting", "")
+        except Exception:
+            ack_ok = False
+        if not ack_ok:
+            self._decline_external_close(req, "save_failed", "exiting ack write failed")
+            return
+        self._install_exit_active = True
+        self._update_close_prompting = False
+        self._accepted_close_request = None
+        self._update_close_invalidated = None
+        self._update_close_active_dialog = None
+        self._update_close_received_at = None
+        self._update_close_deadline = None
+        self._update_close_confirm_deadline = None
+        self._update_close_timed_out = False
+        try:
+            self._log("INFO", _tr("ui.update.title"), _tr("ui.update.close_request.title"))
+        except Exception:
+            pass
+        QTimer.singleShot(0, self._close_for_update)
 
     def _absorb_cached_catalog_revocations(self):
         # ZH: 只从当前管理器中仍能验签/校验/未过期的目录缓存吸收撤回，不把损坏缓存当可信信息。
@@ -6142,6 +8039,11 @@ class MainWindow(QMainWindow):
             self.timer.stop()
         except Exception:
             pass
+        try:
+            if self._update_close_timer is not None:
+                self._update_close_timer.stop()
+        except Exception:
+            pass
         self._closed = True
         try:
             if getattr(self, "_mru_filter_installed", False):
@@ -6158,8 +8060,9 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
         try:
-            self.settings.setValue("geometry", self.saveGeometry())
-            self.settings.sync()
+            if not getattr(self, "_install_exit_active", False):
+                self.settings.setValue("geometry", self.saveGeometry())
+                self.settings.sync()
         except Exception:
             pass
         try:
@@ -6170,6 +8073,8 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ serial device dialog | ZH: ------------------------------------------------------------------ 串行设备对话框
     def _open_device_dialog(self):
+        if self._exit_new_work_locked():
+            return
         dlg = DeviceDialog(self)
         dlg.exec()
         if dlg.result() == QDialog.Accepted:
@@ -6229,96 +8134,6 @@ class LanguageDialog(QDialog):
         if item is not None:
             self.win.set_language(item.data(Qt.UserRole), True)
             self.accept()
-
-
-class ThemePicker(QDialog):
-    def __init__(self, win, current):
-        super().__init__(win, Qt.Dialog | Qt.FramelessWindowHint)
-        self.win = win
-        self.current = current
-        self.choice = None
-        self.update_requested = False
-        self.setWindowTitle(_tr("msg.493a43b98cf7"))
-        self.setModal(True)
-        names = theme_names(win.themes)
-        order = [k for k in ("system", "graphite", "paper", "lavender", "ocean",
-                             "contrast", "contrast-light") if k in names]
-        self.names = {k: names[k] for k in order}
-        self.edit = QLineEdit()
-        self.edit.setPlaceholderText(_tr("msg.07ad36e179a8"))
-        self.items = QListWidget()
-        self.items.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(7, 7, 7, 7)
-        lay.setSpacing(5)
-        lay.addWidget(self.edit)
-        lay.addWidget(self.items)
-        # ZH: 设置/主题类对话框中常驻可见的软件更新入口；离线首启、无设备或尚无更新时也可点击。
-        # EN: Permanent software-update entry in the settings/theme-style dialog; clickable offline on first run, without devices or before any update exists.
-        self.update_btn = QPushButton(_tr("ui.update.settings_entry"))
-        self.update_btn.setObjectName("paletteButton")
-        self.update_btn.setAutoDefault(False)
-        self.update_btn.setToolTip(_tr("ui.update.chip.tip"))
-        self.update_btn.setAccessibleName(_tr("ui.update.settings_entry"))
-        self.update_btn.setAccessibleDescription(_tr("ui.update.trust.tip"))
-        self.update_btn.clicked.connect(self._request_updates)
-        lay.addWidget(self.update_btn)
-        self.resize(min(510, max(320, win.width() - 24)), min(344, max(200, win.height() - 68)))
-        self.edit.textChanged.connect(self.filter)
-        self.edit.returnPressed.connect(self.confirm)
-        self.items.currentItemChanged.connect(self.preview)
-        self.items.itemClicked.connect(self.confirm)
-        self.items.itemActivated.connect(self.confirm)
-        self.filter("")
-        self.edit.setFocus()
-
-    def _request_updates(self):
-        # ZH: 关闭主题选择器并回到未保存的预览主题；主窗口随后打开唯一的软件更新对话框。
-        # EN: Close the theme picker and restore the unsaved preview theme; the main window then opens the one software-update dialog.
-        self.update_requested = True
-        self.choice = None
-        self.accept()
-
-    def eventFilter(self, obj, e):
-        if obj == self.edit and e.type() == QEvent.KeyPress and e.key() in (Qt.Key_Up, Qt.Key_Down):
-            if self.items.count():
-                d = 1 if e.key() == Qt.Key_Down else -1
-                self.items.setCurrentRow((self.items.currentRow() + d) % self.items.count())
-            return True
-        return super().eventFilter(obj, e)
-
-    def filter(self, s):
-        self.items.blockSignals(True)
-        self.items.clear()
-        cur = 0
-        for key, name in self.names.items():
-            if s.casefold() not in (name + " " + key).casefold():
-                continue
-            it = QListWidgetItem(name + ("    ✓" if key == self.current else ""))
-            it.setData(Qt.UserRole, key)
-            self.items.addItem(it)
-            if key == self.current:
-                cur = self.items.count() - 1
-        self.items.blockSignals(False)
-        if self.items.count():
-            self.items.setCurrentRow(cur)
-        else:
-            self.win._apply_theme(self.current, persist=False)
-
-    def preview(self, item, prev=None):
-        if item is not None:
-            self.win._apply_theme(item.data(Qt.UserRole), persist=False)
-
-    def confirm(self, *a):
-        if self.items.currentItem() is not None:
-            self.choice = self.items.currentItem().data(Qt.UserRole)
-            self.accept()
-
-    def keyPressEvent(self, e):
-        if e.key() == Qt.Key_Escape:
-            self.reject()
-            return
-        super().keyPressEvent(e)
 
 
 class CommandPalette(QDialog):
@@ -6508,6 +8323,16 @@ class SoftwareUpdatesDialog(QDialog):
         self.resize(max(480, min(720, int(win.width()) - 32)), max(360, min(640, int(win.height()) - 16)))
         self.setMinimumSize(460, 340)
         self._updating = False
+        self._closed = False
+        self._cache_probe = {"identity": None, "running": False, "result": None}
+        self._effective_target = None
+        self._result_context = None
+        self._verified_plan = None
+        self.verified_plan = None
+        self.install_action = False
+        self._prompting = False
+        self._auto_prompt_pending = False
+        self._auto_prompt_scheduled = False
         lay = QVBoxLayout(self)
         lay.setContentsMargins(10, 10, 10, 10)
         lay.setSpacing(5)
@@ -6606,6 +8431,32 @@ class SoftwareUpdatesDialog(QDialog):
         dl.addStretch(1)
         self._detail_scroll.setWidget(self._detail_content)
         lay.addWidget(self._detail_scroll, 1)
+        # ZH: 真实进度区：阶段、进度条、已收/总量/百分比与可选网速；无下载且无缓存核验时隐藏，避免挤压小窗主控件。
+        # EN: Real progress area: phase, bar, received/total/percent and optional speed; hidden without a download or cache probe so small-window controls are not squeezed.
+        self.progress_box = QWidget()
+        pbox = QVBoxLayout(self.progress_box)
+        pbox.setContentsMargins(0, 0, 0, 0)
+        pbox.setSpacing(2)
+        self.phase = QLabel("")
+        self.phase.setObjectName("small")
+        self.phase.setWordWrap(True)
+        pbox.addWidget(self.phase)
+        prow = QHBoxLayout()
+        prow.setContentsMargins(0, 0, 0, 0)
+        prow.setSpacing(6)
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setRange(0, 1000)
+        self.progress_bar.setValue(0)
+        self.progress_bar.setTextVisible(False)
+        self.progress_bar.setFixedHeight(8)
+        self.progress_bar.setAccessibleName(_tr("ui.update.title"))
+        prow.addWidget(self.progress_bar, 1)
+        self.progress_text = QLabel("")
+        self.progress_text.setObjectName("small")
+        prow.addWidget(self.progress_text)
+        pbox.addLayout(prow)
+        self.progress_box.setVisible(False)
+        lay.addWidget(self.progress_box)
         self.status = QLabel("")
         self.status.setWordWrap(True)
         self.status.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -6624,6 +8475,14 @@ class SoftwareUpdatesDialog(QDialog):
         self.btn_cancel.clicked.connect(self._cancel_download)
         self.btn_cancel.setEnabled(False)
         act.addWidget(self.btn_cancel)
+        self.btn_install = QPushButton(_tr("ui.update.install_now"))
+        self.btn_install.setObjectName("primary")
+        self.btn_install.setToolTip(_tr("ui.update.install_portable_hint"))
+        self.btn_install.setAccessibleName(_tr("ui.update.install_now"))
+        self.btn_install.clicked.connect(lambda: self._request_install(manual=True))
+        self.btn_install.setEnabled(False)
+        self.btn_install.setVisible(False)
+        act.addWidget(self.btn_install)
         self.btn_open = QPushButton(_tr("ui.update.open_folder"))
         self.btn_open.setToolTip(_tr("ui.update.instructions"))
         self.btn_open.setAccessibleName(_tr("ui.update.open_folder"))
@@ -6638,7 +8497,9 @@ class SoftwareUpdatesDialog(QDialog):
         lay.addWidget(self.instructions)
         self._dec = {}
         self._downloaded_path = None
-        self._download = {"running": False, "cancel": threading.Event(), "progress": 0, "result": None, "message": "", "identity": None}
+        self._download = {"running": False, "cancel": threading.Event(), "progress": 0, "received": 0, "total": 0,
+                          "phase": "", "rate_bps": 0.0, "samples": deque(maxlen=48), "result": None, "message": "",
+                          "identity": None, "failed": False}
         self._display_text_cache = {}
         self.channel.currentIndexChanged.connect(self._settings_changed)
         self.allow_net.toggled.connect(self._settings_changed)
@@ -6817,13 +8678,166 @@ class SoftwareUpdatesDialog(QDialog):
             setter(text)
             self._display_text_cache[key] = text
 
+    def _handoff_module(self):
+        "ZH: 延迟载入安装交接模块；缺少时返回 None 而不执行任何安装动作。 EN: Lazily load the install handoff module; return None without any install action when unavailable."
+        try:
+            from .. import update_handoff as mod
+            return mod
+        except Exception:
+            return None
+
+    def _is_windows_installer(self, dec) -> bool:
+        "ZH: 仅 Windows 安装版与安装形态匹配的已核验安装器资产可进入退出并安装流程；便携 ZIP 永不计入。 EN: Only a verified Windows installer asset whose install form matches can enter exit-and-install; portable ZIPs never qualify."
+        target = (dec or {}).get("target") or {}
+        asset = target.get("_asset") or {}
+        pinfo = getattr(self.svc, "platform_info", {}) or {}
+        return (str(asset.get("install_form", "")).casefold() == "installer"
+                and str(asset.get("os", "")).casefold() == "windows"
+                and str(pinfo.get("os", "")).casefold() == "windows"
+                and str(pinfo.get("install_form", "")).casefold() == "installer")
+
+    def _validate_plan_path(self, path):
+        "ZH: 调用交接层重新核对签名目录与文件；不得凭下载缓存路径直接执行。 EN: Ask the handoff layer to re-verify catalog and file; never execute a cache path directly."
+        mod = self._handoff_module()
+        if mod is None or not hasattr(mod, "build_install_plan"):
+            raise RuntimeError("install handoff verification unavailable")
+        cache_dir = Path(self.win._cache_root) / "software_downloads"
+        return mod.build_install_plan(self.svc, path, cache_dir=cache_dir)
+
+    def _reverify_plan(self, plan):
+        "ZH: 安装前再次复核计划的身份/目录/文件；失败抛错并由调用者显示原因。 EN: Re-verify plan identity/catalog/file before install; failures raise and are shown by caller."
+        mod = self._handoff_module()
+        if mod is None or not hasattr(mod, "build_install_plan"):
+            raise RuntimeError("install handoff verification unavailable")
+        if hasattr(mod, "verify_install_plan"):
+            return mod.verify_install_plan(self.svc, plan)
+        path = plan.get("installer_path") or plan.get("path") or ""
+        cache_dir = plan.get("cache_dir") or (Path(self.win._cache_root) / "software_downloads")
+        fresh = mod.build_install_plan(self.svc, path, cache_dir=cache_dir)
+        if str(fresh.get("identity", "")) != str(plan.get("identity", "")) or not fresh.get("identity"):
+            raise ValueError("install plan identity changed")
+        return fresh
+
+    def _phase_text(self, phase: str) -> str:
+        "ZH: 将下载阶段映射为中英双语文案；未知阶段不伪装成成功。 EN: Map download phases to bilingual copy; unknown phases never masquerade as success."
+        key = str(phase or "").strip()
+        if key in ("connecting", "downloading", "verifying", "verified", "cached", "failed", "cancelled"):
+            return _tr("ui.update.phase." + key)
+        return ""
+
+    def _refresh_phase_ui(self, target, primary, running):
+        "ZH: 按真实阶段/已收字节更新进度条与文案；下载中至少每秒 5 次由 200ms 定时器刷新，不伪造进度。 EN: Update bar/copy from real phase and received bytes; the 200ms timer refreshes at least 5 times/s while downloading and never fabricates progress."
+        if not hasattr(self, "progress_box"):
+            return
+        dl = self._download
+        phase = str(dl.get("phase") or "")
+        has_plan = bool(self._verified_plan) and not running
+        asset = ((target or {}).get("_asset") or {})
+        try:
+            total = int(dl.get("total") or asset.get("bytes") or 0)
+        except Exception:
+            total = 0
+        try:
+            received = int(dl.get("received") or 0)
+        except Exception:
+            received = 0
+        if has_plan:
+            phase = "verified"
+            received = total or received
+        show = bool(target) and (running or phase in ("verifying", "verified", "cached", "failed", "cancelled")
+                                 or (self._download.get("message") and phase))
+        self.progress_box.setVisible(bool(show))
+        if not show:
+            return
+        if running and phase in ("", "connecting"):
+            phase = "connecting"
+        elif running and phase not in ("verifying", "cached"):
+            phase = "downloading"
+        p_text = self._phase_text(phase)
+        if p_text:
+            self.phase.setText(p_text)
+        pct = int(round(received * 100.0 / total)) if total > 0 else int(dl.get("progress", 0) or 0)
+        if phase in ("verifying", "verified", "cached"):
+            pct = 100
+        pct = max(0, min(100, pct))
+        self.progress_bar.setValue(int(pct * 10))
+        prog = _tr("ui.update.progress", _0=format_bytes(received), _1=format_bytes(total) if total > 0 else "—", _2=str(pct))
+        if running and phase == "downloading":
+            rate = format_rate(dl.get("rate_bps") or 0)
+            if rate:
+                prog += " · " + _tr("ui.update.speed", _0=rate)
+        self.progress_text.setText(prog)
+
+    def _maybe_start_cache_probe(self, dec, target, primary, running):
+        "ZH: 对话框打开或稍后重开时，若已存在缓存文件则在后台复核，启用“立即安装”；不会自动弹安装确认。 EN: When opened or reopened, verify an existing cache file in the background to enable Install now; never auto-prompt."
+        if not hasattr(self, "progress_box"):
+            return
+        ctx = self._download_context(target)
+        probe = self._cache_probe
+        if probe.get("identity") != ctx:
+            probe = {"identity": ctx, "running": False, "result": None, "handled": False, "failed_identity": None}
+            self._cache_probe = probe
+        if (running or not target or not primary or not self._is_windows_installer(dec)
+                or self._verified_plan is not None or probe.get("running") or probe.get("handled")
+                or probe.get("failed_identity") == ctx):
+            return
+        asset = target.get("_asset") or {}
+        fn = str(asset.get("filename") or "")
+        if not fn:
+            return
+        path = Path(self.win._cache_root) / "software_downloads" / fn
+        if not path.is_file():
+            probe["handled"] = True
+            return
+        probe.update({"running": True, "identity": ctx, "path": str(path), "result": None})
+        self._download["phase"] = "cached"
+
+        def work(p=probe, pp=path):
+            try:
+                plan = self._validate_plan_path(pp)
+                p["result"] = {"path": str(pp), "plan": plan}
+            except Exception as exc:
+                p["result"] = {"error": str(exc)}
+            finally:
+                p["running"] = False
+        threading.Thread(target=work, name="SoftwareCacheProbe", daemon=True).start()
+
+    def _consume_cache_probe(self, dec, target, primary, running):
+        "ZH: 处理后台缓存复核结果；成功则绑定资产身份并启用安装，失败则禁用并明确提示缓存变化/校验失败。 EN: Consume background cache verification; bind asset identity on success, disable install and report changed/failed cache on failure."
+        probe = self._cache_probe
+        res = probe.get("result") if isinstance(probe, dict) else None
+        if running or not isinstance(res, dict) or probe.get("running"):
+            return
+        probe["result"] = None
+        probe["handled"] = True
+        if not target or not primary or not self._is_windows_installer(dec):
+            return
+        if res.get("plan") and res.get("path"):
+            self._verified_plan = res["plan"]
+            self._downloaded_path = res["path"]
+            self._result_context = self._download_context(target)
+            self._download["message"] = _tr("ui.update.downloaded", _0=res["path"])
+            self._download["phase"] = "verified"
+            if hasattr(self, "btn_open"):
+                self.btn_open.setEnabled(True)
+        else:
+            probe["failed_identity"] = probe.get("identity")
+            self._verified_plan = None
+            self._download["phase"] = "failed"
+            self._download["message"] = _tr("ui.update.cache_invalid")
+            if hasattr(self, "btn_install"):
+                self.btn_install.setEnabled(False)
+
     def _refresh_state(self):
+        "ZH: 同步真实服务、下载阶段与缓存复核状态；旧任务/旧缓存结果不得覆盖当前归属。 EN: Sync real service, download phase and cache-probe state; stale tasks/results never overwrite current ownership."
         try:
             usable = self.svc.decision(self.win.components.installed_versions())
         except Exception as exc:
             usable = {"state": "error", "reason": type(exc).__name__, "detail": str(exc)}
         self._dec = usable
-        if self._download.get("identity") is not None and self._download.get("identity") != self._download_context():
+        ctx_now = self._download_context()
+        if ((self._download.get("identity") is not None and self._download.get("identity") != ctx_now)
+                or (self._result_context is not None and self._result_context != ctx_now)):
             self._reset_download_state()
         state = usable.get("state")
         cd = usable.get("cached_decision")
@@ -6831,7 +8845,12 @@ class SoftwareUpdatesDialog(QDialog):
         if state != "update_available" and isinstance(cd, dict) and cd.get("state") == "update_available":
             effective = cd
         target = effective.get("target")
+        self._effective_target = target
         blocked_cached = self._network_cache_blocked(usable)
+        running = bool(self._download.get("running"))
+        primary = state == "update_available" and not blocked_cached
+        self._consume_cache_probe(effective, target, primary, running)
+        self._maybe_start_cache_probe(effective, target, primary, running)
         text = self._state_text(usable)
         if blocked_cached:
             text = _tr("ui.update.state.no_network") + "\n" + _tr("ui.update.cached")
@@ -6839,7 +8858,7 @@ class SoftwareUpdatesDialog(QDialog):
                 text += " · " + _tr("ui.update.state.update_available", _0=target.get("version", ""))
         if effective is not usable and not blocked_cached:
             text += "\n" + _tr("ui.update.cached")
-        if self._download.get("running"):
+        if running:
             self._set_display_text("status", _tr("ui.update.downloading", _0=str(self._download.get("progress", 0))), self.status.setText)
         else:
             msg = self._download.get("message") or ""
@@ -6850,7 +8869,6 @@ class SoftwareUpdatesDialog(QDialog):
         if usable.get("expired") or (isinstance(cd, dict) and cd.get("expired")):
             cache_txt += " · " + _tr("ui.update.state.expired_catalog")
         self.lbl_last.setText(_tr("ui.update.last_success") + ": " + last_txt + " · " + cache_txt)
-        primary = state == "update_available" and not blocked_cached
         self._detail_scroll.setVisible(bool(target))
         if target:
             asset = target.get("_asset") or {}
@@ -6891,7 +8909,7 @@ class SoftwareUpdatesDialog(QDialog):
                 warns_text = ""
             self._set_display_text("warnings", warns_text, self.warnings.setText)
             self.btn_skip.setEnabled(primary)
-            self.btn_download.setEnabled(primary and not self._download.get("running"))
+            self.btn_download.setEnabled(primary and not running)
         else:
             self.badge.setVisible(False)
             self._set_display_text("detail", "", self.detail.setText)
@@ -6899,9 +8917,19 @@ class SoftwareUpdatesDialog(QDialog):
             self._set_display_text("warnings", "", self.warnings.setText)
             self.btn_skip.setEnabled(False)
             self.btn_download.setEnabled(False)
-        if self._download.get("running"):
-            self._set_display_text("status", _tr("ui.update.downloading", _0=str(self._download.get("progress", 0))), self.status.setText)
+        installer_target = self._is_windows_installer(effective) and bool(target)
+        if hasattr(self, "btn_install"):
+            self.btn_install.setVisible(installer_target)
+            self.btn_install.setEnabled(bool(installer_target and self._verified_plan and primary and not running))
+            if installer_target and not self._verified_plan:
+                self.btn_install.setToolTip(_tr("ui.update.instructions"))
+            elif installer_target:
+                self.btn_install.setToolTip(_tr("ui.update.install_ready.body", _0=str(self.svc.host_version),
+                                                   _1=str((target or {}).get("version", ""))))
+        if running:
             self.btn_cancel.setEnabled(True)
+            self.btn_open.setEnabled(bool(self._downloaded_path))
+            self.btn_download.setText(_tr("ui.update.download"))
         else:
             self.btn_cancel.setEnabled(False)
             res = self._download.get("result")
@@ -6909,15 +8937,96 @@ class SoftwareUpdatesDialog(QDialog):
                 self._download["result"] = None
                 if res.get("path"):
                     self._downloaded_path = res["path"]
+                    self._result_context = self._download_context(target)
                     self._download["message"] = _tr("ui.update.downloaded", _0=res["path"])
+                    self._download["failed"] = False
+                    if res.get("plan"):
+                        self._verified_plan = res["plan"]
+                        self.verified_plan = res["plan"]
+                        self._download["phase"] = "verified"
+                        self._auto_prompt_pending = True
+                        self._schedule_auto_prompt()
+                    elif res.get("plan_error"):
+                        self._verified_plan = None
+                        self._download["phase"] = "failed"
+                        self._download["message"] = (_tr("ui.update.downloaded", _0=res["path"]) + "\n" +
+                                                     _tr("ui.update.install_not_ready", _0=str(res.get("plan_error"))))
+                    else:
+                        self._verified_plan = None
+                        self._download["phase"] = "verified"
                     self.btn_open.setEnabled(True)
                 else:
-                    self._download["message"] = _tr("ui.update.download_failed", _0=res.get("error", ""))
+                    self._downloaded_path = None
+                    self._verified_plan = None
+                    self.verified_plan = None
                     self.btn_open.setEnabled(False)
+                    self._download["failed"] = True
+                    code = str(res.get("code") or "")
+                    if code == "cancelled":
+                        self._download["phase"] = "cancelled"
+                        self._download["message"] = _tr("ui.update.phase.cancelled")
+                    else:
+                        self._download["phase"] = "failed"
+                        self._download["message"] = _tr("ui.update.download_failed", _0=res.get("error", ""))
                 self._set_display_text("status", self._state_text(self._dec) + "\n" + self._download["message"], self.status.setText)
                 self.btn_download.setEnabled(primary)
+            self.btn_download.setText((_tr("ui.update.retry") if self._download.get("failed") else _tr("ui.update.download")))
+            if hasattr(self, "btn_install"):
+                self.btn_install.setEnabled(bool(installer_target and self._verified_plan and primary))
+        self._refresh_phase_ui(target, primary, running)
+
+    def _schedule_auto_prompt(self):
+        "ZH: 下载核验成功后在下一次事件循环询问一次安装；不阻塞下载线程/界面刷新。 EN: Ask once on the next event-loop turn after verified download; never block the worker or refresh."
+        if self._auto_prompt_scheduled or self._closed:
+            return
+        self._auto_prompt_scheduled = True
+        QTimer.singleShot(0, self._auto_prompt_if_ready)
+
+    def _auto_prompt_if_ready(self):
+        "ZH: 自动安装确认只在本次下载验证成功后触发一次，且资产身份未提示过；稍后/关闭后不重复自动弹框。 EN: Auto confirmation fires only after this download verifies and for an unprompted asset identity; Later/close suppresses repeats."
+        self._auto_prompt_scheduled = False
+        if self._closed or self._prompting or not self._auto_prompt_pending:
+            return
+        plan = self._verified_plan
+        if not plan:
+            self._auto_prompt_pending = False
+            return
+        self._auto_prompt_pending = False
+        ident = str(plan.get("identity") or plan.get("asset_sha256") or "")
+        if ident and ident in self.win._update_prompted_identities:
+            return
+        self._request_install(manual=False)
+
+    def _request_install(self, manual: bool = True):
+        "ZH: 用户点击“立即安装”或下载完成自动确认；显示前再次复核签名目录/资产路径/大小/摘要，失败禁用并报原因。 EN: Resume install on user click or after verified download; re-verify catalog/asset path/size/digest before prompting and disable with reason on failure."
+        if self._prompting or self._closed:
+            return
+        plan = self._verified_plan
+        if not plan:
+            if manual:
+                self._set_display_text("status", self._state_text(self._dec) + "\n" + _tr("ui.update.install_not_ready", _0="not verified"), self.status.setText)
+            return
+        try:
+            fresh = self._reverify_plan(plan)
+        except Exception as exc:
+            self._verified_plan = None
+            self.btn_install.setEnabled(False)
+            self._download["phase"] = "failed"
+            self._download["message"] = _tr("ui.update.install_recheck_failed", _0=str(exc))
+            self._set_display_text("status", self._state_text(self._dec) + "\n" + self._download["message"], self.status.setText)
+            return
+        self._prompting = True
+        try:
+            choice = self.win._confirm_install_ready(self, fresh, manual=bool(manual))
+        finally:
+            self._prompting = False
+        if choice == "install":
+            self.verified_plan = fresh
+            self.install_action = True
+            self.accept()
 
     def _start_download(self):
+        "ZH: 启动线程流式下载；真实阶段/进度由服务回调，完成后再做安装资产复核。 EN: Start streaming download in a worker; real phases/progress come from service callbacks and install-asset re-verification happens afterwards."
         dec = self._dec or {}
         if dec.get("state") != "update_available" or not dec.get("target"):
             return
@@ -6927,49 +9036,109 @@ class SoftwareUpdatesDialog(QDialog):
         if not asset or self._download.get("running"):
             return
         cancel = threading.Event()
-        dl = {"running": True, "cancel": cancel, "progress": 0, "result": None, "message": "",
-              "identity": self._download_context()}
+        ctx = self._download_context()
+        dl = {"running": True, "cancel": cancel, "progress": 0, "received": 0,
+              "total": int(asset.get("bytes") or 0), "phase": "connecting", "rate_bps": 0.0,
+              "samples": deque(maxlen=48), "result": None, "message": "", "identity": ctx, "failed": False}
         self._download = dl
+        self._verified_plan = None
+        self.verified_plan = None
+        self.install_action = False
+        self._downloaded_path = None
+        self._result_context = None
+        self._cache_probe = {"identity": ctx, "running": False, "result": None, "handled": True, "failed_identity": None}
+        self._auto_prompt_pending = False
         dest = self.win._cache_root / "software_downloads"
         self.btn_download.setEnabled(False)
         self.btn_cancel.setEnabled(True)
         self.btn_open.setEnabled(False)
+        if hasattr(self, "btn_install"):
+            self.btn_install.setEnabled(False)
         self._set_display_text("status", _tr("ui.update.downloading", _0="0"), self.status.setText)
 
         def progress(done, total):
-            dl["progress"] = int(done * 100 / max(1, total))
+            now = time.monotonic()
+            try:
+                done_i = int(done)
+                total_i = int(total)
+            except Exception:
+                return
+            dl["received"] = done_i
+            dl["total"] = total_i
+            dl["progress"] = int(done_i * 100 / max(1, total_i))
+            dl["phase"] = "downloading"
+            samples = dl.get("samples")
+            if samples is not None:
+                samples.append((now, done_i))
+                while len(samples) > 2 and now - samples[0][0] > 1.0:
+                    samples.popleft()
+                if len(samples) >= 2 and now > samples[0][0]:
+                    dl["rate_bps"] = max(0.0, (done_i - samples[0][1]) / max(1e-6, now - samples[0][0]))
+
+        def phase(name):
+            dl["phase"] = str(name or "")
 
         def work():
             try:
-                path = self.svc.download_asset(asset, dest, progress=progress, cancel=cancel)
-                dl.update({"running": False, "result": {"path": str(path)}})
+                try:
+                    path = self.svc.download_asset(asset, dest, progress=progress, phase=phase, cancel=cancel)
+                except TypeError:
+                    path = self.svc.download_asset(asset, dest, progress=progress, cancel=cancel)
+                dl["phase"] = "verifying"
+                plan = None
+                plan_error = None
+                if self._is_windows_installer(dec):
+                    try:
+                        plan = self._validate_plan_path(path)
+                        dl["phase"] = "verified"
+                    except Exception as exc:
+                        plan_error = str(exc)
+                        dl["phase"] = "failed"
+                else:
+                    dl["phase"] = "verified"
+                dl.update({"running": False, "result": {"path": str(path), "plan": plan, "plan_error": plan_error}})
             except Exception as exc:
-                dl.update({"running": False, "result": {"error": str(exc)}})
+                code = str(getattr(exc, "code", "") or "")
+                dl.update({"running": False, "phase": "cancelled" if code == "cancelled" else "failed",
+                           "result": {"error": str(exc), "code": code}})
         threading.Thread(target=work, name="SoftwareDownload", daemon=True).start()
 
-    def _download_context(self):
+    def _download_context(self, target=None):
         "ZH: 当前下载结果归属：源、通道、授权、目标版本与资产。任何变化都会让旧结果失效，但不会删除已下载文件。\n\nEN: Ownership of the current download result: source, channel, consent, target version and asset. Any change invalidates old results without deleting downloaded files."
-        dec = self._dec or {}
-        target = dec.get("target") or {}
+        if target is None:
+            target = self._effective_target if isinstance(getattr(self, "_effective_target", None), dict) else ((self._dec or {}).get("target") or {})
+        target = target or {}
         asset = target.get("_asset") or {}
         return (str(self.svc.source or ""), str(self.svc.channel or ""), bool(self.svc.allow_network),
                 str(self.svc.source_mode or ""), str(target.get("version") or ""),
                 str(asset.get("filename") or ""), str(asset.get("sha256") or ""))
 
     def _reset_download_state(self):
-        "ZH: 取消并丢弃旧异步归属、清空当前消息/打开目录按钮；已下载文件保留在磁盘上。\n\nEN: Cancel/discard the old async ownership and clear the current message/open button; downloaded files stay on disk."
+        "ZH: 取消并丢弃旧异步归属、清空当前消息/打开目录/安装按钮；已下载文件保留在磁盘上。\n\nEN: Cancel/discard the old async ownership and clear the current message/open/install buttons; downloaded files stay on disk."
         old = self._download
         try:
             old.get("cancel").set()
         except Exception:
             pass
-        self._download = {"running": False, "cancel": threading.Event(), "progress": 0, "result": None,
-                          "message": "", "identity": None}
+        self._download = {"running": False, "cancel": threading.Event(), "progress": 0, "received": 0,
+                          "total": 0, "phase": "", "rate_bps": 0.0, "samples": deque(maxlen=48),
+                          "result": None, "message": "", "identity": None, "failed": False}
         self._downloaded_path = None
+        self._verified_plan = None
+        self.verified_plan = None
+        self._result_context = None
+        self._cache_probe = {"identity": None, "running": False, "result": None, "handled": False, "failed_identity": None}
+        self._auto_prompt_pending = False
         if hasattr(self, "btn_open"):
             self.btn_open.setEnabled(False)
         if hasattr(self, "btn_cancel"):
             self.btn_cancel.setEnabled(False)
+        if hasattr(self, "btn_install"):
+            self.btn_install.setEnabled(False)
+        if hasattr(self, "btn_download"):
+            self.btn_download.setText(_tr("ui.update.download"))
+        if hasattr(self, "progress_box"):
+            self.progress_box.setVisible(False)
 
     def _cancel_download(self):
         try:
@@ -6984,3 +9153,16 @@ class SoftwareUpdatesDialog(QDialog):
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(self._downloaded_path).parent)))
         except Exception:
             pass
+
+    def done(self, result):
+        "ZH: 对话框关闭时停止刷新定时器、取消仍在进行的下载/缓存复核；不运行安装器。 EN: On dialog close stop the timer and cancel any running download/cache probe; never run an installer here."
+        self._closed = True
+        try:
+            self.timer.stop()
+        except Exception:
+            pass
+        try:
+            self._download.get("cancel").set()
+        except Exception:
+            pass
+        super().done(result)

@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "glacier",
+  "name": "浅色 · 冰川",
+  "name_en": "Light · Glacier",
+  "kind": "light",
+  "colors": {
+    "bg": "#EFF5FB",
+    "panel": "#FCFEFF",
+    "nav": "#E1ECF8",
+    "top": "#C9DDF3",
+    "border": "#C0D0E2",
+    "text": "#182C49",
+    "weak": "#455E7C",
+    "accent": "#2459A5",
+    "onAccent": "#FFFFFF",
+    "selected": "#D1E4FA",
+    "ok": "#126249",
+    "warn": "#884900",
+    "error": "#A22B3A",
+    "status": "#234E86",
+    "onStatus": "#FFFFFF"
+  }
+}

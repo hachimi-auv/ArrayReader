@@ -57,6 +57,39 @@ def _top_problems(t):
     return list(t["overlaps"]) + list(t["outside"]) + [i["name"] for i in t["items"] if i["clipped"]]
 
 
+def _timeline_state(w):
+    "ZH: 读取底部时间轴可见控件矩形、文字宽度、重叠与越界，验证窄屏关键控制仍完整可读。 EN: Read visible bottom-timeline rectangles, text widths, overlaps and bounds to verify key controls stay readable at narrow widths."
+    tl = w.timeline
+    lay = tl.row_layout
+    lay.activate()
+    items = []
+    for name in ("source_label", "track", "frame_label", "time_label", "live_stop_btn", "record_btn",
+                 "exit_btn", "more_btn", "play_btn", "pause_view_btn", "dir_btn"):
+        wd = getattr(tl, name, None)
+        if wd is None or not wd.isVisible():
+            continue
+        r = _rw(w, wd)
+        text = wd.text() if hasattr(wd, "text") else ""
+        adv = wd.fontMetrics().horizontalAdvance(text) if text else 0
+        hint = wd.sizeHint().width()
+        clipped = bool(name not in ("source_label", "time_label") and text and adv > wd.width() + 1)
+        items.append({"name": name, "text": text, "rect": r, "width": wd.width(), "text_advance": adv,
+                      "required_width": hint, "clipped": clipped, "enabled": wd.isEnabled()})
+    overlaps = []
+    for i in range(len(items)):
+        for j in range(i + 1, len(items)):
+            if _overlap(items[i]["rect"], items[j]["rect"]):
+                overlaps.append([items[i]["name"], items[j]["name"]])
+    outside = [it["name"] for it in items if not _inside(it["rect"], _rw(w, tl), 1)]
+    clipped = [it["name"] for it in items if it["clipped"]]
+    return {"items": items, "overlaps": overlaps, "outside": outside, "clipped": clipped,
+            "mode": tl.mode, "timeline_rect": _rw(w, tl)}
+
+
+def _timeline_problems(tl):
+    "ZH: 汇总时间轴重叠、越界与文字裁切问题。 EN: Collect timeline overlap, out-of-bounds and clipped-text issues."
+    return list(tl["overlaps"]) + list(tl["outside"]) + list(tl["clipped"])
+
 def _layout(h, width, height, lang, side=False, log=None, inspect=None):
     "ZH: 设置语言、窗口尺寸与侧栏/日志/详情状态并等待布局和刷新完成。 EN: Set language, window size and sidebar/log/details state, then wait for layout and refresh."
     w = h.w
@@ -234,7 +267,7 @@ def _check_footer_state(h, lang, tag, compact, log_on, inspect_on, expected_scal
 
 
 def test_background_capture_demo_stop_labels_and_widths():
-    "ZH: 在浅紫英文/中文、双板后台采集与离线演示并存、侧栏收起时检查 520/540/560/580/600/800 宽度：长短标签按实测宽度切换、无裁切/重叠/越界，来源为目标尾号与停止清楚，提示与无障碍名保留完整后台采集含义；点击短标签只停当前板且不退出演示；退出演示后普通停止标签恢复。 EN: Across 520/540/560/580/600/800 with lavender zh/en, dual background captures plus offline demo and hidden sidebar, verify measured long/short labels match width with no clipping/overlap/outside, source, target tail and Stop stay clear, tooltip/accessibility keep the full background-acquisition meaning; clicking the short label stops only the current board without exiting demo, and the ordinary Stop label returns after leaving demo."
+    "ZH: 双板后台采集与离线演示并存时，在 520–800 宽度验证底部时间轴：独立后台停止按钮按宽度显示短/长标签，提示与无障碍名保留完整后台采集/目标含义，无重叠/裁切/越界；点击只停当前板且不退出演示；退出演示由独立按钮完成并恢复普通停止文案。 EN: With dual background captures and an offline demo open, verify the bottom timeline at 520–800: the independent background-stop button uses short/long copy by width with full target/tooltip/accessibility, no overlap/clipping/overflow; clicking stops only the current board and keeps the demo; a separate Exit button restores the ordinary Stop simulation label."
     h = T.Harness(2); w = h.w
     try:
         _demo_fixture(h)
@@ -244,84 +277,72 @@ def test_background_capture_demo_stop_labels_and_widths():
         for lang in ("en-US", "zh-CN"):
             for width in widths:
                 _layout(h, width, 480, lang, side=False)
-                t = _top_state(w); probs = _top_problems(t)
-                assert not probs, (lang, width, probs)
-                m = next(i for i in t["items"] if i["name"] == "main_btn")
-                text = w.main_btn.text()
-                assert "#9191" in text and ("Stop" in text or "停止" in text), (lang, width, text)
+                top = _top_state(w); probs = _top_problems(top)
+                assert not probs, (lang, width, "top", probs)
+                assert not any(top["legacy_visible"].values()), (lang, width, top["legacy_visible"])
+                tl = _timeline_state(w); tl_probs = _timeline_problems(tl)
+                assert w.timeline.isVisible() and tl["mode"] == "demo", (lang, width, tl["mode"])
+                assert not tl_probs, (lang, width, "timeline", tl_probs, tl["items"])
+                assert w.timeline.live_stop_btn.isVisible() and w.timeline.live_stop_btn.isEnabled()
+                text = w.timeline.live_stop_btn.text()
+                assert "#9191" in text and (("BG" in text) or ("Background acquisition" in text) or ("后台" in text)), (lang, width, text)
                 if lang == "en-US":
-                    if width <= 580:
-                        assert text == "Stop #9191 (BG)", (width, text)
-                    elif width < 700:
-                        assert text == "Stop · #9191(Background acquisition)", (width, text)
-                    else:
-                        assert text == "Stop · L1 #9191(Background acquisition)", (width, text)
+                    expected = "Stop BG #9191" if width < 650 else "Stop · L1 #9191(Background acquisition)"
                 else:
-                    assert text.startswith("停止") and "后台采集" in text, (width, text)
-                target_text = next(i for i in t["items"] if i["name"] == "cur_label")["text"]
-                assert "#9191" in target_text and (("Target" in target_text) if lang == "en-US" else ("目标" in target_text)), (lang, width, target_text)
-                assert w.badge.text() in ("Demo", "演示"), (lang, width, w.badge.text())
-                assert "stop_all_btn" in {i["name"] for i in t["items"]}, (lang, width, "Stop All missing")
-                assert m["enabled"] and w.main_btn.isEnabled(), (lang, width, "background Stop disabled")
-                assert m["width"] >= m["size_hint_width"], (lang, width, "main under width", m["width"], m["size_hint_width"])
-                adv = w.main_btn.fontMetrics().horizontalAdvance(text)
-                assert adv <= m["width"], (lang, width, "main text advance exceeds width", adv, m["width"])
-                for label, value in (("tooltip", w.main_btn.toolTip()), ("accessible", w.main_btn.accessibleName())):
+                    expected = "停后台 #9191" if width < 650 else "停止 · L1 #9191（后台采集）"
+                assert text == expected, (lang, width, text, expected)
+                assert w.timeline.exit_btn.isVisible() and w.timeline.exit_btn.isEnabled()
+                assert w.timeline.exit_btn.text() == ("Exit demo" if lang == "en-US" else "退出演示")
+                assert w.badge.text() in (("Demo", "演示")), (lang, width, w.badge.text())
+                for label, value in (("tooltip", w.timeline.live_stop_btn.toolTip()), ("accessible", w.timeline.live_stop_btn.accessibleName())):
                     if lang == "en-US":
                         assert "Background acquisition" in value, (lang, width, label, value)
                     else:
                         assert "后台采集" in value, (lang, width, label, value)
                     assert "#9191" in value and "L1 V1-mini" in value, (lang, width, label, value)
-                rows.append({"lang": lang, "width": width, "text": text, "rect": m["window_rect"], "width_px": m["width"],
-                             "required": m["required_width"], "size_hint": m["size_hint_width"], "text_advance": adv,
-                             "target": next(i for i in t["items"] if i["name"] == "cur_label")["text"],
-                             "badge": w.badge.text(), "hidden": t["hidden"], "top_more": t["top_more_menu"],
-                             "tooltip": w.main_btn.toolTip(), "accessible_name": w.main_btn.accessibleName()})
-        # ZH: 520 宽度下的“更多”仍可发现所有被收起的常规动作。 EN: More at 520 still exposes every hidden regular action.
+                assert w.timeline.more_btn.isVisible(), (lang, width, "More must expose secondary narrow actions")
+                assert "record_btn" not in {i["name"] for i in tl["items"]} or width >= 800
+                rows.append({"lang": lang, "width": width, "text": text, "rect": [i for i in tl["items"] if i["name"] == "live_stop_btn"][0]["rect"],
+                             "timeline": tl["timeline_rect"], "tooltip": w.timeline.live_stop_btn.toolTip(),
+                             "exit": w.timeline.exit_btn.text(), "top_hidden": top["hidden"]})
+        # ZH: 窄屏更多只承载布局/固件，不迁移主题、记录、帮助或仿真开始/停止按钮。 EN: Narrow More only carries layout/firmware; Theme, Record, Help and simulation Start/Stop are never migrated there.
         _layout(h, 520, 480, "en-US", side=False)
-        top = _top_state(w)
-        menu = w._build_top_more_menu()
-        labels = [a.text() for a in menu.actions()]
-        enabled_labels = [a.text() for a in menu.actions() if a.isEnabled()]
-        assert {"Start", "Record", "Theme"} <= set(labels) and any("Help" in s for s in labels), labels
-        assert "Record" not in enabled_labels, "Recording must stay unavailable while a replay/demo is open"
-        assert "help" in top["hidden"] and w.help_btn.isVisible() is False, top["hidden"]
-        # ZH: 热切换语言后短标签/完整提示同步更新，再次切回英文仍不裁切。 EN: Hot language switch updates the short label/tooltip, and switching back keeps it unclipped.
-        w.set_language("zh-CN", persist=False); h.pump(0.14); w.refresh(); h.pump(0.08)
-        assert w.main_btn.text().startswith("停止") and "后台采集" in w.main_btn.toolTip() and not _top_problems(_top_state(w)), w.main_btn.text()
-        w.set_language("en-US", persist=False); h.pump(0.14); w.refresh(); h.pump(0.08)
-        assert w.main_btn.text() == "Stop #9191 (BG)" and not _top_problems(_top_state(w)), w.main_btn.text()
-        # ZH: 侧栏展开状态也需按同一实测规则不裁切。 EN: The expanded-sidebar state must also pass the same measured no-clipping rule.
-        _layout(h, 520, 480, "en-US", side=True)
-        assert not _top_problems(_top_state(w)), _top_problems(_top_state(w))
-        # ZH: 点击当前短标签：只向当前板 owner 端口发一次 STOP，另一板继续采集，演示保持打开且仍显示演示徽标。 EN: Clicking the current short label sends one STOP only to the current owner port, the other board keeps capturing, and demo stays open with the Demo badge.
-        _layout(h, 520, 480, "en-US", side=False)
-        assert w.main_btn.text() == "Stop #9191 (BG)", w.main_btn.text()
+        top = _top_state(w); labels = top["top_more_menu"]
+        allowed = {i18n.tr("ui.menu.view.toggle_side"), i18n.tr("ui.menu.view.toggle_output"), i18n.tr("ui.menu.device.firmware")}
+        assert set(labels) <= allowed, labels
+        assert "Theme" not in labels and "Record" not in labels and not any("Help" in s for s in labels), labels
+        assert set(top["hidden"]) <= {"side", "output", "firmware"}, top["hidden"]
+        # ZH: 点击底部短标签：只向当前板 owner 端口发一次 STOP，另一板继续采集，演示保持打开且仍显示演示徽标。 EN: Clicking the bottom short label sends one STOP only to the current owner port; the other board keeps capturing, and the demo stays open with the Demo badge.
+        assert w.timeline.live_stop_btn.text() == "Stop BG #9191", w.timeline.live_stop_btn.text()
         owner1 = b1.session.owner_port; before = _stop_counts(h)
-        QTest.mouseClick(w.main_btn, Qt.LeftButton, Qt.NoModifier, w.main_btn.rect().center())
+        QTest.mouseClick(w.timeline.live_stop_btn, Qt.LeftButton, Qt.NoModifier, w.timeline.live_stop_btn.rect().center())
         assert h.wait(lambda: b1.state not in ("capturing", "waiting_first", "starting", "stopping", "stop_unconfirmed"), 4.0), (b1.state, b1.last_error)
         delta = _stop_delta(before, _stop_counts(h))
         assert delta == {owner1: 1}, (delta, owner1)
         assert b2.state == "capturing" and w.demo is not None and w.recording is None, (b2.state, w.demo is not None, w.recording)
         h.pump(0.2); w.refresh(); h.pump(0.1)
         assert w.badge.text() == "Demo" and w.demo is not None, (w.badge.text(), w.demo is not None)
+        assert not w.timeline.live_stop_btn.isVisible(), "background stop must disappear once the current background capture stops"
         assert getattr(w, "_main_bg_variants", None) is None, "background label variants must clear after background capture stops"
-        # ZH: 重启后台采集并退出演示，普通停止标签恢复且不再带后台文案。 EN: Restart background capture, leave demo, and the ordinary Stop label returns without background copy.
+        # ZH: 重启后台采集后用独立“退出演示”按钮离开演示；普通“停止模拟采集”恢复，且与退出/记录分离。 EN: Restart background capture and leave the demo with the separate Exit demo button; the ordinary Stop simulation label returns, independent of Exit/Record.
         assert h.e.start_capture(b1.key, 2, False, 10000)[0]
         assert h.wait(lambda: b1.state == "capturing" and b1.session is not None, 4.0), (b1.state, b1.last_error)
-        h.pump(0.15)
-        w._exit_replay(); h.pump(0.16); w.refresh(); h.pump(0.1)
-        t = _top_state(w); m = next(i for i in t["items"] if i["name"] == "main_btn")
-        assert not _top_problems(t), _top_problems(t)
-        assert m["text"] == "Stop · #9191", (m["text"], m["width"], m["required_width"])
+        h.pump(0.18); w.refresh(); h.pump(0.08)
+        assert w.timeline.exit_btn.isVisible(), "Exit demo must remain available while background capture runs"
+        QTest.mouseClick(w.timeline.exit_btn, Qt.LeftButton, Qt.NoModifier, w.timeline.exit_btn.rect().center()); h.pump(0.18); w.refresh(); h.pump(0.1)
+        assert w.demo is None and w.timeline.mode == "live", (w.demo, w.timeline.mode)
+        assert w.timeline.live_stop_btn.isVisible() and w.timeline.live_stop_btn.isEnabled()
+        assert w.timeline.live_stop_btn.text() == "Stop simulation", w.timeline.live_stop_btn.text()
+        tl_after = _timeline_state(w); assert not _timeline_problems(tl_after), (tl_after["items"], _timeline_problems(tl_after))
+        assert "BG" not in w.timeline.live_stop_btn.toolTip() and "Background acquisition" not in w.timeline.live_stop_btn.toolTip(), w.timeline.live_stop_btn.toolTip()
         return {"rows": rows, "more_labels_520": labels, "click_stop_delta": delta, "after_stop_states": [b1.state, b2.state],
-                "demo_kept": True, "normal_label_after_exit": m["text"], "normal_main_rect": m["window_rect"]}
+                "demo_kept": True, "normal_label_after_exit": w.timeline.live_stop_btn.text(), "normal_timeline": tl_after["timeline_rect"]}
     finally:
         h.close()
 
 
 def test_recording_playback_background_capture_small_widths():
-    "ZH: 记录回放期间后台采集在 520 与 800 宽度同样切换短/长标签并保留完整提示；用完整长标签真实点击只停当前板、保留回放，不把回放误标成演示。 EN: With background capture during record playback at 520/800, the label switches short/long with the full tooltip; a real click on the full label stops only the current board, keeps playback open, and does not mislabel the replay as demo."
+    "ZH: 记录回放期间后台采集在 520 与 800 宽度同样显示独立后台停止短/长标签并保留完整目标提示；用完整长标签真实点击只停当前板、保留回放，回放徽标不被误标成演示；退出回放按钮独立。 EN: With background capture during record playback at 520/800, the independent background-stop button shows short/long labels with the full target tooltip; a real click on the full label stops only the current board and keeps playback playing, the Playback badge is never mislabeled Demo, and Exit replay stays separate."
     h = T.Harness(2); w = h.w
     try:
         w._apply_theme("lavender", persist=False)
@@ -341,45 +362,67 @@ def test_recording_playback_background_capture_small_widths():
         for lang in ("en-US", "zh-CN"):
             for width in (520, 800):
                 _layout(h, width, 480, lang, side=False)
-                t = _top_state(w); probs = _top_problems(t)
-                assert not probs, (lang, width, probs)
-                m = next(i for i in t["items"] if i["name"] == "main_btn")
-                text = w.main_btn.text()
-                assert "#9191" in text and ("Stop" in text or "停止" in text), (lang, width, text)
-                if width <= 580:
-                    assert ("BG" in text or "后台" in text), (lang, width, text)
+                top = _top_state(w); probs = _top_problems(top)
+                assert not probs, (lang, width, "top", probs)
+                assert not any(top["legacy_visible"].values()), (lang, width, top["legacy_visible"])
+                tl = _timeline_state(w); tl_probs = _timeline_problems(tl)
+                assert tl["mode"] == "record", (lang, width, tl["mode"])
+                assert not tl_probs, (lang, width, "timeline", tl_probs, tl["items"])
+                assert w.timeline.live_stop_btn.isVisible() and w.timeline.live_stop_btn.isEnabled()
+                text = w.timeline.live_stop_btn.text()
+                assert "#9191" in text and (("BG" in text) or ("Background acquisition" in text) or ("后台" in text)), (lang, width, text)
+                if lang == "en-US":
+                    expected = "Stop BG #9191" if width < 650 else "Stop · L1 #9191(Background acquisition)"
                 else:
-                    assert ("Background acquisition" in text or "后台采集" in text), (lang, width, text)
+                    expected = "停后台 #9191" if width < 650 else "停止 · L1 #9191（后台采集）"
+                assert text == expected, (lang, width, text, expected)
                 assert w.badge.text() in (("Playback", "Replay") if lang == "en-US" else ("回放",)), (lang, width, w.badge.text())
-                for value in (w.main_btn.toolTip(), w.main_btn.accessibleName()):
-                    assert "演示或回放" in value if lang == "zh-CN" else "demo or playback" in value, (lang, width, value)
+                assert w.timeline.exit_btn.isVisible() and w.timeline.exit_btn.text() == ("Exit replay" if lang == "en-US" else "退出回放")
+                for value in (w.timeline.live_stop_btn.toolTip(), w.timeline.live_stop_btn.accessibleName()):
+                    assert ("演示或回放" in value) if lang == "zh-CN" else ("demo or playback" in value), (lang, width, value)
                     assert "#9191" in value and "L1 V1-mini" in value, (lang, width, value)
-                assert m["width"] >= m["size_hint_width"], (lang, width, m["width"], m["size_hint_width"])
-                rows.append({"lang": lang, "width": width, "text": text, "rect": m["window_rect"], "width_px": m["width"],
-                             "required": m["required_width"], "badge": w.badge.text(), "tooltip": w.main_btn.toolTip()})
-        # ZH: 在 800 宽用完整长标签点击，验证 STOP 仍只作用于当前板且回放保持打开。 EN: Click the full label at 800 and verify STOP still targets only the current board while playback remains open.
+                assert w.timeline.rec_slider.isEnabled() or width < 650, "narrow timeline exposes ruler drag; wider playback exposes slider"
+                rows.append({"lang": lang, "width": width, "text": text, "rect": [i for i in tl["items"] if i["name"] == "live_stop_btn"][0]["rect"],
+                             "badge": w.badge.text(), "tooltip": w.timeline.live_stop_btn.toolTip(),
+                             "exit": w.timeline.exit_btn.text(), "ruler_visible": w.timeline.ruler.isVisible()})
+        # ZH: 在 800 宽用完整长标签真实点击，验证 STOP 只作用于当前板且回放保持打开。 EN: Click the full label at 800 and verify STOP targets only the current board while playback remains open.
         _layout(h, 800, 480, "en-US", side=False)
-        assert w.main_btn.text() == "Stop · L1 #9191(Background acquisition)", w.main_btn.text()
+        assert w.timeline.live_stop_btn.text() == "Stop · L1 #9191(Background acquisition)", w.timeline.live_stop_btn.text()
         owner1 = b1.session.owner_port; before = _stop_counts(h)
-        QTest.mouseClick(w.main_btn, Qt.LeftButton, Qt.NoModifier, w.main_btn.rect().center())
+        QTest.mouseClick(w.timeline.live_stop_btn, Qt.LeftButton, Qt.NoModifier, w.timeline.live_stop_btn.rect().center())
         assert h.wait(lambda: b1.state not in ("capturing", "waiting_first", "starting", "stopping", "stop_unconfirmed"), 4.0), (b1.state, b1.last_error)
         delta = _stop_delta(before, _stop_counts(h))
         assert delta == {owner1: 1}, (delta, owner1)
         assert b2.state == "capturing" and w.recording is not None and w.demo is None, (b2.state, w.recording is not None)
         h.pump(0.2); w.refresh(); h.pump(0.1)
         assert w.badge.text() == "Playback" and w.recording is not None, (w.badge.text(), w.recording is not None)
+        assert w.timeline.exit_btn.isVisible(), "Exit replay must remain available after background capture stops"
+        assert not w.timeline.live_stop_btn.isVisible(), "background stop hides after stopping the current background capture"
+        # ZH: 重启后台采集后，用独立退出回放按钮离开回放；回放不终止后台采集，并回到实时模拟停止入口。 EN: Restart background capture, then leave playback with the separate Exit replay button; playback never stops background capture, and the live simulation stop returns.
+        assert h.e.start_capture(b1.key, 2, False, 10000)[0]
+        assert h.wait(lambda: b1.state == "capturing" and b1.session is not None, 4.0), (b1.state, b1.last_error)
+        h.pump(0.18); w.refresh(); h.pump(0.08)
+        assert w.timeline.exit_btn.isVisible(), "Exit replay must remain available while background capture runs"
+        rec = w.recording
+        QTest.mouseClick(w.timeline.exit_btn, Qt.LeftButton, Qt.NoModifier, w.timeline.exit_btn.rect().center()); h.pump(0.18); w.refresh(); h.pump(0.1)
+        try:
+            rec.close()
+        except Exception:
+            pass
+        assert w.recording is None and w.demo is None and w.timeline.mode == "live", (w.recording, w.demo, w.timeline.mode)
+        assert w.timeline.live_stop_btn.isVisible() and w.timeline.live_stop_btn.text() == "Stop simulation", w.timeline.live_stop_btn.text()
         return {"rows": rows, "click_width": 800, "click_label": "Stop · L1 #9191(Background acquisition)",
-                "click_stop_delta": delta, "states_after": [b1.state, b2.state], "recording_kept": True, "demo": False}
+                "click_stop_delta": delta, "states_after": [b1.state, b2.state], "recording_kept": True, "demo": False,
+                "exit_replay_restored_live": True}
     finally:
         try:
             # ZH: 显式关闭回放文件句柄，避免 Windows 临时目录清理时被占用。 EN: Explicitly close the replay file handle so Windows temp cleanup is not blocked.
-            rec = getattr(w, "recording", None)
-            if rec is not None:
-                w._exit_replay(); h.pump(0.06); rec.close()
+            rec2 = getattr(w, "recording", None)
+            if rec2 is not None:
+                w._exit_replay(); h.pump(0.06); rec2.close()
         except Exception:
             pass
         h.close()
-
 
 def test_small_height_heat_footer_bilingual_logs_scales_details():
     "ZH: 520×360 与 520×480 演示热图在中英文、日志收起/展开、详情开合及对数/线性色标下：控件行不压热图，坏点统计有独立页脚区域，矩阵说明在紧凑模式进入详情与提示，色标/单位/范围文字宽度不越界。 EN: At 520x360 and 520x480 demo heatmaps in zh/en, collapsed/expanded logs, open/closed details and log/linear scales: the control row never overlaps the heatmap, bad-pixel stats get a dedicated footer area, the matrix note moves into details/tooltips in compact mode, and colour bar/unit/range text widths stay in bounds."

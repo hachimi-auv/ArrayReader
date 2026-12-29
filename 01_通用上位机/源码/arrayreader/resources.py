@@ -1,6 +1,8 @@
 "ZH: 在源版本和冻结版本中查找文档、主题、示例和主板数据。\n\nEN: Locate documentation, themes, examples and board data in source and frozen builds."
 from __future__ import annotations
 from .i18n import tr as _tr
+from .theme_contract import (BUILTIN_THEME_COUNT, BUILTIN_THEME_IDS,
+                             missing_builtin_ids, validate_theme)
 
 import json
 import sys
@@ -79,17 +81,20 @@ def read_json(path: Path):
 
 
 THEME_LOAD_ERRORS: list = []
+THEME_MISSING: list = []
 
 
 def load_themes() -> dict:
-    "ZH: 加载 schema=1 的捆绑主题，跳过损坏 JSON 并记录；永不改源文件。\n\nEN: Load bundled schema=1 themes, skipping/recording corrupt JSON; never mutates source files."
-    out = {}
+    """ZH: 加载 schema=1 的捆绑主题，跳过/记录损坏 JSON，并按内置清单分组顺序排序；永不改源文件。缺失的内置 ID 记入 THEME_MISSING，额外有效主题排在末尾。
+
+    EN: Load bundled schema=1 themes, skip/record corrupt JSON and order by the built-in grouped list; never mutates source files. Missing built-in IDs are recorded in THEME_MISSING and extra valid themes sort last."""
+    raw = {}
     THEME_LOAD_ERRORS.clear()
+    THEME_MISSING.clear()
     try:
         paths = sorted(themes_dir().glob("*.json"))
     except Exception:
         paths = []
-    from .theme_contract import validate_theme
     for path in paths:
         try:
             t = read_json(path)
@@ -97,10 +102,36 @@ def load_themes() -> dict:
             if errs:
                 THEME_LOAD_ERRORS.append(path.name + ": " + "; ".join(errs))
                 continue
-            out[t["id"]] = t
+            raw[t["id"]] = t
         except Exception as exc:
             THEME_LOAD_ERRORS.append(path.name + ": " + type(exc).__name__)
-    return out
+    # ZH: 预期清单来自 theme_contract，不依赖目录里实际出现的文件；额外主题保持可用但排在末尾。
+    # EN: The expected list comes from theme_contract, not the directory; extra themes stay usable and sort last.
+    ordered = [tid for tid in BUILTIN_THEME_IDS if tid in raw]
+    ordered += sorted(k for k in raw if k not in set(BUILTIN_THEME_IDS))
+    THEME_MISSING.extend(missing_builtin_ids(raw.keys()))
+    return {tid: raw[tid] for tid in ordered}
+
+
+def expected_theme_ids() -> tuple:
+    """ZH: 预期内置主题 ID（14 套，顺序固定，不含“跟随系统”）。 EN: Expected built-in theme IDs (14, fixed order, excluding follow-system)."""
+    return BUILTIN_THEME_IDS
+
+
+def missing_builtin_themes(themes=None) -> list:
+    """ZH: 当前已加载集合缺少的内置主题 ID 列表；不传 themes 时重新扫描主题目录。 EN: Built-in IDs missing from the loaded set; rescans the themes directory when themes is None."""
+    loaded = load_themes() if themes is None else themes
+    return list(missing_builtin_ids((loaded or {}).keys()))
+
+
+def theme_load_summary(themes=None) -> dict:
+    """ZH: 资源完整性摘要，供主窗口提示与自检使用：期望数、实际数、缺失项、损坏记录、是否完整。 EN: Resource completeness summary for the main window and self-check: expected/loaded counts, missing IDs, corrupt records and completeness."""
+    if themes is None:
+        themes = load_themes()
+    missing = list(missing_builtin_ids((themes or {}).keys()))
+    errors = list(THEME_LOAD_ERRORS)
+    return {"expected": BUILTIN_THEME_COUNT, "loaded": len(themes or {}), "missing": missing,
+            "errors": errors, "complete": not missing and not errors}
 
 
 def load_workbench_catalog() -> dict:

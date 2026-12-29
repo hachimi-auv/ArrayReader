@@ -212,8 +212,9 @@ def test_stop_all_double_single_partial_replay_and_small():
         w._select_board(b1.key); w._set_page(UI.PAGE_HEAT); T.start_capture(h, b1); T.start_capture(h, b2)
         w.refresh(); h.pump(0.1)
         assert [kind for kind, _b in w._stop_all_targets()] == ["stop", "stop"]
-        assert w.stop_all_btn.isEnabled() and "2" in w.stop_all_btn.text() and w.stop_all_btn.isVisible()
-        menu = w._build_stop_all_menu()
+        assert not w.stop_all_btn.isVisible() and not w.main_btn.isVisible(), "simulated capture protection belongs to the timeline, not the top bar"
+        assert w._wb_stop_all_guard()[0]
+        menu = w._build_stop_all_menu(real_only=False)
         labels = [a.text() for a in menu.actions() if not a.isSeparator()]
         enabled = [a for a in menu.actions() if not a.isSeparator() and a.isEnabled()]
         assert len(enabled) == 1 and "2" in enabled[0].text(), labels
@@ -228,9 +229,11 @@ def test_stop_all_double_single_partial_replay_and_small():
         details["double_board"] = {"labels": labels, "results": w._last_stop_all_result}
         # ZH: 单板 + 空闲板 + 小屏；空闲板不产生停止命令。 EN: Single active board + idle board + small window; idle ports see no STOP.
         T.start_capture(h, b1); h.pump(0.1); w.resize(800, 480); w._arrange(); h.pump(0.15)
-        assert w.stop_all_btn.isVisible() and w.stop_all_btn.toolTip() and "1" in w.stop_all_btn.accessibleName()
-        bg = w.stop_all_btn.geometry(); gp = w.stop_all_btn.mapTo(w, QPoint(0, 0))
-        assert gp.x() >= 0 and gp.x() + bg.width() <= w.width() and gp.y() + bg.height() <= w.height(), (gp, bg, w.width())
+        assert not w.stop_all_btn.isVisible()
+        assert w._wb_stop_all_guard()[0] and len(w._stop_all_snapshot()["actionable"]) == 1
+        menu_small = w._build_stop_all_menu(real_only=False)
+        acts_small = [a for a in menu_small.actions() if a.isEnabled() and not a.isSeparator()]
+        assert len(acts_small) == 1 and "1" in acts_small[0].text() and w._wb_stop_all_guard()[0], [a.text() for a in menu_small.actions()]
         idle_before = {pid: dict(h.e.ports[pid].cmd_counts) for pid in b2.ports.values()}
         res = w._stop_all_captures(); h.pump(0.1)
         assert len(res) == 1 and res[0]["key"] == b1.key and res[0]["outcome"] == "requested", res
@@ -244,8 +247,12 @@ def test_stop_all_double_single_partial_replay_and_small():
         while w.workspace.model.open_ids:
             vid = w.workspace.model.active or w.workspace.model.open_ids[-1]
             assert w.workspace.request_close(vid); h.pump(0.05)
-        assert w.page == -1 and w.stop_all_btn.isVisible() and w.stop_all_btn.isEnabled()
-        res_empty = w._stop_all_captures(); h.pump(0.1)
+        assert w.page == -1 and w._wb_stop_all_guard()[0]
+        menu_closed = w._build_stop_all_menu(real_only=False)
+        acts_closed = [a for a in menu_closed.actions() if a.isEnabled() and not a.isSeparator()]
+        assert len(acts_closed) == 1 and "2" in acts_closed[0].text(), [a.text() for a in menu_closed.actions()]
+        acts_closed[0].trigger(); h.pump(0.12)
+        res_empty = w._last_stop_all_result
         assert [r["outcome"] for r in res_empty] == ["requested", "requested"], res_empty
         assert h.wait(lambda: all(x.state not in ("capturing", "stopping", "starting") for x in (b1, b2)), 5.0)
         details["last_tab_closed_stop_all"] = res_empty

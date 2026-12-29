@@ -8,22 +8,28 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import http.client
+import io
 import json
 import os
 import re
 import secrets
 import shutil
+import socket
+import ssl
 import sys
 import threading
 import time
 import platform as _platform
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
 from . import firmware as F
 from . import resources
-from .firmware_service import fetch_url
+from .firmware_service import InsecureRedirect, LimitRedirectHandler, fetch_url
 from .semver import parse_semver
 from .version import APP_VERSION, PROTOCOL_VERSION
 
@@ -36,6 +42,8 @@ INSTALLER_APP_ID = "{B7A7C55F-0C65-4B4D-9B03-53A6AA88E1D1}"
 CHECK_INTERVAL = 24 * 60 * 60
 MAX_CATALOG_BYTES = 4_000_000
 MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024
+DOWNLOAD_CHUNK = 64 * 1024
+DOWNLOAD_PHASES = ("connecting", "downloading", "verifying", "verified", "cached")
 STATUSES = ("published", "revoked", "internal", "archived", "draft", "withdrawn")
 VER_TOKEN = re.compile(r"(\d+\.\d+\.\d+)((?:-[0-9A-Za-z.]+)*)((?:\+[0-9A-Za-z.]+)?)")
 PLATFORM_HINTS = ("win", "windows", "win32", "win64", "mac", "macos", "osx", "linux", "x64", "x86",
@@ -592,64 +600,252 @@ def resolve_asset_url(url, source):
     return str(p if p.is_absolute() else (parent / p).resolve())
 
 
-def _download_stream(url, part, asset, *, source="", fetcher=None, allow_network=False, timeout=5.0, progress=None, cancel=None, cafile=None):
-    # ZH: 写随机临时文件并检查取消、大小与网络授权；失败由调用者清理。 EN: Write a random temporary file while checking cancel/size/network authorisation; the caller cleans up on failure.
-    expected = int(asset.get("bytes", -1))
-    resolved = resolve_asset_url(url, source)
-    raw = None
-    if fetcher is not None:
-        raw = fetcher(resolved)
-        if not isinstance(raw, (bytes, bytearray)):
-            raise SoftwareError("asset fetcher must return bytes", "bad_asset")
-        raw = bytes(raw)
-    elif _is_remote(resolved):
-        if not allow_network:
-            raise SoftwareError("network access is not allowed", "no_network")
-        try:
-            raw = fetch_url(resolved, timeout=timeout, max_bytes=min(MAX_DOWNLOAD_BYTES, max(1, expected + 1)), cafile=cafile)
-        except Exception as exc:
-            if "too large" in str(exc).lower():
-                raise SoftwareError("download size mismatch", "size_mismatch") from exc
-            raise
-    elif resolved.lower().startswith("http://"):
-        raise SoftwareError("plain HTTP is not allowed", "insecure_source")
-    with open(part, "wb") as f:
-        written = 0
-        if raw is not None:
-            for i in range(0, len(raw), 65536):
+def _emit_phase(phase, name):
+    # ZH: 阶段回调只通知 UI；回调异常不影响下载，未知阶段不发送。
+    # EN: Phase callbacks only inform the UI; callback errors never break the download and unknown phases are not sent.
+    if phase is None or name not in DOWNLOAD_PHASES:
+        return
+    try:
+        phase(name)
+    except Exception:
+        pass
+
+
+def _emit_progress(progress, done, total):
+    # ZH: 进度按真实已写字节回调；UI 回调异常不能中断下载与清理。
+    # EN: Progress reports real written bytes; a UI callback error must never break the download or its cleanup.
+    if progress is None:
+        return
+    try:
+        progress(int(done), int(total))
+    except Exception:
+        pass
+
+
+def _as_download_error(exc):
+    # ZH: 把网络/HTTP 异常映射为带稳定 code 的 SoftwareError；重定向降级继续沿用 insecure_redirect。
+    # EN: Map network/HTTP exceptions to SoftwareError with stable codes; redirect downgrades keep insecure_redirect.
+    if isinstance(exc, SoftwareError):
+        return exc
+    code = getattr(exc, "code", "")
+    if isinstance(code, str) and code:
+        return SoftwareError(str(exc), code)
+    if isinstance(exc, (socket.timeout, TimeoutError)):
+        return SoftwareError("download timed out", "timeout")
+    if isinstance(exc, http.client.IncompleteRead):
+        return SoftwareError("download body ended before Content-Length", "size_mismatch")
+    if isinstance(exc, urllib.error.HTTPError):
+        return SoftwareError("download HTTP error %s" % getattr(exc, "code", "?"), "http_error")
+    if isinstance(exc, urllib.error.URLError):
+        reason = getattr(exc, "reason", exc)
+        rcode = getattr(reason, "code", "")
+        if isinstance(rcode, str) and rcode:
+            return SoftwareError(str(reason), rcode)
+        if isinstance(reason, (socket.timeout, TimeoutError)) or "timed out" in str(reason).lower():
+            return SoftwareError("download timed out", "timeout")
+        return SoftwareError("download network error: %s" % (reason,), "network_error")
+    if isinstance(exc, http.client.HTTPException):
+        return SoftwareError("download network error: %s" % (exc,), "network_error")
+    if isinstance(exc, OSError):
+        if "timed out" in str(exc).lower():
+            return SoftwareError("download timed out", "timeout")
+        return SoftwareError("download network error: %s" % (exc,), "network_error")
+    return exc
+
+
+def _write_chunk_stream(part, src, expected, *, progress=None, cancel=None, phase=None, meta=None):
+    # ZH: 从已打开的字节流按块写入唯一 .part；每块检查取消、总长上限并回调真实进度。
+    # EN: Copy an opened byte stream into the unique .part chunk by chunk; every chunk checks cancellation and total limits and reports real progress.
+    _emit_phase(phase, "downloading")
+    written = 0
+    try:
+        with open(part, "wb") as out:
+            while True:
                 if cancel is not None and cancel.is_set():
                     raise SoftwareError("download cancelled", "cancelled")
-                chunk = raw[i:i + 65536]
+                chunk = src.read(DOWNLOAD_CHUNK)
+                if not chunk:
+                    break
+                if not isinstance(chunk, (bytes, bytearray)):
+                    raise SoftwareError("invalid download chunk", "network_error")
                 written += len(chunk)
-                if written > expected:
+                if written > expected or written > MAX_DOWNLOAD_BYTES:
                     raise SoftwareError("download exceeds declared bytes", "size_mismatch")
-                f.write(chunk)
-                if progress:
-                    progress(written, expected)
-        else:
-            p = Path(resolved[7:] if resolved.lower().startswith("file:") else resolved)
-            with open(p, "rb") as sf:
-                while True:
-                    if cancel is not None and cancel.is_set():
-                        raise SoftwareError("download cancelled", "cancelled")
-                    chunk = sf.read(65536)
-                    if not chunk:
-                        break
-                    written += len(chunk)
-                    if written > expected:
-                        raise SoftwareError("download exceeds declared bytes", "size_mismatch")
-                    f.write(chunk)
-                    if progress:
-                        progress(written, expected)
+                try:
+                    out.write(chunk)
+                except OSError as exc:
+                    if getattr(exc, "errno", None) == 28:
+                        raise SoftwareError("insufficient free disk space", "disk_full") from exc
+                    raise
+                _emit_progress(progress, written, expected)
+    except Exception as exc:
+        mapped = _as_download_error(exc)
+        if mapped is exc:
+            raise
+        raise mapped from exc
     if cancel is not None and cancel.is_set():
         raise SoftwareError("download cancelled", "cancelled")
     if written != expected:
         raise SoftwareError("download size mismatch", "size_mismatch")
+    if meta is not None:
+        meta["written"] = written
+    return written
 
 
-def download_verified_asset(asset, target_dir, *, source="", fetcher=None, allow_network=False, timeout=5.0, progress=None, cancel=None, cafile=None):
-    """ZH: 无副作用公共下载器：磁盘/sha/大小校验、随机临时文件、原子替换、失败清理；不读写任何 QSettings 或服务通道/跳过状态。
-    EN: Side-effect-free shared downloader: disk/sha/size validation, random temporary file, atomic replace and failure cleanup; it never reads or writes QSettings or service channel/skip state."""
+def _stream_https_to_part(url, part, expected, *, timeout=5.0, progress=None, cancel=None, cafile=None, phase=None, meta=None):
+    # ZH: 真实 HTTPS 流式下载：校验 TLS 证书，限制重定向且只允许 HTTPS；不使用 Content-Length 截断，按块读取实际传输编码。
+    # EN: Real streaming HTTPS download: validate TLS certificates, limit redirects to HTTPS only, never truncate by Content-Length and read the actual transfer encoding chunk by chunk.
+    meta = meta if meta is not None else {}
+    ctx = ssl.create_default_context(cafile=cafile) if cafile else ssl.create_default_context()
+    opener = urllib.request.build_opener(LimitRedirectHandler, urllib.request.HTTPSHandler(context=ctx))
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "ArrayReader/" + APP_VERSION,
+        "Accept": "application/octet-stream",
+        "Accept-Encoding": "identity",
+    })
+    _emit_phase(phase, "connecting")
+    try:
+        resp = opener.open(req, timeout=timeout)
+    except Exception as exc:
+        mapped = _as_download_error(exc)
+        if mapped is exc:
+            raise
+        raise mapped from exc
+    with resp:
+        status = getattr(resp, "status", None)
+        if isinstance(status, int) and status != 200:
+            raise SoftwareError("unexpected HTTP status %s" % status, "http_error")
+        headers = getattr(resp, "headers", None)
+
+        def _header(name):
+            try:
+                return headers.get(name) if headers is not None else None
+            except Exception:
+                return None
+
+        encoding = str(_header("Content-Encoding") or "").strip().lower()
+        if encoding and encoding != "identity":
+            raise SoftwareError("unsupported Content-Encoding: " + encoding, "bad_encoding")
+        te = str(_header("Transfer-Encoding") or "").strip().lower()
+        chunked = "chunked" in te
+        cl_raw = _header("Content-Length")
+        content_length = None
+        if cl_raw is not None and not chunked:
+            # ZH: 签名目录 bytes 是唯一可信总长；HTTP 头与之矛盾时直接按长度不符拒绝，绝不按其截断或续读。
+            # EN: Signed-catalog bytes is the only trusted total; a conflicting HTTP header is rejected as a size mismatch and never used to truncate or continue.
+            try:
+                content_length = int(str(cl_raw).strip())
+            except Exception as exc:
+                raise SoftwareError("invalid Content-Length header", "size_mismatch") from exc
+            if content_length != expected:
+                raise SoftwareError("HTTP Content-Length %s does not match verified bytes %s" % (content_length, expected), "size_mismatch")
+        meta.update({"content_length": content_length, "chunked": chunked, "encoding": encoding})
+        _emit_phase(phase, "downloading")
+        written = 0
+        try:
+            with open(part, "wb") as out:
+                while True:
+                    if cancel is not None and cancel.is_set():
+                        raise SoftwareError("download cancelled", "cancelled")
+                    try:
+                        chunk = resp.read(DOWNLOAD_CHUNK)
+                    except Exception as exc:
+                        mapped = _as_download_error(exc)
+                        if mapped is exc:
+                            raise
+                        raise mapped from exc
+                    if not chunk:
+                        break
+                    if not isinstance(chunk, (bytes, bytearray)):
+                        raise SoftwareError("invalid response body chunk", "network_error")
+                    written += len(chunk)
+                    if written > expected or written > MAX_DOWNLOAD_BYTES:
+                        raise SoftwareError("download exceeds declared bytes", "size_mismatch")
+                    try:
+                        out.write(chunk)
+                    except OSError as exc:
+                        if getattr(exc, "errno", None) == 28:
+                            raise SoftwareError("insufficient free disk space", "disk_full") from exc
+                        raise
+                    _emit_progress(progress, written, expected)
+        except SoftwareError:
+            raise
+        except Exception as exc:
+            mapped = _as_download_error(exc)
+            if mapped is exc:
+                raise
+            raise mapped from exc
+    if cancel is not None and cancel.is_set():
+        raise SoftwareError("download cancelled", "cancelled")
+    if written != expected:
+        raise SoftwareError("download size mismatch", "size_mismatch")
+    meta["written"] = written
+    return written
+
+
+def _download_stream(url, part, asset, *, source="", fetcher=None, allow_network=False, timeout=5.0,
+                     progress=None, cancel=None, cafile=None, phase=None):
+    # ZH: 边读边写唯一 .part 并回调 progress(done,total)/phase；失败由公共下载器清理，直接调用时本函数也会清理半成品。
+    # EN: Stream into the unique .part with progress(done,total)/phase callbacks; the public downloader cleans up on failure and this function also removes its partial file when called directly.
+    expected = asset.get("bytes", -1) if isinstance(asset, dict) else -1
+    if type(expected) is not int or expected <= 0 or expected > MAX_DOWNLOAD_BYTES:
+        raise SoftwareError("invalid asset size", "bad_size")
+    resolved = resolve_asset_url(url, source)
+    part = Path(part)
+    meta = {"written": 0, "expected": expected, "content_length": None, "chunked": False, "encoding": ""}
+    if cancel is not None and cancel.is_set():
+        raise SoftwareError("download cancelled", "cancelled")
+    ok = False
+    try:
+        if fetcher is not None:
+            # ZH: 注入 fetcher 的离线路径保持兼容：仍要求返回完整 bytes，再按同一分块/进度/上限逻辑写入。
+            # EN: The injected offline fetcher path stays compatible: it must still return full bytes, then uses the same chunking/progress/limit logic.
+            raw = fetcher(resolved)
+            if not isinstance(raw, (bytes, bytearray)):
+                raise SoftwareError("asset fetcher must return bytes", "bad_asset")
+            _write_chunk_stream(part, io.BytesIO(bytes(raw)), expected, progress=progress, cancel=cancel,
+                                phase=phase, meta=meta)
+        elif _is_remote(resolved):
+            if not allow_network:
+                raise SoftwareError("network access is not allowed", "no_network")
+            _stream_https_to_part(resolved, part, expected, timeout=timeout, progress=progress, cancel=cancel,
+                                  cafile=cafile, phase=phase, meta=meta)
+        elif resolved.lower().startswith("http://"):
+            raise SoftwareError("plain HTTP is not allowed", "insecure_source")
+        else:
+            src_path = Path(resolved[7:] if resolved.lower().startswith("file:") else resolved)
+            if not src_path.is_file():
+                raise SoftwareError("download source is not a file", "missing_file")
+            with open(src_path, "rb") as src:
+                _write_chunk_stream(part, src, expected, progress=progress, cancel=cancel, phase=phase, meta=meta)
+        ok = True
+        return meta
+    finally:
+        if not ok:
+            try:
+                part.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _reserve_part(dest_dir, filename):
+    # ZH: 用 O_EXCL 预留随机 .part 名称，避免并发下载互相覆盖；失败由调用方清理。
+    # EN: Reserve a random .part name with O_EXCL so concurrent downloads never overwrite each other; the caller cleans up failures.
+    for _ in range(16):
+        part = dest_dir / (filename + ".part-" + secrets.token_hex(8))
+        try:
+            fd = os.open(str(part), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            continue
+        os.close(fd)
+        return part
+    raise SoftwareError("could not allocate a unique temporary file", "temp_file")
+
+
+def download_verified_asset(asset, target_dir, *, source="", fetcher=None, allow_network=False, timeout=5.0,
+                            progress=None, cancel=None, cafile=None, phase=None):
+    """ZH: 无副作用公共下载器：磁盘/sha/大小校验、随机唯一 .part、边读边写与流式进度、原子替换、失败清理；不读写任何 QSettings 或服务通道/跳过状态。
+    EN: Side-effect-free shared downloader: disk/sha/size validation, unique random .part, real streaming progress, atomic replace and failure cleanup; it never reads or writes QSettings or service channel/skip state."""
     if not isinstance(asset, dict):
         raise SoftwareError("asset must be an object", "bad_asset")
     fn = str(asset.get("filename", ""))
@@ -668,8 +864,13 @@ def download_verified_asset(asset, target_dir, *, source="", fetcher=None, allow
     final = dest_dir / fn
     if final.is_file():
         try:
-            if final.stat().st_size == expected and F.sha256_file(final).lower() == sha:
-                return final
+            if final.stat().st_size == expected:
+                # ZH: 缓存命中先标“已缓存，正在复核”，只有重新计算 SHA-256 一致才算 verified。
+                # EN: A cache hit first reports "cached, re-verifying"; it is verified only when the recomputed SHA-256 matches.
+                _emit_phase(phase, "cached")
+                if F.sha256_file(final).lower() == sha:
+                    _emit_phase(phase, "verified")
+                    return final
         except Exception:
             pass
     resolved = resolve_asset_url(asset.get("url", ""), source)
@@ -683,11 +884,12 @@ def download_verified_asset(asset, target_dir, *, source="", fetcher=None, allow
             raise SoftwareError("insufficient free disk space", "disk_full")
     except OSError:
         pass
-    part = dest_dir / (fn + ".part-" + secrets.token_hex(6))
+    part = _reserve_part(dest_dir, fn)
     renamed = False
     try:
         _download_stream(asset.get("url", ""), part, asset, source=source, fetcher=fetcher, allow_network=allow_network,
-                         timeout=timeout, progress=progress, cancel=cancel, cafile=cafile)
+                         timeout=timeout, progress=progress, cancel=cancel, cafile=cafile, phase=phase)
+        _emit_phase(phase, "verifying")
         actual = F.sha256_file(part).lower()
         if actual != sha:
             raise SoftwareError("download sha256 mismatch", "sha256_mismatch")
@@ -695,6 +897,7 @@ def download_verified_asset(asset, target_dir, *, source="", fetcher=None, allow
             raise SoftwareError("download size mismatch", "size_mismatch")
         os.replace(part, final)
         renamed = True
+        _emit_phase(phase, "verified")
         return final
     except OSError as exc:
         if getattr(exc, "errno", None) == 28:
@@ -755,6 +958,10 @@ class SoftwareUpdateService:
             self.official_sources = {str(k): dict(v) for k, v in official_sources.items() if isinstance(v, dict)}
         self.cafile = str(cafile) if cafile else None
         self.fetcher = fetcher
+        # ZH: 保存最近一次验签通过的目录信封，供交接收尾时重新验签（不只信任内存中的已解析对象）。
+        # EN: Keep the last signature-verified catalog envelope so handoff can re-verify it (never trust only the parsed in-memory object).
+        self._verified_envelope = None
+        self.last_trigger = ""
         self.now = now_fn or time.time
         self.timeout = float(timeout)
         self._lock = threading.RLock()
@@ -947,6 +1154,7 @@ class SoftwareUpdateService:
                 self.error = ""
                 self.error_detail = ""
                 self.catalog = None
+                self._verified_envelope = None
                 self.cached = False
                 self.expired = False
                 if old_identity != (self.source, self.channel):
@@ -963,6 +1171,7 @@ class SoftwareUpdateService:
         return validate_software_catalog(payload, expected_channel=channel or self.channel)
 
     def _load_cache(self):
+        self._verified_envelope = None
         if not self.source or self.cache_dir is None:
             return
         p = self._identity_path()
@@ -974,6 +1183,7 @@ class SoftwareUpdateService:
                 return
             payload = self._verify_payload(rec["envelope"], channel=self.channel)
             self.catalog = payload
+            self._verified_envelope = rec["envelope"]
             self.cached = True
             self.expired = _utc(payload["expires_at"]) <= datetime.fromtimestamp(self.now(), tz=timezone.utc)
             if rec.get("fetched_at"):
@@ -1028,7 +1238,9 @@ class SoftwareUpdateService:
             return "insecure_source"
         return ""
 
-    def check_async(self, *, manual=False):
+    def check_async(self, *, manual=False, startup=False):
+        """ZH: 异步检查目录；startup=True 表示 GUI 冷启动触发，每次绕过跨启动 24h 冷却（保留授权/源/信任门禁与同进程并发合并）；manual 始终绕过冷却；普通自动触发仍按 24h 限频。
+        EN: Start an async catalog check; startup=True is the GUI cold-start trigger and bypasses the cross-start 24h cooldown every time (authorisation/source/trust gates and in-process coalescing remain); manual always bypasses the cooldown; ordinary automatic triggers keep the 24h throttle."""
         with self._lock:
             gate = self._network_gate()
             if gate:
@@ -1047,8 +1259,11 @@ class SoftwareUpdateService:
                 self.coalesced += 1
                 return False
             now = self.now()
-            if not manual and self.last_attempt and now - self.last_attempt < CHECK_INTERVAL:
+            # ZH: 本轮明确变更：已授权时每次正常冷启动都检查一次，取代旧跨启动 24h 限制；非启动自动触发保留 24h 冷却，手动/启动均不触发下载或弹窗。
+            # EN: This round explicitly replaces the old cross-start 24h rule: every authorised cold start checks once; non-startup automatic triggers keep the 24h cooldown, while manual and startup triggers never download or open prompts by themselves.
+            if not manual and not startup and self.last_attempt and now - self.last_attempt < CHECK_INTERVAL:
                 return False
+            self.last_trigger = "manual" if manual else ("startup" if startup else "auto")
             self.checking = True
             self.error = ""
             self.error_detail = ""
@@ -1104,6 +1319,7 @@ class SoftwareUpdateService:
                 elif seq == self._max_seen_sequence and not self._max_seen_digest:
                     self._max_seen_digest = dg
                 self.catalog = payload
+                self._verified_envelope = env
                 self.cached = False
                 self.expired = False
                 self._cache_sequence = seq
@@ -1217,56 +1433,63 @@ class SoftwareUpdateService:
         self._set("software_updates/skipped", json.dumps(self.skip))
         return True
 
-    def _stream_to_part(self, url, part, asset, *, progress=None, cancel=None):
-        # ZH: 写入随机临时文件并逐步检查取消/大小/可用空间；失败由调用者清理。 EN: Write a random temporary file while checking cancel/size/free space; the caller cleans up on failure.
-        expected = int(asset.get("bytes", -1))
-        raw = None
-        src_path = None
-        if self.fetcher is None and not _is_remote(url) and not url.lower().startswith("file:"):
-            src_path = Path(url)
-        if self.fetcher is not None:
-            raw = self.fetcher(url)
-            if not isinstance(raw, (bytes, bytearray)):
-                raise SoftwareError("asset fetcher must return bytes", "bad_asset")
-            raw = bytes(raw)
-        elif _is_remote(url):
-            raw = self._default_fetch(url, allow_network=self.allow_network)
-        with open(part, "wb") as f:
-            written = 0
-            if raw is not None:
-                for i in range(0, len(raw), 65536):
-                    if cancel is not None and cancel.is_set():
-                        raise SoftwareError("download cancelled", "cancelled")
-                    chunk = raw[i:i + 65536]
-                    written += len(chunk)
-                    if written > expected:
-                        raise SoftwareError("download exceeds declared bytes", "size_mismatch")
-                    f.write(chunk)
-                    if progress:
-                        progress(written, expected)
-            else:
-                p = src_path if src_path is not None else Path(url[7:] if url.lower().startswith("file:") else url)
-                with open(p, "rb") as sf:
-                    while True:
-                        if cancel is not None and cancel.is_set():
-                            raise SoftwareError("download cancelled", "cancelled")
-                        chunk = sf.read(65536)
-                        if not chunk:
-                            break
-                        written += len(chunk)
-                        if written > expected:
-                            raise SoftwareError("download exceeds declared bytes", "size_mismatch")
-                        f.write(chunk)
-                        if progress:
-                            progress(written, expected)
-        if cancel is not None and cancel.is_set():
-            raise SoftwareError("download cancelled", "cancelled")
-        if written != expected:
-            raise SoftwareError("download size mismatch", "size_mismatch")
+    def revalidated_catalog(self):
+        """ZH: 供交接/安装前重新验签：用当前软件信任重新验证已验目录信封（内存与磁盘缓存交叉核对），要求目录仍属于当前源/通道、与当前目录一致且未过期，也未记录过期更高序号；返回已验证 payload，失败抛带 code 的 SoftwareError。
+        EN: Re-verify before handoff/install: re-check the signature-verified catalog envelope against current software trust (cross-checking memory and disk cache), require it to belong to the current source/channel, match the current catalog and remain unexpired without a persisted expired higher sequence; return the verified payload or raise SoftwareError with a code."""
+        with self._lock:
+            if self.trust_error or not self.trust.get("keys"):
+                raise SoftwareError("no trusted software signing key", "no_trust")
+            if not self.source:
+                raise SoftwareError("no update source", "no_source")
+            if self.source.lower().startswith("http://"):
+                raise SoftwareError("plain HTTP is not allowed", "insecure_source")
+            env = self._verified_envelope
+            cache_env = None
+            if self.cache_dir is not None:
+                p = self._identity_path()
+                if p is not None and p.is_file():
+                    try:
+                        rec = json.loads(p.read_text(encoding="utf-8"))
+                    except Exception as exc:
+                        raise SoftwareError("cached catalog is not readable", "cache_invalid") from exc
+                    if not isinstance(rec, dict) or rec.get("source") != self.source or rec.get("channel") != self.channel:
+                        raise SoftwareError("cached catalog identity does not match current source/channel", "cache_identity_mismatch")
+                    cache_env = rec.get("envelope")
+            payload = None
+            if env is not None:
+                try:
+                    payload = self._verify_payload(env, channel=self.channel)
+                except Exception as exc:
+                    raise SoftwareError("signed catalog re-verification failed", getattr(exc, "code", "") or "bad_signature") from exc
+            if cache_env is not None:
+                try:
+                    cached_payload = self._verify_payload(cache_env, channel=self.channel)
+                except Exception as exc:
+                    raise SoftwareError("cached signed catalog re-verification failed", getattr(exc, "code", "") or "bad_signature") from exc
+                if payload is None:
+                    payload = cached_payload
+                elif _catalog_digest(cached_payload) != _catalog_digest(payload):
+                    raise SoftwareError("cached catalog differs from current verified catalog", "catalog_changed")
+            if payload is None:
+                raise SoftwareError("no verified catalog envelope is available", "no_catalog")
+            if self.catalog is not None and _catalog_digest(payload) != _catalog_digest(self.catalog):
+                raise SoftwareError("current catalog differs from re-verified catalog", "catalog_changed")
+            if _utc(payload["expires_at"]) <= datetime.fromtimestamp(self.now(), tz=timezone.utc):
+                raise SoftwareError("catalog expired", "catalog_expired")
+            if self._expired_high:
+                raise SoftwareError("a newer verified catalog sequence has expired", "catalog_expired")
+            return payload
 
-    def download_asset(self, asset, target_dir, *, progress=None, cancel=None):
+    def _stream_to_part(self, url, part, asset, *, progress=None, cancel=None, phase=None):
+        # ZH: 兼容旧私有入口：委托给同一个流式实现，保留当前源/授权/超时/证书设置。
+        # EN: Compatibility private entry point: delegate to the same streaming implementation with the current source/consent/timeout/certificate settings.
+        return _download_stream(url, part, asset, source=self.source, fetcher=self.fetcher, allow_network=self.allow_network,
+                                timeout=self.timeout, progress=progress, cancel=cancel, cafile=self.cafile, phase=phase)
+
+    def download_asset(self, asset, target_dir, *, progress=None, cancel=None, phase=None):
         """ZH: 用户主动下载委托给无副作用公共函数；本服务只提供当前源/平台/网络授权参数，不持久化其他服务设置。
         EN: User-initiated download delegates to the side-effect-free shared function; this service only supplies its source/fetcher/network consent and never persists other services' settings."""
         return download_verified_asset(asset, target_dir, source=self.source, fetcher=self.fetcher,
                                        allow_network=self.allow_network, timeout=self.timeout,
-                                       progress=progress, cancel=cancel, cafile=self.cafile)
+                                       progress=progress, cancel=cancel, cafile=self.cafile, phase=phase)
+

@@ -86,7 +86,7 @@ def main(argv=None) -> int:
     cfg = Path(QStandardPaths.writableLocation(QStandardPaths.AppConfigLocation) or (Path.home() / '.arrayreader'))
     cfg.mkdir(parents=True, exist_ok=True)
     settings = QSettings(str(cfg / 'settings.ini'), QSettings.IniFormat)
-    win = MainWindow(settings, language=_forced_lang)
+    win = MainWindow(settings, language=_forced_lang, auto_update_check=True)
     win.show()
     if "--demo" in argv:
         i = argv.index("--demo")

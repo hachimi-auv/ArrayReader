@@ -117,7 +117,9 @@ def test_theme_icons_and_controls():
         try:
             rails = list(w.rail_buttons) + [w.rail_extensions, w.rail_settings]
             assert len(rails) == 11, len(rails)
-            names = ["main_btn", "record_btn", "theme_btn", "help_btn", "search_btn"]
+            # ZH: 新工作台顶栏只保留品牌、搜索与布局/运行保护；旧主题/帮助/记录按钮不常驻。 EN: The new workbench top bar keeps brand, search and layout/runtime protection only; legacy Theme/Help/Record buttons never stay there.
+            legacy = ["main_btn", "stop_all_btn", "record_btn", "theme_btn", "help_btn", "sb_theme"]
+            names = ["logo_btn", "search_btn", "side_toggle_btn", "output_toggle_btn", "top_more_btn"]
             combos = ["mode_combo", "rate_combo", "dir_combo", "log_filter"]
             rows = {}
             for theme in THEMES:
@@ -134,8 +136,11 @@ def test_theme_icons_and_controls():
                     assert min(lumas) > 170, lumas
                 if theme == "paper":
                     assert max(lumas) < 90, lumas
-                heights = [getattr(w, n).height() for n in names]
-                assert max(heights) - min(heights) <= 1, (theme, dict(zip(names, heights)))
+                assert all(not getattr(w, n).isVisible() for n in legacy), (theme, {n: getattr(w, n).isVisible() for n in legacy})
+                visible_names = [n for n in names if getattr(w, n).isVisible()]
+                assert len(visible_names) >= 3, (theme, visible_names)
+                heights = [getattr(w, n).height() for n in visible_names]
+                assert max(heights) - min(heights) <= 1, (theme, dict(zip(visible_names, heights)))
                 assert 24 <= min(heights) and max(heights) <= 34, (theme, heights)
                 combo_heights = [getattr(w, n).height() for n in combos]
                 assert max(combo_heights) - min(combo_heights) <= 1, (theme, dict(zip(combos, combo_heights)))
@@ -146,7 +151,7 @@ def test_theme_icons_and_controls():
                 assert "QComboBox" in qss and ("border:1px solid " + border) in qss, (theme, border)
                 assert border != w.colors.get("panel"), (theme, border)
                 rows[theme] = {"rail_luma_min": round(min(lumas), 1), "rail_luma_max": round(max(lumas), 1),
-                               "expected_text_luma": round(expected, 1), "top_heights": heights,
+                               "expected_text_luma": round(expected, 1), "top_heights": heights, "top_controls": visible_names,
                                "combo_heights": combo_heights, "input_border": border}
             return rows
         finally:
@@ -154,16 +159,22 @@ def test_theme_icons_and_controls():
 
 
 def test_installer_desktop_task_not_inherited():
-    "ZH: 安装器不继承上次任务选择，桌面快捷方式任务保持 unchecked；语言切换任务仍仅在升级时显示且默认不勾选。\n\nEN: The installer does not inherit previous tasks; the desktop-shortcut task stays unchecked and language switching remains upgrade-only and unchecked."
+    "ZH: 安装器不继承上次任务选择，桌面快捷方式/改语言任务均保持 unchecked 且不再用 Tasks Check（避免早期展开 {app}）；交互界面使用原生独立 TNewCheckBox 并隐藏 TasksList。\n\nEN: The installer does not inherit previous tasks; desktop-shortcut and change-language tasks stay unchecked without Tasks Check (no early {app} expansion); the interactive UI uses native independent TNewCheckBox controls and hides TasksList."
     iss = (SRC / "installer" / "ArrayReader.iss").read_text(encoding="utf-8")
     lines = iss.splitlines()
+    code_nc = "\n".join(l for l in iss.split("[Code]", 1)[-1].splitlines() if not l.strip().startswith("//"))
     assert "UsePreviousTasks=no" in iss and "UsePreviousTasks=yes" not in iss
     desktop = [ln for ln in lines if ln.strip().startswith("Name: \"desktopicon\"")]
-    assert len(desktop) == 1 and "Flags: unchecked" in desktop[0], desktop
+    assert len(desktop) == 1 and "Flags: unchecked" in desktop[0] and "Check:" not in desktop[0], desktop
     lang = [ln for ln in lines if ln.strip().startswith("Name: \"changelanguage\"")]
-    assert len(lang) == 1 and "unchecked; Check: IsUpgrade" in lang[0], lang
+    assert len(lang) == 1 and "Flags: unchecked" in lang[0] and "Check:" not in lang[0], lang
+    assert "ShouldSkipPage" not in code_nc and "IsUpgrade" not in code_nc and "Check: IsUpgrade" not in iss
+    assert "WizardForm.TasksList.Visible := False" in iss and "WizardForm.TasksList.TabStop := False" in iss
+    assert iss.count("TNewCheckBox.Create(WizardForm.SelectTasksPage)") == 2
+    assert "DesktopCheck.OnClick := @DesktopCheckClick" in iss and "LanguageCheck.OnClick := @LanguageCheckClick" in iss
+    assert "WizardIsTaskSelected('desktopicon')" in iss and "WizardIsTaskSelected('changelanguage')" in iss
     assert "not inherited from a previous installation" in (SRC / "installer" / "README.md").read_text(encoding="utf-8")
-    return {"use_previous_tasks": "no", "desktopicon": "unchecked", "changelanguage": "unchecked; IsUpgrade"}
+    return {"use_previous_tasks": "no", "desktopicon": "unchecked; no Check", "changelanguage": "unchecked; no Check; cleared on non-upgrade/cross-folder", "native_checkboxes": 2, "tasks_list_hidden": True}
 
 
 def main():

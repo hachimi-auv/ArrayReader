@@ -1,8 +1,8 @@
 # UTF-8
 VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(1, 3, 0, 0),
-    prodvers=(1, 3, 0, 0),
+    filevers=(1, 3, 1, 0),
+    prodvers=(1, 3, 1, 0),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -15,12 +15,12 @@ VSVersionInfo(
       StringTable('080404b0', [
         StringStruct('CompanyName', 'ArrayLab'),
         StringStruct('FileDescription', 'ArrayReader 阵列读出工作台'),
-        StringStruct('FileVersion', '1.3.0.0'),
+        StringStruct('FileVersion', '1.3.1.0'),
         StringStruct('InternalName', 'ArrayReader'),
         StringStruct('OriginalFilename', 'ArrayReader.exe'),
         StringStruct('ProductName', 'ArrayReader'),
-        StringStruct('ProductVersion', '1.3.0.0'),
-        StringStruct('Comments', 'UI优化 · 圆角工作台与安装向导 · 离线验证版')
+        StringStruct('ProductVersion', '1.3.1.0'),
+        StringStruct('Comments', '1.3.0 实测反馈01 修复 · 复修01/02 · 正式版')
       ])
     ]),
     VarFileInfo([VarStruct('Translation', [2052, 1200])])

@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "dune",
+  "name": "浅色 · 暖砂",
+  "name_en": "Light · Dune",
+  "kind": "light",
+  "colors": {
+    "bg": "#F7F3EB",
+    "panel": "#FFFDF7",
+    "nav": "#F0E8D8",
+    "top": "#E9DBC2",
+    "border": "#D9CFBA",
+    "text": "#352C26",
+    "weak": "#69594B",
+    "accent": "#8D481F",
+    "onAccent": "#FFFFFF",
+    "selected": "#F3DCC0",
+    "ok": "#39612D",
+    "warn": "#804300",
+    "error": "#9F2530",
+    "status": "#71391E",
+    "onStatus": "#FFFFFF"
+  }
+}

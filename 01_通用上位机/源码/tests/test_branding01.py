@@ -28,9 +28,11 @@ def makewin(td):
 def basics():
     d=R.brand_dir(); missing=BC.missing_brand_files(d)
     note("brand_files_present_and_required_contract",(not missing) and len(BC.REQUIRED_BRAND_FILES)==4,dir=str(d),missing=missing)
-    note("wordmark_by_actual_background_all_six", {k:BC.wordmark_for_background(v["colors"]["bg"]) for k,v in TH.load_all().items()}==
-         {"graphite":"smillogo2-w.png","paper":"smillogo2-b.png","lavender":"smillogo2-b.png","ocean":"smillogo2-w.png","contrast":"smillogo2-w.png","contrast-light":"smillogo2-b.png"},
-         variants={k:BC.wordmark_for_background(v["colors"]["bg"]) for k,v in TH.load_all().items()})
+    got_variants={k:BC.wordmark_for_background(v["colors"]["bg"]) for k,v in TH.load_all().items()}
+    exp_variants={"graphite":"smillogo2-w.png","paper":"smillogo2-b.png","lavender":"smillogo2-b.png","ocean":"smillogo2-w.png","contrast":"smillogo2-w.png","contrast-light":"smillogo2-b.png",
+                  "celadon":"smillogo2-b.png","dune":"smillogo2-b.png","glacier":"smillogo2-b.png","rosewood":"smillogo2-b.png",
+                  "indigo":"smillogo2-w.png","pine":"smillogo2-w.png","ember":"smillogo2-w.png","polar":"smillogo2-w.png"}
+    note("wordmark_by_actual_background_all_six", got_variants==exp_variants and len(got_variants)==14, variants=got_variants)
     note("wordmark_color_switch_is_threshold_not_name", BC.wordmark_for_background("#ffffff")=="smillogo2-b.png" and BC.wordmark_for_background("#000000")=="smillogo2-w.png")
     # application icon loads before any main window | ZH: 应用图标在任何主窗口前加载。
     icon=B.application_icon(); note("app_icon_loads_from_brand_dir",(not icon.isNull()) and BC.BRAND_APP_ICON in [p.name for p in R.brand_dir().glob("*.ico")], sizes=sorted((s.width(),s.height()) for s in icon.availableSizes()))
@@ -58,7 +60,7 @@ def window_basic():
         w=makewin(td); w.show(); app.processEvents()
         # after init: both images loaded from source dir, no absent failure | ZH: 初始化后：两张图已从源码目录加载，无缺失失败。
         i0=w.logo_btn.icon(); asset=w.welcome_wordmark.property("brand_asset"); wm=w.welcome_wordmark
-        ok=(not i0.isNull() and w.logo_btn.iconSize().height()==22 and w.logo_btn.text().strip()=="ArrayReader" and asset=="smillogo2-b.png" and wm.isVisible()
+        ok=(not i0.isNull() and w.logo_btn.iconSize().height()==22 and w.logo_btn.text().strip()=="" and bool(w.logo_btn.toolTip()) and asset=="smillogo2-b.png" and wm.isVisible()
             and wm.width()==120 and wm.pixmap().devicePixelRatio()==w.devicePixelRatioF() and not w._brand_cache.failures)
         note("window_top_symbol_and_welcome_wordmark_initial",ok,asset=asset,wm_size=(wm.width(),wm.height()),icon_size=(w.logo_btn.iconSize().width(),w.logo_btn.iconSize().height()),failures=w._brand_cache.failures)
         load0=w._brand_cache.load_count; scale0=w._brand_cache.scale_count
@@ -85,7 +87,7 @@ def window_basic():
         w._apply_theme("paper",persist=False); w.set_language("zh-CN"); app.processEvents(); zh_tip=w.logo_btn.toolTip(); before=w.welcome_wordmark.property("brand_asset"); lc=w._brand_cache.load_count; sc=w._brand_cache.scale_count
         for i in range(20): w.set_language("en-US" if i%2==0 else "zh-CN", persist=False); app.processEvents()
         w.set_language("en-US",persist=False); app.processEvents(); en_tip=w.logo_btn.toolTip()
-        note("language_switch_never_changes_brand_or_redecodes",w.welcome_wordmark.property("brand_asset")==before and w.logo_btn.text().strip()=="ArrayReader" and zh_tip!=en_tip and w._brand_cache.load_count==lc and w._brand_cache.scale_count==sc,
+        note("language_switch_never_changes_brand_or_redecodes",w.welcome_wordmark.property("brand_asset")==before and w.logo_btn.text().strip()=="" and zh_tip!=en_tip and w._brand_cache.load_count==lc and w._brand_cache.scale_count==sc,
              asset=before,zh_tip=zh_tip,en_tip=en_tip,loads=w._brand_cache.load_count,scales=w._brand_cache.scale_count)
         # nav + focus | ZH: 导航与焦点。
         w._set_page(UI.PAGE_HELP); w.logo_btn.click(); app.processEvents(); nav=w.page==UI.PAGE_WELCOME
@@ -100,7 +102,7 @@ def missing_corrupt():
             td=Path(td0); empty=td/"empty"; empty.mkdir(); R.brand_dir=lambda: empty
             w=UI.MainWindow(qsettings(td)); w.show(); app.processEvents()
             log=w.log.toPlainText()
-            ok=(w.logo_btn.text().strip()=="ArrayReader" and w.logo_btn.icon().isNull() and not w.welcome_wordmark.isVisible() and bool(w._brand_cache.failures) and ("标识" in log or "Brand" in log) and w.welcome_title.text()=="ArrayReader")
+            ok=(w.logo_btn.text().strip()=="" and w.logo_btn.icon().isNull() and not w.welcome_wordmark.isVisible() and bool(w._brand_cache.failures) and ("标识" in log or "Brand" in log) and w.welcome_title.text()=="ArrayReader")
             note("missing_assets_keep_text_clickable_and_logged",ok,missing=len(w._brand_cache.failures),log_excerpt=log[-200:],icon_null=w.logo_btn.icon().isNull(),wordmark_visible=w.welcome_wordmark.isVisible())
             # click still works while missing | ZH: 缺图时点击仍可回欢迎页。
             w._set_page(UI.PAGE_HELP); w.logo_btn.click(); app.processEvents(); note("missing_assets_still_click_to_welcome",w.page==UI.PAGE_WELCOME)
@@ -110,7 +112,7 @@ def missing_corrupt():
             td=Path(td0); bad=td/"brand"; shutil.copytree(R.brand_dir(),bad); (bad/"smillogo.png").write_bytes(b"not a png")
             R.brand_dir=lambda: bad
             w=UI.MainWindow(qsettings(td)); w.resize(1366,768); w.show(); app.processEvents()
-            note("corrupt_symbol_is_skipped_with_diagnostics", w.logo_btn.text().strip()=="ArrayReader" and w.logo_btn.icon().isNull() and any("smillogo.png" in x for x in w._brand_cache.failures) and w.welcome_wordmark.isVisible())
+            note("corrupt_symbol_is_skipped_with_diagnostics", w.logo_btn.text().strip()=="" and w.logo_btn.icon().isNull() and any("smillogo.png" in x for x in w._brand_cache.failures) and w.welcome_wordmark.isVisible())
             close(w)
     finally: R.brand_dir=orig
 

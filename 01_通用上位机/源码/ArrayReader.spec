@@ -18,10 +18,20 @@ def add_dir(src, dest, patterns=("**/*",)):
 
 
 datas = []
-datas += add_dir(ROOT / "01_通用上位机" / "主题", "themes", ("*.json",))
+# ZH: 主题清单来自 theme_contract（14 套内置主题，独立于目录枚举），缺一套立即让构建失败，避免把参考/临时 JSON 打进包。 
+# EN: Theme list comes from theme_contract (14 built-ins independent of directory enumeration); a missing theme fails the build at once and stray/reference JSON never ships.
+import importlib.util as _ilu
+_theme_spec = _ilu.spec_from_file_location("ar_theme_contract", str(SRC / "arrayreader" / "theme_contract.py"))
+_theme_contract = _ilu.module_from_spec(_theme_spec)
+_theme_spec.loader.exec_module(_theme_contract)
+_theme_root = ROOT / "01_通用上位机" / "主题"
+_theme_missing = [tid for tid in _theme_contract.BUILTIN_THEME_IDS if not (_theme_root / (tid + ".json")).is_file()]
+if _theme_missing:
+    raise SystemExit("built-in themes missing: " + ", ".join(_theme_missing))
+for _tid in _theme_contract.BUILTIN_THEME_IDS:
+    datas.append((str(_theme_root / (_tid + ".json")), "resources/themes"))
 # ZH: 板卡/方案/配置/示例/双语帮助全部由内置清单生成，新增正式板只要登记清单即进入下一次整包。
 # EN: Boards/schemes/profiles/examples/bilingual help are generated from the built-in manifest; a newly listed official board enters the next package automatically.
-import importlib.util as _ilu
 _pack_spec = _ilu.spec_from_file_location("ar_builtin_packaging", str(SRC / "arrayreader" / "builtin_packaging.py"))
 _pack = _ilu.module_from_spec(_pack_spec)
 _pack_spec.loader.exec_module(_pack)
