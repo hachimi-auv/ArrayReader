@@ -1,5 +1,8 @@
 "ZH: 工作台的主题数据、语义颜色和 Qt 样式表。\n\n颜色仅来自 JSON 主题文件；测量颜色图保持不变\n独立于应用程序主题固定。\n\nEN: Theme data, semantic colours and Qt stylesheet for the workbench.\n\nColours come only from the JSON theme files; the measurement colormap stays\nfixed independently of the application theme."
 from __future__ import annotations
+import hashlib
+import os
+import tempfile
 from ..i18n import tr as _tr
 
 from PySide6.QtCore import Qt
@@ -7,6 +10,9 @@ from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
 from .. import resources
+
+from . import font_scale as _font_scale
+from .dropdowns import layout_metrics as _layout_metrics
 
 from ..theme_contract import (BUILTIN_THEME_COUNT, BUILTIN_THEME_GROUPS, BUILTIN_THEME_IDS,
                               COLOR_KEYS, SYSTEM_THEME_ID, group_for, is_high_contrast_kind)
@@ -239,7 +245,67 @@ def tab_palette(c, kind=""):
         "activeTextInactive": text if hc else _mix_hex(text, weak, 0.35),
     }
 
-def stylesheet(c):
+_SVG_PATHS = {
+    "chevron_down": "M2.5 4.5L6 8l3.5-3.5",
+    "chevron_right": "M4.5 2.5L8 6l-3.5 3.5",
+    "check": "M2.2 6.2L4.8 8.8 9.8 3.4",
+}
+_ASSET_CACHE: dict = {}
+_ASSET_DIR = None
+
+
+def _asset_dir():
+    """ZH: 运行期箭头/勾选 SVG 的临时缓存目录；源版与冻结版都可写，失败返回 None。 EN: Temporary cache dir for runtime arrow/check SVGs; writable in source and frozen builds, None on failure."""
+    global _ASSET_DIR
+    if _ASSET_DIR is None:
+        _ASSET_DIR = os.path.join(tempfile.gettempdir(), "arrayreader_ui_assets")
+    try:
+        os.makedirs(_ASSET_DIR, exist_ok=True)
+        return _ASSET_DIR
+    except Exception:
+        return None
+
+
+def _svg_asset_url(name, color, size):
+    """ZH: 生成主题色 SVG 箭头/勾选图并返回 QSS 可用的正斜杠路径；失败返回空串（调用方退回 Qt 原生箭头）。 EN: Write a theme-coloured SVG arrow/check and return a forward-slash QSS path; empty on failure so callers fall back to Qt native arrows."""
+    path_data = _SVG_PATHS.get(name)
+    rgb = _rgb_tuple(color)
+    if path_data is None or rgb is None:
+        return ""
+    hex_color = "#%02x%02x%02x" % rgb
+    try:
+        px = max(1, int(size))
+    except Exception:
+        return ""
+    key = (name, hex_color, px)
+    cached = _ASSET_CACHE.get(key)
+    if cached and os.path.exists(cached):
+        return cached.replace("\\", "/")
+    folder = _asset_dir()
+    if not folder:
+        return ""
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 12 12">'
+        '<path d="%s" fill="none" stroke="%s" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'
+        "</svg>" % (px, px, path_data, hex_color)
+    )
+    digest = hashlib.sha1(svg.encode("utf-8")).hexdigest()[:10]
+    filename = "ar_%s_%s_%d_%s.svg" % (name, hex_color.lstrip("#"), px, digest)
+    target = os.path.join(folder, filename)
+    try:
+        if not os.path.exists(target):
+            temp_path = target + ".tmp%d" % os.getpid()
+            with open(temp_path, "w", encoding="utf-8") as handle:
+                handle.write(svg)
+            os.replace(temp_path, target)
+        url = target.replace("\\", "/")
+        _ASSET_CACHE[key] = target
+        return url
+    except Exception:
+        return ""
+
+
+def stylesheet(c, font_scale=100):
     # ZH: 统一控件字号/内边距/边框，禁用态用中性底色和实线边框代替虚线；输入框边框由主题色派生以保持可辨识。
     # EN: Unify font sizes, padding and borders; disabled controls use neutral fills and solid borders instead of dashed outlines; input borders are derived from theme colours for clear visibility.
     c = dict(c)
@@ -252,6 +318,59 @@ def stylesheet(c):
     c["windowBg"] = _mix_hex(c.get("bg", "#F2F2F2"), c.get("border", "#CFCFCF"), 0.28)
     c["cardBorderWidth"] = "2px" if _hc else "1px"
     c["topBorderRule"] = ("border-bottom:2px solid %s;" % c.get("border", "#CFCFCF")) if _hc else ""
+    # ZH: 所有字号/控件尺寸从 100% 原始基准按比例重算；QSS 中的 font-size/min-height 由 scale_stylesheet 统一缩放一次。
+    # EN: All sizes derive from 100% original bases; font-size/min-height in QSS are scaled once by scale_stylesheet.
+    _pct = _font_scale.normalize_percent(font_scale)
+    _m = _layout_metrics(_pct)
+    _text = str(c.get("text") or "#222222")
+    _weak = str(c.get("weak") or _text)
+    _accent = str(c.get("accent") or _text)
+    # ZH: 链接/示例菜单的箭头默认跟随强调色；若强调色对面板对比度不足 4.5，则退回文字色，保证 14 套主题的箭头清晰可辨。
+    # EN: Link/example menu arrows follow the accent by default; when accent-on-panel contrast is below 4.5 they fall back to text so arrows stay legible in all 14 themes.
+    _button_accent = _accent
+    try:
+        if contrast_ratio(_accent, str(c.get("panel") or "#FFFFFF")) < 4.5:
+            _button_accent = _text
+    except Exception:
+        _button_accent = _text
+    _combo_icon = _m["combo_arrow_icon"]
+    _button_icon = _m["button_arrow_icon"]
+    _menu_check_icon = _m["menu_icon"]
+    _menu_arrow_icon = _m["menu_arrow_icon"]
+    # ZH: 箭头/勾选为运行时生成的主题色 SVG；失败时下方条件块会自动省略图片规则并保留 Qt 原生箭头。
+    # EN: Arrows/checks are runtime-generated theme-coloured SVGs; if generation fails the conditional blocks below omit image rules and keep Qt native arrows.
+    _urls = {
+        "combo": _svg_asset_url("chevron_down", _text, _combo_icon),
+        "combo_weak": _svg_asset_url("chevron_down", _weak, _combo_icon),
+        "button": _svg_asset_url("chevron_down", _text, _button_icon),
+        "button_accent": _svg_asset_url("chevron_down", _button_accent, _button_icon),
+        "menu_check": _svg_asset_url("check", _text, _menu_check_icon),
+        "menu_arrow": _svg_asset_url("chevron_right", _text, _menu_arrow_icon),
+    }
+    c.update({
+        "checkIndicator": _font_scale.scaled_px(14, _pct),
+        "comboPadY": _m["combo_pad_y"],
+        "comboGap": _m["combo_arrow_gap"],
+        "comboPadLeft": _m["combo_pad_left"],
+        "comboArrowZone": _m["combo_arrow_zone"],
+        "comboArrowIcon": _combo_icon,
+        "comboPopupPad": _m["combo_popup_pad"],
+        "comboItemPadV": _m["combo_item_pad_v"],
+        "comboItemPadH": _m["combo_item_pad_h"],
+        "menuPad": _m["menu_pad"],
+        "menuItemPadV": _m["menu_item_pad_v"],
+        "menuItemPadLeft": _m["menu_item_gap_left"],
+        "menuItemPadRight": _m["menu_item_pad_right"],
+        "menuCheckSlot": _m["menu_check_slot"],
+        "menuArrowIcon": _menu_arrow_icon,
+        "menuArrowMargin": _m["menu_arrow_margin"],
+        "menuSepH": _m["menu_separator_h"],
+        "menuSepVMargin": _m["menu_separator_v_margin"],
+        "menuSepHMargin": _m["menu_separator_h_margin"],
+        "buttonPadRight": _m["button_pad_right_menu"],
+        "buttonArrowIcon": _button_icon,
+        "buttonArrowRight": _m["button_arrow_right"],
+    })
     # ZH: 主题样式生成时同步原生 QToolTip 与提示控制器；不直接依赖 Qt，纯函数测试无 QApplication 时安全跳过。
     # EN: Sync the native QToolTip and tooltip controller when a theme stylesheet is built; Qt is optional so pure tests without QApplication skip safely.
     try:
@@ -259,7 +378,7 @@ def stylesheet(c):
         _tooltip.sync_tooltip_theme(c, _kind)
     except Exception:
         pass
-    return """
+    _tpl = """
     QWidget {background:%(bg)s;color:%(text)s;font-family:"Segoe UI","Microsoft YaHei UI","Segoe UI Emoji";font-size:13px;}
     QWidget#root {background:%(windowBg)s;}
     QWidget#workspaceCard{background:%(bg)s;border:%(cardBorderWidth)s solid %(border)s;border-radius:8px;}
@@ -269,7 +388,7 @@ def stylesheet(c):
     QFrame#log{background:transparent;border-top:1px solid %(border)s;}
     QLabel,QCheckBox,QRadioButton {background:transparent;}
     /* ZH: 未勾选方框使用与主题文字混合后的实线边框，浅色/深色下都清楚可见；勾选态保留原生对勾。 EN: Unchecked boxes use a solid border mixed with theme text so they stay visible in light/dark; checked state keeps the native tick. */
-    QCheckBox::indicator:unchecked {width:14px;height:14px;border:1px solid %(checkBorder)s;border-radius:2px;background:%(panel)s;}
+    QCheckBox::indicator:unchecked {width:%(checkIndicator)spx;height:%(checkIndicator)spx;border:1px solid %(checkBorder)s;border-radius:2px;background:%(panel)s;}
     QCheckBox::indicator:unchecked:hover {border:1px solid %(accent)s;}
     QCheckBox::indicator:unchecked:disabled {border:1px solid %(border)s;background:%(panel)s;}
     QFrame#top{background:%(top)s;%(topBorderRule)s}
@@ -306,12 +425,16 @@ def stylesheet(c):
     QTreeWidget::item:selected,QListWidget::item:selected{background:%(selected)s;color:%(text)s;}
     QListWidget::item {padding:6px;}
     QLineEdit,QComboBox,QSpinBox,QDoubleSpinBox{padding:2px 6px;min-height:20px;border:1px solid %(inputBorder)s;border-radius:5px;background:%(panel)s;color:%(text)s;}
-    QMenu{background:%(panel)s;border:1px solid %(inputBorder)s;border-radius:6px;padding:4px;}
-    QMenu::item{padding:5px 12px;border-radius:4px;background:transparent;}
+    QMenu{background:%(panel)s;border:1px solid %(inputBorder)s;border-radius:6px;padding:%(menuPad)spx;}
+    QMenu::item{padding:%(menuItemPadV)spx %(menuItemPadRight)spx %(menuItemPadV)spx %(menuItemPadLeft)spx;border-radius:4px;background:transparent;}
     QMenu::item:selected{background:%(selected)s;color:%(text)s;}
-    QMenu::separator{height:1px;background:%(border)s;margin:4px 6px;}
+    QMenu::item:disabled{color:%(weak)s;}
+    QMenu::indicator{width:%(menuCheckSlot)spx;height:%(menuCheckSlot)spx;}
+    QMenu::right-arrow{width:%(menuArrowIcon)spx;height:%(menuArrowIcon)spx;margin-right:%(menuArrowMargin)spx;}
+    QMenu::separator{height:%(menuSepH)spx;background:%(border)s;margin:%(menuSepVMargin)spx %(menuSepHMargin)spx;}
     QLineEdit:hover,QComboBox:hover,QSpinBox:hover,QDoubleSpinBox:hover{border-color:%(accent)s;}
-    QComboBox QAbstractItemView{background:%(panel)s;border:1px solid %(inputBorder)s;selection-background-color:%(selected)s;selection-color:%(text)s;outline:0;}
+    QComboBox QAbstractItemView{padding:%(comboPopupPad)spx;background:%(panel)s;border:1px solid %(inputBorder)s;selection-background-color:%(selected)s;selection-color:%(text)s;outline:0;}
+    QComboBox QAbstractItemView::item{padding:%(comboItemPadV)spx %(comboItemPadH)spx;min-height:24px;}
     QSplitter#hsplit,QSplitter#vsplit{background:transparent;}
     QSplitter#hsplit::handle{background:transparent;width:4px;}
     QSplitter#hsplit::handle:hover{background:%(accent)s;}
@@ -331,7 +454,7 @@ def stylesheet(c):
     QPushButton#tab:disabled { background:transparent; color:%(weak)s; border:0; border-right:1px solid %(border)s; }
     QPushButton#logoButton:disabled { background:transparent; border:0; }
     QComboBox:disabled, QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled { background:%(panel)s; color:%(weak)s; border:1px solid %(border)s; }
-    QComboBox:disabled::drop-down { border:0; }
+    QComboBox::drop-down:disabled { border:0; }
     QCheckBox:disabled, QRadioButton:disabled, QLabel:disabled { color:%(weak)s; }
     QTreeWidget:disabled, QListWidget:disabled { color:%(weak)s; }
     QLabel#badgeWarn{color:%(warn)s;background:%(selected)s;border:1px solid %(border)s;border-radius:3px;padding:2px 6px;}
@@ -377,6 +500,8 @@ def stylesheet(c):
     QListWidget#themeList::item:selected{background:%(selected)s;color:%(text)s;}
     QListWidget#themeList::item:hover{background:%(selected)s;}
     QWidget#themeRow,QWidget#themeRow QLabel{background:transparent;}
+QWidget#themeRow{border:1px solid transparent;border-radius:5px;}
+QWidget#themeRow[preview="true"]{border:1px solid %(accent)s;}
     QLabel#themeRowTitle{color:%(text)s;font-weight:600;font-size:13px;}
     QLabel#themeRowEn{color:%(weak)s;font-size:11px;}
     QLabel#themeRowMark{color:%(accent)s;font-weight:600;font-size:12px;}
@@ -392,11 +517,39 @@ def stylesheet(c):
     QPushButton#themeTry{border:1px solid %(accent)s;background:%(panel)s;color:%(text)s;padding:3px 10px;border-radius:5px;}
     QPushButton#themeTry:hover{background:%(selected)s;}
     QPushButton#themeTry:disabled{background:%(panel)s;color:%(weak)s;border-color:%(border)s;}
-    """ % c
+    /* ZH: 带菜单按钮为右侧 menu-indicator 预留独立区域；QToolButton 依据 popupMode 自动命中，QPushButton/默认弹出模式由 helper 设 hasMenu 属性。 EN: Menu-bearing buttons reserve an independent right zone for menu-indicator; QToolButton matches popupMode automatically while QPushButton/default popup modes get hasMenu from the helper. */
+    QPushButton[hasMenu="true"],QToolButton[hasMenu="true"],QToolButton[popupMode="1"],QToolButton[popupMode="2"],QToolButton[popupMode="MenuButtonPopup"],QToolButton[popupMode="InstantPopup"],QToolButton#welcomeAction[hasMenu="true"],QToolButton#welcomeAction[popupMode="2"],QToolButton#demoMenu[hasMenu="true"],QToolButton#demoMenu[popupMode="2"],QToolButton#qt_menubar_ext_button[hasMenu="true"],QToolButton#qt_menubar_ext_button[popupMode="2"]{padding-right:%(buttonPadRight)spx;}
+    QPushButton::menu-indicator,QToolButton::menu-indicator{subcontrol-origin:padding;subcontrol-position:right center;width:%(buttonArrowIcon)spx;height:%(buttonArrowIcon)spx;right:%(buttonArrowRight)spx;}
+    """
+    _base_qss = _tpl % c
+    _extra = []
+    if _urls["combo"]:
+        # ZH: 显式 drop-down 宽度并给出独立箭头图；padding-right 只保留文字与箭头区间隔，避免重复扣减内容区。 
+        # EN: Explicit drop-down width plus an independent arrow image; padding-right only holds the text/arrow gap so the content box is not deducted twice.
+        _extra.append("QComboBox{padding:%dpx %dpx %dpx %dpx;}" % (
+            _m["combo_pad_y"], _m["combo_arrow_gap"], _m["combo_pad_y"], _m["combo_pad_left"]))
+        _extra.append("QComboBox::drop-down{subcontrol-origin:padding;subcontrol-position:top right;width:%dpx;border:0;background:transparent;}" % _m["combo_arrow_zone"])
+        _extra.append('QComboBox::down-arrow{image:url("%s");width:%dpx;height:%dpx;}' % (
+            _urls["combo"], _combo_icon, _combo_icon))
+        if _urls["combo_weak"]:
+            # ZH: 伪状态必须写在子控件之后（::down-arrow:disabled）；QComboBox:disabled::down-arrow 会被 Qt 误解析并在正中再画一枚箭头。
+            # EN: Pseudo-state must follow the subcontrol (::down-arrow:disabled); QComboBox:disabled::down-arrow is misparsed by Qt and paints an extra centred arrow.
+            _extra.append('QComboBox::down-arrow:disabled{image:url("%s");width:%dpx;height:%dpx;}' % (
+                _urls["combo_weak"], _combo_icon, _combo_icon))
+    if _urls["button"]:
+        _extra.append('QPushButton::menu-indicator,QToolButton::menu-indicator{image:url("%s");}' % _urls["button"])
+    if _urls["button_accent"]:
+        _extra.append('QToolButton#demoMenu::menu-indicator,QPushButton#link::menu-indicator{image:url("%s");}' % _urls["button_accent"])
+    if _urls["menu_check"]:
+        _extra.append('QMenu::indicator:checked{image:url("%s");}' % _urls["menu_check"])
+    if _urls["menu_arrow"]:
+        _extra.append('QMenu::right-arrow{image:url("%s");}' % _urls["menu_arrow"])
+    _qss = _base_qss + ("\n" + "\n".join(_extra) if _extra else "")
+    return _font_scale.scale_stylesheet(_qss, _pct)
 
 
-def apply_stylesheet(widget, colors):
-    widget.setStyleSheet(stylesheet(colors))
+def apply_stylesheet(widget, colors, font_scale=100):
+    widget.setStyleSheet(stylesheet(colors, font_scale=font_scale))
 
 
 

@@ -137,6 +137,7 @@ class ThemeRevealOverlay(QWidget):
         self.setStyleSheet("background:transparent;border:0;")
         self._layers = []
         self._progress = 0.0
+        self._reverse = False
         self.hide()
 
     def layers(self) -> list:
@@ -161,10 +162,11 @@ class ThemeRevealOverlay(QWidget):
         """ZH: 当前新主题可见的右边界（旧外观从该 x 起保留）。 EN: Current right edge of the new theme (old appearance stays from this x onward)."""
         return int(round(self.width() * self._progress))
 
-    def begin(self, layers) -> None:
-        """ZH: 铺满宿主区域并显示，准备从进度 0 开始揭色。 EN: Cover the host rect, show and prepare to reveal from progress 0."""
+    def begin(self, layers, *, reverse: bool = False, start_progress: float = 0.0) -> None:
+        """ZH: 铺满宿主区域并显示；正向从 0 开始揭出目标，反向持候选快照从当前进度退回原主题。 EN: Cover the host; forward reveals the target from 0, reverse holds the candidate snapshot and retracts it toward the original from the current progress."""
         self._layers = list(layers or [])
-        self._progress = 0.0
+        self._reverse = bool(reverse)
+        self._progress = max(0.0, min(1.0, float(start_progress)))
         host = self.parentWidget()
         if host is not None:
             self.setGeometry(host.rect())
@@ -181,12 +183,29 @@ class ThemeRevealOverlay(QWidget):
         self.hide()
 
     def paintEvent(self, event):
-        """ZH: 对每层只画 x >= cut_x 的旧像素；其余透明处露出已应用的新主题。 EN: For each layer paint only old pixels with x >= cut_x; transparent elsewhere so the applied new theme shows."""
+        """ZH: 正向对每层画 x >= cut_x 的旧像素；反向画 x < cut_x 的候选像素，右侧露出宿主已恢复的原主题。 EN: Forward paints old pixels at x >= cut_x; reverse paints candidate pixels at x < cut_x so the restored original shows on the right."""
         if not self._layers:
             return
         painter = QPainter(self)
         cut = self.cut_x()
-        if cut < self.width():
+        if self._reverse:
+            if cut > 0:
+                for layer in self._layers:
+                    rect = QRect(layer.get("rect") or QRect())
+                    pix = layer.get("pixmap")
+                    if pix is None or pix.isNull() or rect.isEmpty():
+                        continue
+                    if rect.left() >= cut:
+                        continue
+                    clip = QRect(rect)
+                    clip.setRight(min(rect.right(), cut - 1))
+                    if clip.isEmpty():
+                        continue
+                    painter.save()
+                    painter.setClipRect(clip)
+                    painter.drawPixmap(rect, pix, pix.rect())
+                    painter.restore()
+        elif cut < self.width():
             for layer in self._layers:
                 rect = QRect(layer.get("rect") or QRect())
                 pix = layer.get("pixmap")
@@ -219,6 +238,7 @@ class ThemeRevealTransition(QObject):
                  reduced_motion_provider=None, parent=None):
         super().__init__(parent if parent is not None else host)
         self._host = host
+        self._apply_theme_explicit = apply_theme is not None
         self._apply_theme = apply_theme if apply_theme is not None else getattr(host, "_apply_theme", None)
         self._duration_ms = max(0, int(duration_ms))
         self._enabled = bool(enabled)
@@ -243,7 +263,22 @@ class ThemeRevealTransition(QObject):
         self._started = 0.0
         self._last_summary = {}
         self._screen_sig = None
+        self._reverse_mode = False
+        self._reverse_from = 0.0
+        self._preview_active = False
+        self._session_origin_key = ""
+        self._session_preview_key = ""
+        self._pending_preview = None
         self._wire_host()
+
+    def _call_apply(self, key: str, persist: bool = True):
+        """ZH: 未显式注入 apply_theme 时动态取宿主当前方法，使测试/运行期替换的持久化包装同样生效。 EN: When apply_theme was not explicitly injected, resolve the host's current method so test/runtime replacement wrappers are honoured."""
+        fn = self._apply_theme
+        if not getattr(self, "_apply_theme_explicit", False) and self._host is not None:
+            fn = getattr(self._host, "_apply_theme", fn)
+        if fn is not None:
+            fn(key, persist=persist)
+        return fn
 
     def _wire_host(self) -> None:
         """ZH: 监听宿主事件与应用退出；连接跨屏信号（若窗口句柄已存在）。 EN: Watch host events and app quit; connect screen-change signals when a window handle exists."""
@@ -285,6 +320,28 @@ class ThemeRevealTransition(QObject):
     def duration_ms(self) -> int:
         """ZH: 当前配置的揭色时长。 EN: Configured reveal duration."""
         return int(self._duration_ms)
+
+    def is_preview_active(self) -> bool:
+        """ZH: 是否存在未确认的工作台试色会话。 EN: Whether an uncommitted workbench preview session exists."""
+        return bool(self._preview_active)
+
+    def preview_origin(self) -> str:
+        """ZH: 试色会话打开选择器时的原始主题模式。 EN: Original theme mode captured when the preview session opened."""
+        return str(self._session_origin_key or "")
+
+    def preview_key(self) -> str:
+        """ZH: 当前会话显示中的候选主题键。 EN: Candidate theme key currently displayed by the session."""
+        return str(self._session_preview_key or "")
+
+    def _set_preview_session(self, origin: str, key: str) -> None:
+        self._preview_active = True
+        self._session_origin_key = str(origin or "")
+        self._session_preview_key = str(key or "")
+
+    def _clear_preview_session(self) -> None:
+        self._preview_active = False
+        self._session_origin_key = ""
+        self._session_preview_key = ""
 
     def last_summary(self) -> dict:
         """ZH: 最近一次切换摘要（原因、旧/新主题、是否动画、区域）。 EN: Last switch summary (reason, old/new theme, animated flag, regions)."""
@@ -376,13 +433,17 @@ class ThemeRevealTransition(QObject):
 
     def _instant(self, reason: str, key: str, persist: bool, old_key: str, extra=None) -> dict:
         """ZH: 即时切换路径：结束旧动画、应用目标主题一次并返回摘要。 EN: Instant path: finish any old animation, apply the target theme once and return a summary."""
-        self.finish()
+        if self._reverse_mode and self._preview_active:
+            # ZH: 反向取消尚未完成时若需即时切换，先回到原始主题并清理会话，避免保留旧候选。 EN: If an instant switch interrupts an unfinished reverse cancel, settle at the origin and clear the session first.
+            self._finish_internal(emit=False, clear_preview=True)
+        else:
+            self.finish()
         applied = True
         error = ""
         try:
             if self._apply_theme is not None:
                 self._applying = True
-                self._apply_theme(key, persist=persist)
+                self._call_apply(key, persist=persist)
         except Exception as exc:
             applied = False
             error = type(exc).__name__ + ": " + str(exc)
@@ -396,7 +457,7 @@ class ThemeRevealTransition(QObject):
         return summary
 
     def apply(self, key: str, persist: bool = True, *, old_key=None, restore: bool = False,
-              first_launch=None, instant=None, fast=None) -> dict:
+              first_launch=None, instant=None, fast=None, preview: bool = False, origin_key=None) -> dict:
         """ZH: 应用主题并（条件允许时）播放固定向右揭色。old_key 缺省取宿主 theme_id；restore/首次启动/高对比/减少动态/同一外观/内存超限/关闭动效时即时；返回含 applied/animated/reason 的摘要。
 
         EN: Apply a theme and play the fixed left-to-right reveal when allowed. old_key defaults to the host theme_id; restore/first launch/high contrast/reduced motion/same appearance/memory cap/disabled motion switch instantly; returns a summary with applied/animated/reason."""
@@ -406,6 +467,13 @@ class ThemeRevealTransition(QObject):
                     "persist": bool(persist), "duration_ms": 0, "applied": False, "error": "host unavailable"}
         key = str(key or "")
         old = str(old_key) if old_key is not None else str(getattr(host, "theme_id", "") or "")
+        if preview:
+            return self._apply_preview(key, old, origin_key=origin_key, instant=instant, fast=fast)
+        if self._preview_active and self._pending_preview is None:
+            # ZH: 普通应用覆盖试色会话：先收尾动画并清除会话，再按常规流程应用。 EN: A regular apply supersedes any preview session: finish its animation and clear the session before the normal path.
+            if self._animating:
+                self.finish()
+            self._clear_preview_session()
         self._wire_screen_signal()
         # ZH: 同一主题/同一实际配色不闪回，只把设置写入一次。
         # EN: Same theme or identical resolved colours never flashes; settings are written once.
@@ -463,7 +531,7 @@ class ThemeRevealTransition(QObject):
             return self._instant("instant:capture-failed", key, persist, old)
         try:
             self._applying = True
-            self._apply_theme(key, persist=persist)
+            self._call_apply(key, persist=persist)
         except Exception as exc:
             self._applying = False
             layers.clear()
@@ -488,6 +556,135 @@ class ThemeRevealTransition(QObject):
         self._last_summary = dict(summary)
         return summary
 
+    def _apply_preview(self, key: str, old: str, *, origin_key=None, instant=None, fast=None) -> dict:
+        """ZH: 工作台试色：persist 永远为 False；保留原始模式 O，A→B→C 后取消直接 C→A；已显示原主题时选回原主题走反向揭示。 EN: Workbench preview: never persists, keeps original mode O so cancel goes C→A directly, and selecting the displayed original restores through the reverse path."""
+        origin = str(origin_key or self._session_origin_key or old)
+        if self._preview_active:
+            origin = str(self._session_origin_key or origin)
+            if key == origin:
+                return self.cancel_preview(origin)
+            if key == self._session_preview_key and old == key:
+                return self._instant("instant:same-appearance", key, False, old,
+                                     {"preview": True, "origin": origin})
+        old_data, new_data = self._theme_data(old), self._theme_data(key)
+        if old == key or (old_data and new_data and old_data.get("colors") == new_data.get("colors")):
+            summary = self._instant("instant:same-appearance", key, False, old,
+                                    {"preview": True, "origin": origin})
+            if summary.get("applied"):
+                self._set_preview_session(origin, key)
+            return summary
+        self._pending_preview = {"origin": origin}
+        try:
+            summary = self.apply(key, persist=False, old_key=old, restore=False,
+                                 first_launch=False, instant=instant, fast=fast)
+        finally:
+            self._pending_preview = None
+        summary["preview"] = True
+        summary["origin"] = origin
+        if summary.get("applied"):
+            self._set_preview_session(origin, key)
+        self._last_summary = dict(summary)
+        return summary
+
+    def commit_preview(self, key: str = "") -> dict:
+        """ZH: 确认试色：宿主已显示候选，只结束同一正向过渡并清空会话；不重播、不反向、不写设置（持久化由主窗口完成一次）。 EN: Commit preview: the host already shows the candidate; finish the same forward reveal and clear the session; no replay, no reverse, no settings write (the window persists once)."""
+        if not self._preview_active:
+            return {"animated": False, "reason": "commit:none", "committed": False}
+        candidate = str(key or self._session_preview_key or getattr(self._host, "theme_id", "") or "")
+        origin = str(self._session_origin_key or "")
+        if self._reverse_mode:
+            return {"animated": False, "reason": "commit:while-reverse", "committed": False, "new": candidate}
+        self._finish_internal(emit=False, clear_preview=True)
+        summary = {"animated": False, "reason": "commit", "old": origin, "new": candidate,
+                   "persist": True, "duration_ms": 0, "applied": True, "error": "", "preview": True, "origin": origin}
+        self._last_summary = dict(summary)
+        try:
+            if self._host is not None:
+                self._host.update()
+        except Exception:
+            pass
+        return summary
+
+    def cancel_preview(self, origin_key=None) -> dict:
+        """ZH: 取消试色：从当前进度反向退回原主题模式 O，候选快照在左、原主题在右；无试色时不播放动画。 EN: Cancel preview: retract from the current progress back to original mode O, candidate snapshot on the left and original on the right; no animation without an active preview."""
+        host = self._host
+        if not self._preview_active or host is None or self._apply_theme is None:
+            return {"animated": False, "reason": "cancel:none", "applied": False, "persist": False}
+        origin = str(origin_key or self._session_origin_key or getattr(host, "theme_id", "") or "")
+        candidate = str(self._session_preview_key or getattr(host, "theme_id", "") or "")
+        p = float(self._progress)
+        if not self._animating and not self._reverse_mode:
+            p = 1.0
+        cand_data, orig_data = self._theme_data(candidate), self._theme_data(origin)
+        same = candidate == origin or (cand_data and orig_data and cand_data.get("colors") == orig_data.get("colors"))
+        if same or p <= 0.001 or not self._enabled or self._duration_ms <= 0:
+            self._finish_internal(emit=False, clear_preview=True)
+            summary = self._instant("instant:restore", origin, False, candidate, {"preview": True})
+            self._clear_preview_session()
+            return summary
+        plan = self._plan_regions()
+        regions = plan.get("regions") or []
+        estimate = self._estimate_bytes(regions)
+        if self._max_bytes and estimate > self._max_bytes:
+            self._finish_internal(emit=False, clear_preview=True)
+            summary = self._instant("instant:memory-cap", origin, False, candidate, {"preview": True})
+            self._clear_preview_session()
+            return summary
+        old_overlay = self._overlay
+        if old_overlay is not None:
+            old_overlay.hide()
+        try:
+            layers = self._grab_layers(regions, host) if regions else []
+        except Exception:
+            layers = []
+        self._anim.stop()
+        self._animating = False
+        if old_overlay is not None:
+            try:
+                old_overlay.clear(); old_overlay.setParent(None); old_overlay.deleteLater()
+            except Exception:
+                pass
+        self._overlay = None
+        self._layers = []
+        if not layers:
+            self._finish_internal(emit=False, clear_preview=True)
+            summary = self._instant("instant:restore", origin, False, candidate, {"preview": True})
+            self._clear_preview_session()
+            return summary
+        try:
+            self._applying = True
+            self._call_apply(origin, persist=False)
+        except Exception as exc:
+            self._applying = False
+            layers.clear()
+            self._clear_preview_session()
+            return {"animated": False, "reason": "failed:reverse-apply", "old": candidate, "new": origin,
+                    "persist": False, "duration_ms": 0, "applied": False,
+                    "error": type(exc).__name__ + ": " + str(exc)}
+        finally:
+            self._applying = False
+        overlay = ThemeRevealOverlay(host)
+        self._overlay = overlay
+        self._layers = list(layers)
+        self._old_key, self._new_key = candidate, origin
+        self._reason = "reverse"
+        self._reverse_mode = True
+        self._reverse_from = p
+        self._progress = p
+        overlay.begin(layers, reverse=True, start_progress=p)
+        self._animating = True
+        self._started = time.perf_counter()
+        dur = max(120, int(self._duration_ms * max(0.2, min(1.0, p))))
+        self._anim.stop()
+        self._anim.setDuration(dur)
+        self._anim.start()
+        summary = {"animated": True, "reason": "reverse", "old": candidate, "new": origin,
+                   "persist": False, "duration_ms": dur, "applied": True, "error": "",
+                   "preview": True, "origin": origin,
+                   "regions": [list(layer["rect"].getRect()) for layer in layers]}
+        self._last_summary = dict(summary)
+        return summary
+
     def _start_reveal(self, layers, host, key, persist, old, plan) -> None:
         """ZH: 建立覆盖层与单一动画时间源并开始揭色。 EN: Create the overlay and single animation time source and start revealing."""
         overlay = ThemeRevealOverlay(host)
@@ -496,7 +693,8 @@ class ThemeRevealTransition(QObject):
         self._old_key, self._new_key = old, key
         self._reason = "reveal"
         self._progress = 0.0
-        overlay.begin(layers)
+        self._reverse_mode = False
+        overlay.begin(layers, reverse=False)
         self._animating = True
         self._started = time.perf_counter()
         self._anim.stop()
@@ -508,7 +706,8 @@ class ThemeRevealTransition(QObject):
         if not self._animating:
             return
         try:
-            self._progress = ease_reveal(float(value))
+            eased = ease_reveal(float(value))
+            self._progress = self._reverse_from * (1.0 - eased) if self._reverse_mode else eased
             if self._overlay is not None:
                 self._overlay.set_progress(self._progress)
             self.progressChanged.emit(self._progress)
@@ -529,15 +728,16 @@ class ThemeRevealTransition(QObject):
         except Exception:
             pass
         raw = max(0.0, min(1.0, float(progress)))
-        self._progress = ease_reveal(raw)
+        self._progress = self._reverse_from * (1.0 - raw) if self._reverse_mode else ease_reveal(raw)
         if self._overlay is not None:
             self._overlay.set_progress(self._progress)
         self.progressChanged.emit(self._progress)
         return self._progress
 
-    def _finish_internal(self, emit: bool = False) -> dict:
+    def _finish_internal(self, emit: bool = False, clear_preview: bool = False) -> dict:
         """ZH: 结束动画并删除临时覆盖层/快照，最终主题已由宿主应用。 EN: End the animation and delete the temporary overlay/snapshots; the host already shows the final theme."""
         was_animating = self._animating
+        was_reverse = bool(self._reverse_mode)
         try:
             self._anim.stop()
         except Exception:
@@ -555,7 +755,14 @@ class ThemeRevealTransition(QObject):
                 pass
         self._layers = []
         self._animating = False
-        self._progress = 1.0 if was_animating else self._progress
+        self._reverse_mode = False
+        if was_reverse:
+            self._progress = 0.0
+            self._clear_preview_session()
+        elif was_animating:
+            self._progress = 1.0
+        if clear_preview:
+            self._clear_preview_session()
         summary = dict(self._last_summary)
         if emit and was_animating:
             try:
@@ -575,7 +782,7 @@ class ThemeRevealTransition(QObject):
         return summary
 
     def cancel(self) -> dict:
-        """ZH: 取消揭色（等同 finish：目标主题已应用，直接显示最终状态）。 EN: Cancel the reveal (same as finish: target theme is applied, show the final state)."""
+        """ZH: 结束正向揭色并显示最终状态（旧接口）；试色取消请用 cancel_preview。 EN: Finish a forward reveal and show the final state (legacy helper); use cancel_preview to undo a preview."""
         return self.finish()
 
     def eventFilter(self, obj, event):

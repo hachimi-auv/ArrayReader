@@ -83,7 +83,9 @@ def test_per_launch_gui_check_and_consent():
         assert c3 == 3, ("each authorized cold launch must fetch once despite recent attempt", c3, r3, p3.stderr[-500:])
         assert c4 == 3, ("revoked consent must make zero requests", c4, r4, p4.stderr[-500:])
         assert r1["error"] and r2["state"] == "update_available" and r2["state"] == r3["state"]
-        assert r4["allow_network"] is False and r4["error"] in ("no_network", "") and r4["state"] in ("network_disabled", "no_source")
+        # P0/05 复修：未授权联网仍展示已核验缓存决策（05 既有语义）；硬要求是 0 请求/无弹窗/无自动下载。
+        # 05 repair: without network consent a verified cached decision may still be shown (existing 05 semantics); hard requirements are zero requests/no dialog/no auto-download.
+        assert r4["allow_network"] is False and r4["error"] in ("no_network", "") and r4["state"] in ("network_disabled", "no_source", "update_available", "up_to_date", "skipped")
         assert all(not r["dialog_open"] for r in (r1, r2, r3, r4)), "startup must not open update/install dialogs"
         # ZH: 不自动下载任何资产。 EN: never auto-download any asset.
         assert not any(p.suffix in (".exe", ".zip") for p in tmp.rglob("*")), "startup must not auto-download assets"

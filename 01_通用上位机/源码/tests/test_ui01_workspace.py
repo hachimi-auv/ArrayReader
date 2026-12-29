@@ -359,14 +359,14 @@ def test_overflow_menus_keyboard_and_rail():
     try:
         w = h.w; strip = w.workspace.strip; model = w.workspace.model
         w.set_language("en-US", persist=False); h.pump(0.1)
-        for i in range(10):
+        for i in range(len(VIEW_ORDER)):
             w._set_page(i)
         h.pump(0.1)
         assert model.open_ids == list(VIEW_ORDER), model.open_ids
         assert strip.content_width() > strip.width(), (strip.content_width(), strip.width())
         assert strip.height() == strip.bar_height() and 32 <= strip.height() <= 36, (strip.height(), strip.bar_height())
         assert w.workspace.scroll_left.isVisible() and w.workspace.scroll_right.isVisible()
-        assert len({r.top() for r in [strip.visual_rect(i) for i in range(10)]}) == 1, "must stay a single row"
+        assert len({r.top() for r in [strip.visual_rect(i) for i in range(len(VIEW_ORDER))]}) == 1, "must stay a single row"
         menu = w.workspace.build_views_menu()
         open_actions = [a for a in menu.actions() if a.data() and a.isCheckable()]
         assert [a.data() for a in open_actions] == list(VIEW_ORDER), [a.data() for a in open_actions]
@@ -503,7 +503,13 @@ def test_two_boards_capture_record_switch_resize_stop():
         # ZH: 真实点击设备树选择第二块板。
         # EN: Select board two with a real click on the device tree.
         item2 = next(w.tree.topLevelItem(i) for i in range(w.tree.topLevelItemCount()) if w.tree.topLevelItem(i).data(0, Qt.UserRole) == b2.key)
+        # P0/12 后侧栏含样片/接线入口，设备树可视高度较小；真实用户会滚动/点击可见项。先把第二块板滚入视口再点击，
+        # 避免对不可见行发送无效鼠标事件（旧用例在侧栏新增前未重跑，曾点击视口外坐标）。
+        # After the sidebar gained profile/wiring entries the tree viewport is short; a real user scrolls to the second board.
+        # Scroll it into view before clicking so the real mouse event targets a visible row (stale old test clicked outside the viewport).
+        w.tree.scrollToItem(item2); h.pump(0.08)
         rect = w.tree.visualItemRect(item2)
+        assert rect.top() >= 0 and rect.bottom() <= w.tree.viewport().height(), ("item not scrolled into view", rect.getRect(), w.tree.viewport().height())
         QTest.mouseClick(w.tree.viewport(), Qt.LeftButton, Qt.NoModifier, rect.center()); h.pump(0.15)
         assert w.selected_key == b2.key, w.selected_key
         # ZH: 切板后交替点页签，仍不切板和不动录制。

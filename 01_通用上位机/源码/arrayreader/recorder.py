@@ -23,6 +23,19 @@ from . import r16
 SCHEMA = "arrayreader.recording/1"
 
 
+def _clone_calibration(value):
+    """ZH: 录制清单中的标定快照独立深拷贝，避免后续改库/改板影响历史记录。 EN: Independent deep copy of the calibration snapshot in the recording manifest so later library/board changes never affect history."""
+    if value is None:
+        return None
+    try:
+        return copy.deepcopy(value)
+    except Exception:
+        try:
+            return json.loads(json.dumps(value, ensure_ascii=False, default=str))
+        except Exception:
+            return dict(value) if isinstance(value, dict) else value
+
+
 class RecordingError(ValueError):
     "ZH: 当记录帧未通过 CRC/长度验证时引发。\n\nEN: Raised when a recording frame fails CRC/length validation."
 
@@ -94,7 +107,13 @@ class RecordingWriter:
             "app_version": context.get("app_version"),
             "board": context.get("board", {}), "session": context.get("session", {}),
             "info_by_role": context.get("info_by_role", {}),
-            "calibration": context.get("calibration"),
+            "calibration": _clone_calibration(context.get("calibration")),
+            # ZH: 任务10/12/13：采集会话开始时冻结的接线/阵列几何快照；旧记录无该字段仍按默认逻辑坐标读取。 EN: Wiring/array geometry snapshot frozen at session start (tasks 10/12/13); old records without it stay readable as default logical coordinates.
+            "wiring": context.get("wiring"),
+            # ZH: 任务10/12/13：传感器档案/路径/补偿/曲线与几何上下文（录制开始时冻结；旧记录无该字段仍可读）。 EN: Sensor profile/path/compensation/curve and geometry context frozen at recording start (older records without it stay readable).
+            "sensor_context": context.get("sensor_context"),
+            # ZH: 12：录制开始时冻结的传感器档案完整快照（自包含；旧记录无该字段时由 calibration 旧链路读取）。 EN: Complete sensor-profile snapshot frozen at recording start (self-contained; older records without it fall back to calibration).
+            "sensor_profile": _clone_calibration(context.get("sensor_profile")),
             # ZH: 采集时实际使用的组件版本/方案/配置/映射快照；旧记录没有该字段仍可读。
             # EN: Component versions/scheme/profile/mapping snapshot actually used at capture time; old records without it stay readable.
             "components": context.get("components"),

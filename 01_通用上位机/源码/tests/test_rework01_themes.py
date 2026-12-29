@@ -22,8 +22,8 @@ ROOT = SRC.parents[1]
 OUT = ROOT / '08_验证' / '待复验' / '1.3.0实测反馈01' / '复修01' / 'themes' / 'evidence'
 sys.path.insert(0, str(SRC))
 
-from PySide6.QtCore import QCoreApplication, QEvent, QRect, QSettings, QStandardPaths, Qt
-from PySide6.QtGui import QColor, QFontMetrics, QImage
+from PySide6.QtCore import QCoreApplication, QEvent, QPointF, QRect, QSettings, QStandardPaths, Qt
+from PySide6.QtGui import QColor, QFontMetrics, QImage, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QWidget
 
@@ -402,7 +402,7 @@ def _scenario_fixed(host, lang):
         snap = _snapshot(host, p, tag='initial')
         assert snap['dialog'] == [940, 650], snap['dialog']
         assert snap['compact'] is False and snap['preview_card_visible'] is True, snap
-        assert snap['compact_minimum'] == ([240, 232] if lang == 'zh-CN' else [337, 232]), snap['compact_minimum']
+        assert snap['compact_minimum'] == ([240, 232] if lang == 'zh-CN' else [325, 232]), snap['compact_minimum']
         assert snap['wide_layout_minimum'] == [769, 432], snap['wide_layout_minimum']
         assert snap['minimum_size_hint'] == [769, 432], snap['minimum_size_hint']
         _assert_hint_state(snap)
@@ -448,7 +448,7 @@ def _scenario_dynamic(host, lang, args):
     shots = {(800, 480), (780, 480), (620, 420), (520, 360), (1366, 768), (240, 232)}
     steps = []
     cleanup_paths = []
-    expected_compact_min = [240, 232] if lang == 'zh-CN' else [337, 232]
+    expected_compact_min = [240, 232] if lang == 'zh-CN' else [325, 232]
     p = None
     try:
         for rnd in range(rounds):
@@ -517,7 +517,7 @@ def _scenario_bare_picker(lang, args):
     """ZH: 不经 MainWindow 的主题选择器独立子进程场景：只带主题/样式表的轻量宿主，覆盖动态缩放、最小宽度、试色/搜索还原与退出清理，隔离主窗口 QProxyStyle 退出问题。 EN: Standalone picker child scenario without MainWindow: lightweight themed host covers dynamic resize, minimum widths, try-on/search restore and exit cleanup, isolating picker issues from MainWindow QProxyStyle teardown."""
     rounds = max(1, int(args.get('rounds', 2)))
     sequence = [(800, 480), (780, 480), (620, 420), (520, 360), (240, 232), (1366, 768), (240, 232), (800, 300)]
-    expected_compact_min = [240, 232] if lang == 'zh-CN' else [337, 232]
+    expected_compact_min = [240, 232] if lang == 'zh-CN' else [325, 232]
     steps = []
     i18n.set_language(lang)
     _pump(0.04)
@@ -562,7 +562,9 @@ def _scenario_bare_picker(lang, args):
                 p.edit.setText('indigo')
                 host.pump(0.06)
                 assert p.preview_key() == 'indigo', p.preview_key()
-                QTest.mouseClick(p.try_btn, Qt.LeftButton)
+                _item = p._preview_rows.get('indigo'); p.items.scrollToItem(_item); host.pump(0.08)
+                _rect = p.items.visualItemRect(_item)
+                QTest.mouseClick(p.items.viewport(), Qt.LeftButton, Qt.NoModifier, _rect.center())
                 host.pump(0.08)
                 assert host.calls == [('indigo', False)] and host.theme_id == 'indigo' and p.trial_key() == 'indigo', (host.calls, host.theme_id, p.trial_key())
                 p.resize(520, 360)
@@ -682,7 +684,10 @@ def _scenario_lifecycle(lang, args):
         p = _new_picker(host)
         assert p.is_compact() is False and [p.width(), p.height()] == [940, 650]
         target = 'indigo'
-        p.items.itemEntered.emit(p._preview_rows[target])
+        _it = p._preview_rows[target]; p.items.scrollToItem(_it); _pump(0.05, host.e)
+        _r = p.items.visualItemRect(_it); _vp = p.items.viewport()
+        _ev = QMouseEvent(QEvent.MouseMove, QPointF(_r.center()), QPointF(_vp.mapToGlobal(_r.center())), Qt.NoButton, Qt.NoButton, Qt.NoModifier)
+        APP.sendEvent(_vp, _ev)
         assert p._hover_timer.isActive(), 'hover timer did not start'
         p.resize(520, 360)
         _pump(0.03, host.e)
@@ -691,8 +696,7 @@ def _scenario_lifecycle(lang, args):
         assert not p._hover_timer.isActive(), 'hover timer still active after firing'
         assert p.preview_key() == target, ('hover after compact resize', p.preview_key(), target)
         steps.append({'tag': 'hover_timer_compact_resize', 'requested': [520, 360], 'dialog': [int(p.width()), int(p.height())], 'preview_key': p.preview_key(), 'hover_timer_active': bool(p._hover_timer.isActive())})
-        QTest.mouseClick(p.try_btn, Qt.LeftButton)
-        host.pump(0.10)
+        # 250 ms hover already revealed and previewed the candidate; no separate try-on switch exists.
         assert p.trial_key() == target and host.w.theme_id == target, (p.trial_key(), host.w.theme_id)
         assert host.w.settings.value('theme') == 'lavender', host.w.settings.value('theme')
         p.resize(620, 420)
@@ -744,7 +748,8 @@ def _scenario_lifecycle(lang, args):
         assert p3.preview_key() == 'indigo'
         assert p3.confirm() is True and p3.choice == 'indigo' and p3.commit_count == 1
         assert not p3._hover_timer.isActive()
-        host.w.theme_transition.apply('indigo', persist=True)
+        # Confirmation persisted through the window; start a distinct transition to test resize cleanup.
+        host.w.theme_transition.apply('celadon', persist=True)
         animating_started = bool(host.w.theme_transition.is_animating())
         assert animating_started, 'reveal did not start'
         host.pump(0.05)
@@ -853,7 +858,7 @@ def _validate_child(case, payload, stderr_text):
             if names.get('badge', {}).get('drawn') is not True: errs.append('badge should be fully drawn')
     elif case.startswith('dynamic_'):
         lang = 'en-US' if case.endswith('_en') else 'zh-CN'
-        exp_min = [240, 232] if lang == 'zh-CN' else [337, 232]
+        exp_min = [240, 232] if lang == 'zh-CN' else [325, 232]
         observed_widths = []
         direct = []
         for s in steps:
@@ -898,7 +903,7 @@ def _validate_child(case, payload, stderr_text):
         payload['direct_from_wide'] = direct
     elif case.startswith('bare_picker_'):
         lang = 'en-US' if case.endswith('_en') else 'zh-CN'
-        exp_min = [240, 232] if lang == 'zh-CN' else [337, 232]
+        exp_min = [240, 232] if lang == 'zh-CN' else [325, 232]
         observed_widths = []
         direct = []
         try_step = None
@@ -1090,7 +1095,7 @@ def main(argv=None):
         'passed': bool(total and nonzero == 0 and not failures),
         'expected_widths': {
             'zh-CN': {'compact_min': [240, 232], 'wide_initial': [940, 650], 'observed_requests': [1366, 800, 780, 620, 520, 300, 240] },
-            'en-US': {'compact_min': [337, 232], 'wide_initial': [940, 650], 'observed_requests': [1366, 800, 780, 620, 520, 300, 240] },
+            'en-US': {'compact_min': [325, 232], 'wide_initial': [940, 650], 'observed_requests': [1366, 800, 780, 620, 520, 300, 240] },
         },
         'notes': [
             'Offscreen Qt (QT_QPA_PLATFORM=offscreen); native desktop/real display still requires candidate-machine verification.',

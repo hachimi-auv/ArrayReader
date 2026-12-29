@@ -28,7 +28,7 @@ for _d in (OUT, SHOTS, FRAMES):
 sys.path.insert(0, str(SRC))
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QSettings, QStandardPaths, QTimer, Qt
-from PySide6.QtGui import QColor, QFont, QHelpEvent, QImage, QPainter, QPixmap
+from PySide6.QtGui import QColor, QFont, QHelpEvent, QImage, QMouseEvent, QPainter, QPixmap
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QMenu, QPushButton, QToolTip, QWidget
 
@@ -122,6 +122,21 @@ def tt_cleanup():
     except Exception:
         pass
     APP.processEvents()
+
+
+def _move_over(picker, key):
+    """ZH: 向列表视口发送真实鼠标移动，触发现有悬停逻辑。 EN: Send a real mouse move to the list viewport to exercise hover."""
+    item = picker._preview_rows[key]; picker.items.scrollToItem(item); APP.processEvents(); picker.show(); APP.processEvents()
+    rect = picker.items.visualItemRect(item); vp = picker.items.viewport()
+    ev = QMouseEvent(QEvent.MouseMove, QPointF(rect.center()), QPointF(vp.mapToGlobal(rect.center())), Qt.NoButton, Qt.NoButton, Qt.NoModifier)
+    APP.sendEvent(vp, ev)
+
+
+def _click_row(picker, key):
+    """ZH: 点击候选行，触发锁定试色。 EN: Click a candidate row to lock and preview."""
+    item = picker._preview_rows[key]; picker.items.scrollToItem(item); APP.processEvents()
+    rect = picker.items.visualItemRect(item)
+    QTest.mouseClick(picker.items.viewport(), Qt.LeftButton, Qt.NoModifier, rect.center())
 
 
 def selectable_keys(picker):
@@ -247,31 +262,38 @@ def test_picker_structure_search_and_panel_preview():
         assert calls == []
         p.edit.setText(""); h.pump(0.08)
         assert selectable_keys(p) == keys and p.preview_key() in keys
-        # ZH: 方向键只改面板预览。 EN: Arrow keys only change the panel preview.
+        # ZH: 方向键短暂合并后锁定并揭色；Esc 走反向取消，不保存。 EN: Arrows coalesce and lock a reveal; Esc cancels in reverse without saving.
         p.edit.setFocus()
         selected_before = p.preview_key()
-        QTest.keyClick(p.edit, Qt.Key_Down); h.pump(0.06)
-        assert p.preview_key() != selected_before and calls == [], (p.preview_key(), calls)
-        # ZH: 鼠标停留只改面板预览；优先真实鼠标移动，若离屏未产生 itemEntered 则显式触发同一槽留有记录。 EN: Hover dwell only changes the panel preview; prefer a real mouse move and fall back to emitting the same slot, recording which was used.
+        QTest.keyClick(p.edit, Qt.Key_Down); h.pump(0.14)
+        arrow_key = p.preview_key()
+        assert arrow_key != selected_before, (selected_before, arrow_key)
+        assert calls and calls[-1] == (arrow_key, False) and w.theme_id == arrow_key, (calls, w.theme_id, arrow_key)
+        QTest.keyClick(p.edit, Qt.Key_Escape); h.pump(0.60)
+        assert not p.isVisible() and p.choice is None and calls[-1] == ("lavender", False) and w.theme_id == "lavender", (calls, w.theme_id)
+        p.deleteLater(); h.pump(0.05)
+        # ZH: 新的选择器：真实鼠标停留 250 ms 才试色；锁定/已应用标记和目标文字清楚。 EN: Fresh picker: real hover dwell reveals after 250 ms; lock/applied markers and target text are explicit.
+        calls.clear()
+        p = ThemePicker(w, w.theme_id); p.show(); h.pump(0.10)
+        p.edit.setText(""); h.pump(0.05)
         target = "indigo"
         row_item = p._preview_rows[target]
-        p.edit.setText(""); h.pump(0.05)
-        real_hover = False
-        if p.preview_key() != target:
-            rect = p.items.visualItemRect(row_item)
-            QTest.mouseMove(p.items.viewport(), rect.center()); h.pump(0.35)
-            real_hover = p.preview_key() == target
-        if not real_hover and p.preview_key() != target:
-            p.items.itemEntered.emit(row_item); h.pump(0.30)
-        assert p.preview_key() == target, p.preview_key()
-        assert calls == [], calls
+        _move_over(p, target); h.pump(0.16)
+        assert p.preview_key() == "lavender" and calls == [], (p.preview_key(), calls)
+        h.pump(0.20)
+        assert p.preview_key() == target and calls == [(target, False)] and w.theme_id == target, (p.preview_key(), calls, w.theme_id)
         assert p.preview_pane.current_key() == target
-        # ZH: 标记：新预览项显示预览焦点，已应用项仍勾选。 EN: Markers: new preview gets focus marker, applied keeps check.
-        assert p.items.itemWidget(row_item).mark_label.text() == "◉"
+        assert p.items.itemWidget(row_item).mark_label.text() == "预览中"
         assert p.items.itemWidget(p._preview_rows["lavender"]).mark_label.text() == "✓"
-        assert calls == []
-        p.reject(); h.pump(0.08)
-        assert not p.isVisible() and p.choice is None and calls == []
+        assert p.apply_btn.isEnabled() and p._display_for(target) in p.status_label.text(), (p.apply_btn.isEnabled(), p.status_label.text())
+        real_hover = {"dwell_ms": 250, "previewed_after_dwell": p.preview_key() == target and calls == [(target, False)],
+                      "apply_enabled": p.apply_btn.isEnabled()}
+        # ZH: 选回原主题触发反向揭示并禁用应用；取消后不保存。 EN: Choosing the original row reverse-restores and disables Apply; cancel never saves.
+        _click_row(p, "lavender"); h.pump(0.60)
+        assert p.preview_key() == "lavender" and w.theme_id == "lavender" and calls[-1] == ("lavender", False), (p.preview_key(), w.theme_id, calls)
+        assert not p.apply_btn.isEnabled() and w.settings.value("theme") == "lavender"
+        p.reject(); h.pump(0.12)
+        assert not p.isVisible() and p.choice is None
         p.deleteLater(); h.pump(0.05)
         # ZH: 窄屏紧凑列表：用初始即窄的宿主构造选择器；离屏下对已显示对话框动态缩放到紧凑后退出会触发 Qt 访问冲突，已记录待实机复核。 
         # EN: Narrow compact list: build the picker from an initially narrow host; dynamically resizing an already-shown dialog into compact mode crashes Qt at exit under offscreen and is recorded for real-machine review.
@@ -292,64 +314,51 @@ def test_picker_structure_search_and_panel_preview():
 
 
 def test_picker_try_on_restore_all_modes():
-    """ZH: 显式全窗试色只 persist=False；Esc、失焦、关闭、转更新都还原（含 system 模式），设置不写。 EN: Explicit try-on uses persist=False; Esc, focus loss, close and update all restore (including system) without writing settings."""
+    """ZH: 试色反向取消：含 system 模式、Esc、失焦、关闭、转更新都反向恢复原主题且不写设置；确认只保存一次不重播。 EN: Preview reverse cancel: system mode, Esc, focus loss, close and update all reverse-restore without writing settings; confirmation saves once with no replay."""
     h = Harness(0, saved_theme="system")
     try:
         w = h.w
         calls, orig = apply_counter(w)
         def new_picker():
             p = ThemePicker(w, w.theme_id); p.show(); h.pump(0.10); return p
-        # ZH: 试色 -> 再次点击还原。 EN: Try on -> second click restores.
+        # ZH: Esc 取消：反向恢复 system，不确认、不写设置。 EN: Esc cancels: reverse-restores system without confirming or writing settings.
         p = new_picker()
-        p.edit.setText("indigo"); h.pump(0.06)
-        assert p.preview_key() == "indigo" and p.try_btn.isEnabled() and calls == []
-        QTest.mouseClick(p.try_btn, Qt.LeftButton); h.pump(0.08)
-        assert calls == [("indigo", False)], calls
-        assert w.theme_id == "indigo" and w.colors["bg"] == w.themes["indigo"]["colors"]["bg"]
-        assert p.trial_key() == "indigo" and p.try_btn.text() == i18n.tr("ui.theme.try_restore")
-        assert i18n.tr("ui.theme.try_on_status", _0="") [:4] in p.status_label.text() or "全窗" in p.status_label.text()
+        _click_row(p, "indigo"); h.pump(0.50)
+        assert calls == [("indigo", False)] and w.theme_id == "indigo" and p.trial_key() == "indigo", (calls, w.theme_id, p.trial_key())
         assert w.settings.value("theme") == "system"
-        QTest.mouseClick(p.try_btn, Qt.LeftButton); h.pump(0.08)
-        assert calls == [("indigo", False), ("system", False)], calls
-        # ZH: 还原后当前应用是 system，但面板预览仍是 indigo（不等于 system），因此仍可再次试色。 
-        # EN: After restore the applied theme is system while the panel preview is still indigo (not system), so trying on again stays available.
-        assert w.theme_id == "system" and p.trial_key() is None and p.try_btn.isEnabled()
-        assert p.try_btn.text() == i18n.tr("ui.theme.try_on")
-        assert w.settings.value("theme") == "system"
-        # ZH: Esc 取消：还原 system 且不确认。 EN: Esc cancel: restores system and does not confirm.
-        p.edit.setText("indigo"); h.pump(0.06)
-        QTest.mouseClick(p.try_btn, Qt.LeftButton); h.pump(0.06)
-        calls.clear()
-        QTest.keyClick(p.edit, Qt.Key_Escape); h.pump(0.10)
+        QTest.keyClick(p.edit, Qt.Key_Escape); h.pump(0.65)
         assert not p.isVisible() and p.choice is None and p.commit_count == 0
-        assert calls == [("system", False)] and w.theme_id == "system" and w.settings.value("theme") == "system", calls
-        # ZH: 失焦取消：还原试色与原选择，面板保持打开。 EN: Focus loss: restores trial and original selection, panel stays open.
-        p = new_picker()
-        p.edit.setText("ember"); h.pump(0.06)
-        QTest.mouseClick(p.try_btn, Qt.LeftButton); h.pump(0.06)
-        calls.clear()
-        APP.sendEvent(p, QEvent(QEvent.WindowDeactivate)); h.pump(0.10)
-        assert p.isVisible() and calls == [("system", False)], calls
-        assert w.theme_id == "system" and p.trial_key() is None and p.preview_key() == "system"
-        assert p.status_label.text().startswith(i18n.tr("ui.theme.panel_preview", _0="").split("：")[0]) or i18n.tr("ui.theme.panel_preview", _0="")[:3] in p.status_label.text()
-        p.reject(); h.pump(0.06); p.deleteLater(); h.pump(0.04)
+        assert calls == [("indigo", False), ("system", False)] and w.theme_id == "system" and w.settings.value("theme") == "system", (calls, w.theme_id)
+        p.deleteLater(); h.pump(0.05)
+        # ZH: 失焦取消：反向还原并重置选择，面板保持打开。 EN: Focus loss: reverse-restore and reset selection while the panel stays open.
+        calls.clear(); p = new_picker()
+        _click_row(p, "ember"); h.pump(0.50)
+        assert calls == [("ember", False)] and w.theme_id == "ember"
+        APP.sendEvent(p, QEvent(QEvent.WindowDeactivate)); h.pump(0.65)
+        assert p.isVisible() and calls[-1] == ("system", False) and w.theme_id == "system" and p.trial_key() is None and p.preview_key() == "system", (calls, w.theme_id, p.preview_key())
+        assert "当前" in p.status_label.text() and not p.apply_btn.isEnabled()
+        p.reject(); h.pump(0.15); p.deleteLater(); h.pump(0.05)
         # ZH: 关闭按钮取消。 EN: Close button cancels.
-        p = new_picker()
-        p.edit.setText("polar"); h.pump(0.06)
-        QTest.mouseClick(p.try_btn, Qt.LeftButton); h.pump(0.06)
-        calls.clear()
-        QTest.mouseClick(p.close_btn, Qt.LeftButton); h.pump(0.10)
-        assert not p.isVisible() and p.choice is None and calls == [("system", False)] and w.theme_id == "system", calls
-        p.deleteLater(); h.pump(0.04)
-        # ZH: 转到软件更新：还原并请求更新。 EN: Opening software updates restores and requests the flow.
-        p = new_picker()
-        p.edit.setText("pine"); h.pump(0.06)
-        QTest.mouseClick(p.try_btn, Qt.LeftButton); h.pump(0.06)
-        calls.clear()
-        QTest.mouseClick(p.update_btn, Qt.LeftButton); h.pump(0.10)
+        calls.clear(); p = new_picker()
+        _click_row(p, "polar"); h.pump(0.50)
+        QTest.mouseClick(p.close_btn, Qt.LeftButton); h.pump(0.65)
+        assert not p.isVisible() and p.choice is None and calls == [("polar", False), ("system", False)] and w.theme_id == "system" and w.settings.value("theme") == "system", (calls, w.theme_id)
+        p.deleteLater(); h.pump(0.05)
+        # ZH: 转到软件更新：反向取消并请求同一个更新流程。 EN: Opening software updates cancels in reverse and requests the shared update flow.
+        calls.clear(); p = new_picker()
+        _click_row(p, "pine"); h.pump(0.50)
+        QTest.mouseClick(p.update_btn, Qt.LeftButton); h.pump(0.65)
         assert not p.isVisible() and p.update_requested is True and p.choice is None
-        assert calls == [("system", False)] and w.theme_id == "system" and w.settings.value("theme") == "system", calls
-        p.deleteLater(); h.pump(0.04)
+        assert calls[-1] == ("system", False) and w.theme_id == "system" and w.settings.value("theme") == "system", (calls, w.theme_id)
+        p.deleteLater(); h.pump(0.05)
+        # ZH: 试色后确认：一次写入、不重播、不闪回。 EN: Confirming a preview: one persist, no replay, no flash back.
+        calls.clear(); p = new_picker()
+        _click_row(p, "indigo"); h.pump(0.50)
+        QTest.mouseClick(p.apply_btn, Qt.LeftButton); h.pump(0.25)
+        assert not p.isVisible() and p.choice == "indigo" and p.commit_count == 1
+        assert calls == [("indigo", False)], ("flash-back or replay", calls)
+        assert w.theme_id == "indigo" and w.settings.value("theme") == "indigo"
+        p.deleteLater(); h.pump(0.05)
         w._apply_theme = orig
         return {"calls": calls, "restored_theme": w.theme_id, "settings_theme": w.settings.value("theme")}
     finally:
@@ -357,58 +366,57 @@ def test_picker_try_on_restore_all_modes():
 
 
 def test_picker_single_commit_and_same_theme_no_flash():
-    """ZH: 单击/双击/Enter 确认一次、设置写入一次；试色中确认同一主题不闪回。 EN: Click/double-click/Enter commit once and persist once; confirming the tried-on same theme never flashes back."""
+    """ZH: 单击只锁定试色，双击也不提交；应用/Enter 只保存一次；试色到位后确认不重播、不闪回。 EN: Single click only locks a preview and double-click never commits; Apply/Enter saves once; confirming a preview never replays or flashes back."""
     h = Harness(0, saved_theme="lavender")
     try:
         w = h.w
         calls, orig = apply_counter(w)
-        # ZH: 单击确认。 EN: Single click confirms.
-        p = ThemePicker(w, w.theme_id); p.show(); h.pump(0.10)
-        item = p._preview_rows["celadon"]
-        rect = p.items.visualItemRect(item)
-        QTest.mouseClick(p.items.viewport(), Qt.LeftButton, Qt.NoModifier, rect.center()); h.pump(0.10)
-        assert not p.isVisible() and p.choice == "celadon" and p.commit_count == 1, (p.choice, p.commit_count)
-        assert p.confirm() is False and p.confirm(item) is False and p.commit_count == 1
-        # ZH: 模拟主窗口确认路径：persist=True 只调用一次并写入设置。 EN: Simulate mainwindow confirm path: persist=True once and settings written.
-        w._apply_theme(p.choice); h.pump(0.05)
-        assert calls == [("celadon", True)] and w.theme_id == "celadon" and w.settings.value("theme") == "celadon", calls
-        # ZH: 双击只提交一次。 EN: Double click commits once.
+        def new_picker():
+            p = ThemePicker(w, w.theme_id); p.show(); h.pump(0.10); return p
+        # ZH: 单击只预览并锁定，不提交；点击“应用主题”才保存一次。 EN: A single click previews and locks only; Apply persists once.
+        p = new_picker()
+        _click_row(p, "celadon"); h.pump(0.50)
+        assert p.isVisible() and p.choice is None and p.commit_count == 0 and p._locked_key == "celadon"
+        assert calls == [("celadon", False)] and w.theme_id == "celadon" and w.settings.value("theme") == "lavender", (calls, w.theme_id, w.settings.value("theme"))
+        QTest.mouseClick(p.apply_btn, Qt.LeftButton); h.pump(0.25)
+        assert not p.isVisible() and p.choice == "celadon" and p.commit_count == 1
+        assert calls == [("celadon", False)], ("confirmation must not replay apply_theme", calls)
+        assert w.theme_id == "celadon" and w.settings.value("theme") == "celadon"
+        assert p.confirm() is False and p.confirm(p._preview_rows["celadon"]) is False and p.commit_count == 1
         p.deleteLater(); h.pump(0.05)
-        p = ThemePicker(w, w.theme_id); p.show(); h.pump(0.10)
-        item = p._preview_rows["indigo"]
-        QTest.mouseDClick(p.items.viewport(), Qt.LeftButton, Qt.NoModifier, p.items.visualItemRect(item).center()); h.pump(0.12)
-        if p.isVisible():
-            QTest.keyClick(p.edit, Qt.Key_Return); h.pump(0.08)
-        assert not p.isVisible() and p.choice == "indigo" and p.commit_count == 1, (p.choice, p.commit_count)
+        # ZH: 双击只锁定，不绕过确认；随后 Enter 才提交一次。 EN: Double-click only locks and never bypasses confirmation; Enter then commits once.
+        p = new_picker()
+        item = p._preview_rows["indigo"]; p.items.scrollToItem(item); h.pump(0.06); rect = p.items.visualItemRect(item)
+        QTest.mouseDClick(p.items.viewport(), Qt.LeftButton, Qt.NoModifier, rect.center()); h.pump(0.50)
+        assert p.isVisible() and p.choice is None and p.commit_count == 0, (p.isVisible(), p.choice, p.commit_count)
+        assert p.preview_key() == "indigo" and p._locked_key == "indigo" and w.theme_id == "indigo" and w.settings.value("theme") == "celadon"
+        QTest.keyClick(p.edit, Qt.Key_Return); h.pump(0.25)
+        assert not p.isVisible() and p.choice == "indigo" and p.commit_count == 1 and w.settings.value("theme") == "indigo", (p.choice, p.commit_count, w.settings.value("theme"))
         p.deleteLater(); h.pump(0.05)
-        # ZH: 搜索框 Enter。 EN: Search Enter.
-        p = ThemePicker(w, w.theme_id); p.show(); h.pump(0.10)
-        p.edit.setText("pine"); h.pump(0.06)
-        QTest.keyClick(p.edit, Qt.Key_Return); h.pump(0.10)
-        assert not p.isVisible() and p.choice == "pine" and p.commit_count == 1, (p.choice, p.commit_count)
+        # ZH: 搜索框 Enter 只提交界面显示的候选。 EN: Search Enter commits only the displayed candidate.
+        calls.clear(); p = new_picker(); p.edit.setText("pine"); h.pump(0.08)
+        assert p.preview_key() == "pine" and w.theme_id == "indigo"
+        QTest.keyClick(p.edit, Qt.Key_Return); h.pump(0.25)
+        assert not p.isVisible() and p.choice == "pine" and p.commit_count == 1 and w.settings.value("theme") == "pine", (p.choice, p.commit_count, w.settings.value("theme"))
+        assert calls and calls[-1][0] == "pine" and w.theme_id == "pine", calls
         p.deleteLater(); h.pump(0.05)
-        # ZH: 列表 Enter。 EN: List Enter.
-        p = ThemePicker(w, w.theme_id); p.show(); h.pump(0.10)
-        p.items.setCurrentItem(p._preview_rows["ember"]); h.pump(0.05)
-        p.items.setFocus()
-        QTest.keyClick(p.items, Qt.Key_Return); h.pump(0.10)
-        assert not p.isVisible() and p.choice == "ember" and p.commit_count == 1, (p.choice, p.commit_count)
+        # ZH: 列表 Enter 同样只提交显示候选。 EN: List Enter commits the displayed candidate too.
+        calls.clear(); p = new_picker(); p.items.setCurrentItem(p._preview_rows["ember"]); h.pump(0.06); p.items.setFocus()
+        QTest.keyClick(p.items, Qt.Key_Return); h.pump(0.25)
+        assert not p.isVisible() and p.choice == "ember" and p.commit_count == 1 and w.settings.value("theme") == "ember", (p.choice, p.commit_count, w.settings.value("theme"))
         p.deleteLater(); h.pump(0.05)
-        # ZH: 试色后确认同一主题不先还原，再应用一次 persist=True。 EN: Confirming the tried-on theme does not restore first; applies once with persist=True.
-        calls.clear()
-        p = ThemePicker(w, w.theme_id); p.show(); h.pump(0.10)
-        p.edit.setText("graphite"); h.pump(0.06)
-        QTest.mouseClick(p.try_btn, Qt.LeftButton); h.pump(0.06)
-        assert calls == [("graphite", False)], calls
-        item = p._preview_rows["graphite"]
-        QTest.mouseClick(p.items.viewport(), Qt.LeftButton, Qt.NoModifier, p.items.visualItemRect(item).center()); h.pump(0.10)
+        # ZH: 试色已到位后确认同一主题：不先还原、不重播，仅保存一次。 EN: Confirming the tried-on theme does not restore or replay; it only persists once.
+        w._apply_theme("lavender", persist=True); h.pump(0.10)
+        calls.clear(); p = new_picker()
+        _click_row(p, "graphite"); h.pump(0.50)
+        assert calls == [("graphite", False)] and w.settings.value("theme") == "lavender", (calls, w.settings.value("theme"))
+        QTest.mouseClick(p.apply_btn, Qt.LeftButton); h.pump(0.25)
         assert not p.isVisible() and p.choice == "graphite" and p.commit_count == 1
-        assert calls == [("graphite", False)], ("flash-back restore", calls)
-        w._apply_theme(p.choice); h.pump(0.05)
-        assert calls == [("graphite", False), ("graphite", True)], calls
+        assert calls == [("graphite", False)], ("flash-back restore or replay", calls)
         assert w.theme_id == "graphite" and w.settings.value("theme") == "graphite"
+        p.deleteLater(); h.pump(0.05)
         w._apply_theme = orig
-        return {"single_click": "celadon", "double_click": "indigo", "enter": ["pine", "ember"],
+        return {"single_click_only_previews": True, "double_click_only_locks": True, "enter": ["pine", "ember"],
                 "trial_same_no_flash": True, "final_calls": calls}
     finally:
         tt_cleanup(); h.close()

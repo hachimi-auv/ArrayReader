@@ -2,7 +2,7 @@
 
 English · [简体中文](board-compatibility.zh-CN.md)
 
-Status for ArrayReader 1.3.1 (2026-12-29). These are source/profile facts, not a hardware-validation claim.
+Status for ArrayReader 1.3.2 (2026-12-30). These are source/profile facts, not a hardware-validation claim.
 
 | Board ID | Hardware revision | Model | Geometry | Direction | Readout scheme | Firmware in this tree | Status |
 |---|---|---|---|---|---|---|---|

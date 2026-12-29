@@ -182,7 +182,7 @@ def test_rounded_workbench_regions_and_tab_contours():
         texts = [btn.text() for btn in w.welcome_buttons]
         assert all(t.strip() for t in texts) and len(texts) == 5, texts
         joined = " | ".join([w.welcome_start_label.text(), w.welcome_recent_label.text()] + texts)
-        for word in ("开始", "打开记录", "连接设备", "添加模拟设备", "最近记录"):
+        for word in ("开始", "选择板卡仿真", "打开记录", "连接设备", "最近记录"):
             assert word in joined, (word, joined)
         assert w.welcome_wordmark.isVisible() and w.welcome_title.text() == "ArrayReader"
         assert w.welcome_recent.count() >= 1

@@ -93,6 +93,8 @@ class HeatmapWidget(QWidget):
         self._img = None
         self._img_key = None
         self.empty_text = _tr("msg.04863e99bfa1")
+        self.empty_rows = 0
+        self.empty_cols = 0
         self.demo_badge = ""
         self.valid_count = 0
         self.bad_count = 0
@@ -107,6 +109,7 @@ class HeatmapWidget(QWidget):
         if codes is None or rows * cols == 0:
             self.codes = None
             self.rows = self.cols = 0
+            self.empty_rows = self.empty_cols = 0
             self._img_key = None
             self.update()
             return
@@ -122,6 +125,20 @@ class HeatmapWidget(QWidget):
         if not self.lock_range:
             self._auto_range()
         self._img_key = None
+        self.update()
+
+    def set_empty_grid(self, rows: int, cols: int, text: str | None = None):
+        """ZH: 无帧时按真实行列数显示空矩阵占位与等待提示；不填入任何假数据、进度或帧率。 EN: With no frames show an empty matrix skeleton at the real row/column size and a waiting hint; never injects fake data, progress or frame rate."""
+        try:
+            r, c = int(rows or 0), int(cols or 0)
+        except Exception:
+            r, c = 0, 0
+        if r <= 0 or c <= 0:
+            self.empty_rows = self.empty_cols = 0
+        else:
+            self.empty_rows, self.empty_cols = r, c
+        if text is not None:
+            self.empty_text = str(text)
         self.update()
 
     def _auto_range(self):
@@ -317,6 +334,21 @@ class HeatmapWidget(QWidget):
         w, h = self.width(), self.height()
         q.fillRect(self.rect(), QColor(c.get("panel", "#ffffff")))
         if self.codes is None:
+            if self.empty_rows > 0 and self.empty_cols > 0:
+                # ZH: 空矩阵占位：只画与目标尺寸一致的淡网格，不显示读数。 EN: Empty-matrix placeholder: only a faint grid at the target size, no readings.
+                left = 30; top = 24; right_margin = 94; bottom = 20 if self.bad_in_footer else 34
+                availw = max(20, w - left - right_margin); availh = max(20, h - top - bottom)
+                side = max(18.0, min(availw, availh))
+                gx = left + (availw - side) / 2.0; gy = top + (availh - side) / 2.0
+                q.setPen(QPen(QColor(c.get("border", "#cfcfcf")), 1))
+                rows, cols = int(self.empty_rows), int(self.empty_cols)
+                for i in range(rows + 1):
+                    yy = int(round(gy + i * side / max(1, rows)))
+                    q.drawLine(int(round(gx)), yy, int(round(gx + side)), yy)
+                for j in range(cols + 1):
+                    xx = int(round(gx + j * side / max(1, cols)))
+                    q.drawLine(xx, int(round(gy)), xx, int(round(gy + side)))
+                q.fillRect(QRectF(gx, gy, side, side).adjusted(2, 2, -2, -2).toRect(), QColor(c.get("panel", "#ffffff")))
             q.setPen(QColor(c.get("weak", "#777777")))
             q.drawText(self.rect(), Qt.AlignCenter, self.empty_text)
             return

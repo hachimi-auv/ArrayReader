@@ -23,7 +23,7 @@
 | Collecting | Data received | — |
 | Stop waiting for confirmation | STOP Sent, not received ACK | Waiting for response/watchdog; do not open another session immediately |
 | Stop without acknowledgment | STOP retry without ACK | Wait for 2 s heartbeat timeout on the board end; read STATUS and verify again |
-| Data flow interruption | 2 s no valid frame (lost connection/timeout) | Keep the last frame as history; re-handshake, no automatic resumption |
+| Data flow interruption | No valid frame beyond the ACK-period-adjusted watchdog (at least max(2 s, 3T+margin); lost connection/timeout) | Keep the last frame as history; re-handshake, no automatic resumption |
 | Disconnected | The port was unplugged or the user disconnected | Handshake again after reconnection; old temperature/old session has been cleared |
 | Read-only/Conflict | Inconsistent information on dual ports on the same board, duplicate roles, unregistered board type or unknown configuration | Read-only viewing, identity comparison; no startup, no writing |
 

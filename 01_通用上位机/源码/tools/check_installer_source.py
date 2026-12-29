@@ -332,5 +332,198 @@ cases = {
 }
 
 # ZH: 记录 README 中必须与脚本保持一致的动态值，便于测试核对。 EN: Record dynamic values the README must keep in sync with the script for tests.
+# ---------------------------------------------------------------------------
+# Workbench 05: software update preference page, handoff and capability tokens
+# ZH: 工作台05：软件更新偏好页、一次性交接与退出自动能力静态检查（保留上面全部旧检查）
+# EN: Workbench 05 static checks for the update preference page, one-shot handoff and exit-auto capability (all legacy checks above are kept)
+# ---------------------------------------------------------------------------
+update_init_fn = init_wizard_fn
+update_page_fn = fn("RefreshUpdatePage")
+update_ui_fn = fn("RefreshUpdateModeUI")
+update_layout_fn = fn("ComputeUpdateLayout")
+update_layout_call_fn = fn("LayoutUpdatePage")
+update_change_fn = fn("UpdateChangeClick")
+update_manual_net_fn = fn("UpdateManualNetClick")
+update_mode4_fn = fn("UpdateModeUpdateOnExitClick")
+update_freeze_fn = fn("FreezeUpdatePolicySelection")
+update_summary_fn = fn("UpdateSummaryText")
+update_hint_fn = fn("UpdateModeHintText")
+update_handoff_write_fn = fn("WriteUpdatePreferenceHandoff")
+update_handoff_json_fn = fn("BuildUpdatePreferenceHandoffJson")
+update_mode_id_fn = fn("UpdateModeId")
+update_handoff_msgs = ("UpdatePolicyPageCaption", "UpdatePolicyPageDesc", "UpdateScopeNote", "UpdateModeManual",
+                       "UpdateModeCheckStartup", "UpdateModeDownloadAsk", "UpdateModeUpdateOnExit",
+                       "UpdateModeUpdateOnExitUnavailable", "UpdateManualNetCheck", "UpdateChangeCheck",
+                       "UpdateKeepNote", "UpdateModeHintManualOffline", "UpdateModeHintManualOnline",
+                       "UpdateModeHintCheckStartup", "UpdateModeHintDownloadAsk", "UpdateModeHintUpdateOnExit",
+                       "SummaryUpdateLabel", "SummaryUpdateKeep", "SummaryUpdateManualOffline",
+                       "SummaryUpdateManualOnline", "SummaryUpdateCheckStartup", "SummaryUpdateDownloadAsk",
+                       "SummaryUpdateUpdateOnExit", "UpdateHandoffWriteFailed")
+update_network_forbidden = ("DownloadTemporaryFile", "DownloadTemporaryFiles", "WinHttp", "URLDownloadToFile",
+                            "InternetOpen", "InternetReadFile", "http://", "https://", "ShellExec", "Exec(",
+                            "CreateProcess", "WinExec", "fetch_url", "urllib", "smtp", "TcpClient", "TTcpClient")
+
+cases.update({
+    "update_policy_custom_page_after_tasks_native": (
+        "UpdatePage: TWizardPage;" in code_nc and
+        "UpdatePage := CreateCustomPage(wpSelectTasks, CustomMessage('UpdatePolicyPageCaption'), CustomMessage('UpdatePolicyPageDesc'));" in update_init_fn and
+        code_nc.count("TNewRadioButton.Create(UpdatePage)") == 4 and code_nc.count("TNewCheckBox.Create(UpdatePage)") == 2 and
+        "TNewCheckListBox" not in code_nc and
+        "UpdateScopeNote := TNewStaticText.Create(UpdatePage);" in update_init_fn and
+        "UpdateKeepNote := TNewStaticText.Create(UpdatePage);" in update_init_fn and
+        "UpdateModeHint := TNewStaticText.Create(UpdatePage);" in update_init_fn and
+        "UpdateChangeCheck.OnClick := @UpdateChangeClick;" in update_init_fn and
+        "UpdateManualNetCheck.OnClick := @UpdateManualNetClick;" in update_init_fn and
+        "UpdateModeManual.OnClick := @UpdateModeManualClick;" in update_init_fn and
+        "UpdateModeUpdateOnExit.OnClick := @UpdateModeUpdateOnExitClick;" in update_init_fn and
+        "if CurPageID = UpdatePage.ID then" in page_changed_fn and "RefreshUpdatePage;" in page_changed_fn and
+        "DirectoryHasInstallation" not in update_init_fn and "WizardDirValue" not in update_init_fn and
+        "CreateCustomPage" in update_init_fn
+    ),
+    "update_policy_four_modes_and_manual_network": (
+        all(("'" + m + "'") in update_mode_id_fn for m in ("manual", "check_startup", "download_ask", "update_on_exit")) and
+        all(("UPDATE_MODE_" + m.upper()) in code_nc for m in ("manual", "check_startup", "download_ask", "update_on_exit")) and
+        all(("UpdateMode" + m) in custom_calls for m in ("Manual", "CheckStartup", "DownloadAsk", "UpdateOnExit")) and
+        "UpdateModeManualClick" in update_init_fn and "UpdateModeCheckStartupClick" in update_init_fn and
+        "UpdateModeDownloadAskClick" in update_init_fn and "UpdateModeUpdateOnExitClick" in update_init_fn and
+        "UpdateManualNetWanted := UpdateManualNetCheck.Checked;" in update_manual_net_fn and
+        "UpdateModeManual.Enabled := GroupOn;" in update_ui_fn and "UpdateModeCheckStartup.Enabled := GroupOn;" in update_ui_fn and
+        "UpdateModeDownloadAsk.Enabled := GroupOn;" in update_ui_fn and
+        "UpdateModeUpdateOnExit.Enabled := GroupOn and (UPDATE_EXIT_AUTO_AVAILABLE = 1);" in update_ui_fn and
+        "UpdateManualNetCheck.Visible := GroupOn and (UpdateModeCode = UPDATE_MODE_MANUAL);" in update_ui_fn and
+        "FrozenUpdateAllowNetwork := (FrozenUpdateMode <> UPDATE_MODE_MANUAL) or UpdateManualNetWanted;" in update_freeze_fn and
+        "SummaryUpdateManualOffline" in update_summary_fn and "SummaryUpdateManualOnline" in update_summary_fn and
+        "UpdateModeHintManualOffline" in update_hint_fn and "UpdateModeHintManualOnline" in update_hint_fn
+    ),
+    "update_policy_upgrade_keep_existing_gate": (
+        "UpdateChangeCheck.Caption := CustomMessage('UpdateChangeCheck');" in update_init_fn and
+        "UpdateChangeChoice := UpdateChangeCheck.Checked;" in update_change_fn and
+        "if not UpdateExistingAtPage then" in update_change_fn and
+        "GroupOn := (not UpdateExistingAtPage) or UpdateChangeChoice;" in update_ui_fn and
+        "UpdateKeepNote.Visible := UpdateExistingAtPage and (not UpdateChangeChoice);" in update_ui_fn and
+        "UpdateChangeCheck.Visible := UpdateExistingAtPage;" in update_ui_fn and
+        "UpdateChangeCheck.Enabled := UpdateExistingAtPage;" in update_ui_fn and
+        "if not UpdatePageInitialized then" in update_page_fn and
+        "UpdateLastDestination := Dest;" in update_page_fn and "UpdateExistingAtPage := NewExisting;" in update_page_fn and
+        "NewExisting <> UpdateExistingAtPage" in update_page_fn and "UpdateChangeChoice := False;" in update_page_fn and
+        "if UpgradeNow and (not UpdateChangeChoice) then" in update_summary_fn and
+        "Result := CustomMessage('SummaryUpdateKeep')" in update_summary_fn and
+        "UpdateSummary := UpdateSummaryText(UpgradeMode);" in readymemo_fn and
+        "CustomMessage('SummaryUpdateLabel')" in readymemo_fn and
+        "if FrozenUpgrade then" in update_freeze_fn and "if UpdateChangeChoice then" in update_freeze_fn
+    ),
+    "update_policy_fresh_defaults_and_silent_no_write": (
+        "UpdateModeCode := UPDATE_MODE_MANUAL;" in update_init_fn and
+        "UpdateManualNetWanted := False;" in update_init_fn and
+        "UpdateChangeChoice := False;" in update_init_fn and
+        "UpdateModeManual.Checked := UpdateModeCode = UPDATE_MODE_MANUAL;" in update_ui_fn and
+        "UpdateManualNetCheck.Checked := UpdateManualNetWanted;" in update_ui_fn and
+        "if WizardSilent then Exit;" in update_freeze_fn and
+        "if FrozenUpdateMode = UPDATE_MODE_UPDATE_ON_EXIT then" in update_freeze_fn and
+        "if (FrozenUpdateMode <> UPDATE_MODE_MANUAL) or FrozenUpdateAllowNetwork then" in update_freeze_fn and
+        "FrozenUpdateWrite := True;" in update_freeze_fn and
+        "if FrozenUpdateWrite then" in post and
+        "WriteUpdatePreferenceHandoff(DataDir, FrozenUpdateMode, FrozenUpdateAllowNetwork)" in post and
+        "WizardSilent" not in post and
+        "FrozenUpdateWrite" not in prepare_fn and "FrozenUpdateWrite" not in init_wizard_fn and
+        "if FrozenUpdateWrite then\n  begin" in post
+    ),
+    "update_policy_exit_auto_default_disabled": (
+        "#ifdef ARRAYREADER_ENABLE_EXIT_AUTO" in iss and
+        "#define ARRAYREADER_EXIT_AUTO_AVAILABLE 1" in iss and "#define ARRAYREADER_EXIT_AUTO_AVAILABLE 0" in iss and
+        "UPDATE_EXIT_AUTO_AVAILABLE = {#ARRAYREADER_EXIT_AUTO_AVAILABLE};" in code_nc and
+        "UpdateModeUpdateOnExit.Enabled := (UPDATE_EXIT_AUTO_AVAILABLE = 1);" in update_init_fn and
+        "UpdateModeUpdateOnExit.TabStop := (UPDATE_EXIT_AUTO_AVAILABLE = 1);" in update_init_fn and
+        "if UPDATE_EXIT_AUTO_AVAILABLE = 1 then\n    UpdateModeUpdateOnExit.Caption := CustomMessage('UpdateModeUpdateOnExit')\n  else\n    UpdateModeUpdateOnExit.Caption := CustomMessage('UpdateModeUpdateOnExitUnavailable');" in update_init_fn and
+        "if UPDATE_EXIT_AUTO_AVAILABLE = 1 then" in update_mode4_fn and
+        "UpdateModeCode := UPDATE_MODE_DOWNLOAD_ASK;" in update_mode4_fn and
+        "UpdateSummaryText" in code_nc and
+        "else if UpdateModeCode = UPDATE_MODE_UPDATE_ON_EXIT then\n    Result := CustomMessage('SummaryUpdateDownloadAsk')" in update_summary_fn and
+        "else if Mode = UPDATE_MODE_UPDATE_ON_EXIT then\n    Result := CustomMessage('UpdateModeHintDownloadAsk')" in update_hint_fn and
+        "ARRAYREADER_ENABLE_EXIT_AUTO" not in (I / "build_installer.ps1").read_text(encoding="utf-8-sig") and
+        "暂未启用" in zh_custom.get("UpdateModeUpdateOnExitUnavailable", "") and "仅下载后确认" in zh_custom.get("UpdateModeUpdateOnExitUnavailable", "") and
+        "not enabled" in en_custom.get("UpdateModeUpdateOnExitUnavailable", "") and "confirm only" in en_custom.get("UpdateModeUpdateOnExitUnavailable", "")
+    ),
+    "update_policy_handoff_post_only_atomic_whitelist": (
+        "UPDATE_HANDOFF_NAME = 'update_preference_handoff.json';" in code_nc and
+        "UPDATE_HANDOFF_KIND = 'arrayreader.update.preference_handoff';" in code_nc and
+        "UPDATE_HANDOFF_SCHEMA = 1;" in code_nc and
+        all(tok in update_handoff_json_fn for tok in ("'{\"schema\":1,\"kind\":\"'", "UPDATE_HANDOFF_KIND", "'\"mode\":\"'", "UpdateModeId(Mode)", "'\"allow_network\":'", "JsonBool(AllowNetwork)", "'\"explicit\":true,\"one_shot\":true,'", "'\"created_utc\":\"'", "CreatedUtc")) and
+        not any(tok in update_handoff_json_fn for tok in ("source", "url", "command", "secret", "token", "password", "key")) and
+        all(tok in update_handoff_write_fn for tok in ("TmpPath := FinalPath + '.tmp';", "SaveStringsToUTF8FileWithoutBOM(TmpPath, Lines, False)", "RenameFile(TmpPath, FinalPath)", "FileExists(FinalPath)", "DeleteFile(TmpPath)")) and
+        "UtcNowIso()" in update_handoff_write_fn and
+        "update_preference_handoff" in post and
+        "settings.ini" not in code_nc and
+        "UpdateHandoffWriteFailed" in post and
+        "MsgBox(FmtMessage(CustomMessage('UpdateHandoffWriteFailed'), [UPDATE_HANDOFF_NAME]), mbError, MB_OK);" in post and
+        "WriteUpdatePreferenceHandoff" not in init_wizard_fn and
+        "WriteUpdatePreferenceHandoff" not in prepare_fn and
+        "WriteUpdatePreferenceHandoff" not in page_changed_fn
+    ),
+    "update_policy_no_installer_network": (
+        not any(tok in code_nc for tok in update_network_forbidden) and
+        "http" not in code_nc.lower() and
+        run_text.count("Filename:") == 1 and "skipifsilent" in run_text and "postinstall" in run_text and
+        "CloseApplications=no" in iss and "RestartApplications=no" in iss and
+        "Internet" not in code_nc and "Socket" not in code_nc
+    ),
+    "update_policy_layout_dpi_safe": (
+        all(tok in update_layout_fn for tok in ("UpdatePageWidth := UpdatePage.SurfaceWidth;", "UpdatePageHeight := UpdatePage.SurfaceHeight;", "UpdateSafeLeft := ScaleX(4);", "UpdateControlWidth := UpdatePageWidth - (UpdateSafeLeft * 2);", "CheckH := ScaleY(17);", "UpdateScopeNote.AdjustHeight;", "UpdateKeepNote.AdjustHeight;", "UpdateModeHint.AdjustHeight;")) and
+        "Result := ComputeUpdateLayout(False);" in update_layout_call_fn and "Result := ComputeUpdateLayout(True);" in update_layout_call_fn and
+        "AR: update_layout overflow=1" in update_layout_call_fn and
+        all(tok in update_init_fn for tok in ("UpdateScopeNote.AutoSize := False;", "UpdateKeepNote.AutoSize := False;", "UpdateModeHint.AutoSize := False;", "UpdateScopeNote.WordWrap := True;", "UpdateKeepNote.WordWrap := True;", "UpdateModeHint.WordWrap := True;")) and
+        "UpdateModeManual.Height := CheckH;" in update_layout_fn and "UpdateModeCheckStartup.Height := CheckH;" in update_layout_fn and
+        "UpdateModeDownloadAsk.Height := CheckH;" in update_layout_fn and "UpdateModeUpdateOnExit.Height := CheckH;" in update_layout_fn and
+        "UpdateManualNetCheck.Height := CheckH;" in update_layout_fn and "UpdateChangeCheck.Height := CheckH;" in update_layout_fn and
+        "(Y + BottomMargin <= UpdatePageHeight)" in update_layout_fn and "(Y >= 0)" in update_layout_fn and
+        "UpdateModeManual.Top >= UpdateScopeNote.Top + UpdateScopeNote.Height" in update_layout_fn and
+        "UpdateSafeLeft := ScaleX(4);" in update_layout_fn and "UpdatePageWidth := UpdatePage.SurfaceWidth;" in update_layout_fn
+    ),
+    "update_policy_messages_bilingual_and_used": (
+        all(k in zh_custom and k in en_custom for k in update_handoff_msgs) and
+        all(k in custom_calls for k in update_handoff_msgs) and
+        all(k in zh_custom_refs or k in custom_calls for k in update_handoff_msgs) and
+        all(placeholders(zh_custom[k]) == placeholders(en_custom[k]) for k in update_handoff_msgs) and
+        placeholders(zh_custom["UpdateHandoffWriteFailed"]) == placeholders(en_custom["UpdateHandoffWriteFailed"]) == {"1"} and
+        all(bool(zh_custom[k]) and bool(en_custom[k]) for k in update_handoff_msgs) and
+        "暂未启用" in zh_custom["UpdateModeUpdateOnExitUnavailable"] and "confirm only" in en_custom["UpdateModeUpdateOnExitUnavailable"] and
+        "首选项" in zh_custom["UpdateHandoffWriteFailed"] and "Preferences" in en_custom["UpdateHandoffWriteFailed"] and
+        "退出时自动更新" in zh_custom["UpdateModeUpdateOnExit"] and "Update automatically on exit" == en_custom["UpdateModeUpdateOnExit"] and
+        "手动检查" in zh_custom["UpdateModeManual"] and "自动下载" in zh_custom["UpdateModeDownloadAsk"] and
+        "每次启动时检查" in zh_custom["UpdateModeCheckStartup"] and "更改更新方式" in zh_custom["UpdateChangeCheck"] and
+        "仅限 ArrayReader 上位机" in zh_custom["UpdateScopeNote"] and "ArrayReader app only" in en_custom["UpdateScopeNote"]
+    ),
+    "update_policy_readme_languages_contract": (
+        langs.get("update_preference", {}).get("handoff_file") == "update_preference_handoff.json" and
+        langs.get("update_preference", {}).get("schema") == 1 and
+        langs.get("update_preference", {}).get("kind") == "arrayreader.update.preference_handoff" and
+        langs.get("update_preference", {}).get("fields") == ["schema", "kind", "mode", "allow_network", "explicit", "one_shot", "created_utc"] and
+        langs.get("update_preference", {}).get("modes") == ["manual", "check_startup", "download_ask", "update_on_exit"] and
+        langs.get("update_preference", {}).get("default_mode") == "manual" and langs.get("update_preference", {}).get("default_allow_network") is False and
+        "ARRAYREADER_ENABLE_EXIT_AUTO" in langs.get("update_preference", {}).get("exit_auto", "") and
+        "update_policy.py" in langs.get("update_preference", {}).get("app_side_contract", "") and
+        all(tok in readme for tok in ("工作台05", "update_preference_handoff.json", "arrayreader.update.preference_handoff",
+                                      "ARRAYREADER_ENABLE_EXIT_AUTO", "仅手动", "退出时自动更新", "bootstrap()", "update_policy.py",
+                                      "24 小时", "静默", "未运行安装器", "未测项.md", "候选机", "TNewRadioButton")) and
+        "更新时自动覆盖" not in readme and "升级时默认开启自动更新" not in readme
+    ),
+    "update_policy_logs_minimal_and_no_paths": (
+        all(tok in log_joined for tok in ("AR: update_page", "AR: update_change", "AR: update_layout overflow=1", "AR: update_preference_handoff written=")) and
+        all((not re.search(r"\b(?:TargetDir|Dest|FinalDir|DataDir|CurrentWizardDir|RequestPath|AckPath|PerPidPath|Pids?)\b", ln)) or
+            ("IsAbsoluteDestination(Dest)" in ln) for ln in [l.strip() for l in code_nc.splitlines() if "Log(" in l and "update_" in l])
+    ),
+    "update_policy_feedback01_contract_preserved": (
+        code_nc.count("ExpandConstant('{app}')") == 2 and code_nc.count("WizardDirValue") == 1 and
+        code_nc.count("TNewCheckBox.Create(WizardForm.SelectTasksPage)") == 2 and "TNewCheckListBox" not in code_nc and
+        "ShouldSkipPage" not in code_nc and "function IsUpgrade" not in code_nc and "Check:" not in tasks_text and
+        "if CurStep = ssInstall then\n  begin\n    Log('AR: ss_install dir_ready=1');\n    FreezeUpgradeState();\n    Exit;\n  end;" in code_nc and
+        "FreezeUpdatePolicySelection();" in freeze_fn and
+        "DirectoryHasInstallation(CurrentWizardDir)" not in code_nc and
+        "PrepareToInstall" in code_nc and "Restart Manager" in readme and "RmForceShutdown" in readme and
+        "update_close_request.json" in readme and "arrayreader.update.close.ack" in readme
+    ),
+})
+
+# ZH: 记录 README 中必须与脚本保持一致的动态值，便于测试核对。 EN: Record dynamic values the README must keep in sync with the script for tests.
 print(json.dumps({"ok": all(cases.values()), "cases": cases, "notes": {"image_errors": img_errors, "standard_overrides_zh": sorted(zh_std), "custom_message_count": len(zh_custom), "code_expand_app_count": code_nc.count("ExpandConstant('{app}')"), "wizard_dir_value_calls": code_nc.count("WizardDirValue"), "max_close_attempts": 6, "ack_grace_seconds": 8, "wait_timeout_seconds": 45, "legacy_close_wait_seconds": 20, "legacy_max_version": "1.3.0"}, "note": "静态检查，不等于安装实测；未运行安装器；隔离 ISCC 语法编译由独立测试验证。"}, ensure_ascii=False, indent=1))
 raise SystemExit(0 if all(cases.values()) else 1)

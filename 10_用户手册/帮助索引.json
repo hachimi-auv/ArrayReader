@@ -1,431 +1,837 @@
 {
- "schema": 1,
- "entries": [
-  {
-   "id": "software",
-   "title": "软件使用说明",
-   "file": "01_软件使用说明.md",
-   "contexts": [
-    "software",
-    "welcome",
-    "heatmap",
-    "trend",
-    "records",
-    "temperature",
-    "calibration",
-    "diagnostics",
-    "changelog",
-    "matrix"
-   ],
-   "keywords": [
-    "安装",
-    "首次",
-    "快捷键",
-    "主题",
-    "记录",
-    "回放",
-    "导出"
-   ],
-   "summary": "安装、界面、采集、热图、标定、回放、固件中心",
-   "i18n": {
-    "zh-CN": {
-     "title": "软件使用说明",
-     "summary": "安装、界面、采集、热图、标定、回放、固件中心",
-     "keywords": [
-      "安装",
-      "首次",
-      "快捷键",
-      "主题",
-      "记录",
-      "回放",
-      "导出"
-     ],
-     "file": "01_软件使用说明.md"
+  "schema": 1,
+  "entries": [
+    {
+      "id": "software",
+      "title": "软件使用说明",
+      "file": "01_软件使用说明.md",
+      "contexts": [
+        "software",
+        "welcome",
+        "heatmap",
+        "trend",
+        "records",
+        "temperature",
+        "calibration",
+        "diagnostics",
+        "changelog",
+        "matrix"
+      ],
+      "keywords": [
+        "安装",
+        "首次",
+        "快捷键",
+        "主题",
+        "记录",
+        "回放",
+        "导出"
+      ],
+      "summary": "安装、界面、采集、热图、标定、回放、固件中心",
+      "i18n": {
+        "zh-CN": {
+          "title": "软件使用说明",
+          "summary": "安装、界面、采集、热图、标定、回放、固件中心",
+          "keywords": [
+            "安装",
+            "首次",
+            "快捷键",
+            "主题",
+            "记录",
+            "回放",
+            "导出"
+          ],
+          "file": "01_软件使用说明.md"
+        },
+        "en-US": {
+          "title": "ArrayReader Software Guide",
+          "summary": "Installation, interface, acquisition, heatmap, calibration, playback and firmware center",
+          "keywords": [
+            "installation",
+            "first start",
+            "shortcuts",
+            "themes",
+            "records",
+            "playback",
+            "export"
+          ],
+          "file": "en-US/software.md"
+        }
+      }
     },
-    "en-US": {
-     "title": "ArrayReader Software Guide",
-     "summary": "Installation, interface, acquisition, heatmap, calibration, playback and firmware center",
-     "keywords": [
-      "installation",
-      "first start",
-      "shortcuts",
-      "themes",
-      "records",
-      "playback",
-      "export"
-     ],
-     "file": "en-US/software.md"
-    }
-   }
-  },
-  {
-   "id": "l1",
-   "title": "L1 / V1-mini 使用卡",
-   "file": "02_L1_V1-mini_快速使用.md",
-   "contexts": [
-    "device_l1"
-   ],
-   "keywords": [
-    "L1",
-    "V1-mini",
-    "USB1",
-    "USB2",
-    "FPC",
-    "接线"
-   ],
-   "summary": "L1 板卡接线与使用（B 端维护）",
-   "i18n": {
-    "zh-CN": {
-     "title": "L1 / V1-mini 使用卡",
-     "summary": "L1 板卡接线与使用（B 端维护）",
-     "keywords": [
-      "L1",
-      "V1-mini",
-      "USB1",
-      "USB2",
-      "FPC",
-      "接线"
-     ],
-     "file": "02_L1_V1-mini_快速使用.md"
+    {
+      "id": "l1",
+      "title": "L1 / V1-mini 使用卡",
+      "file": "02_L1_V1-mini_快速使用.md",
+      "contexts": [
+        "device_l1"
+      ],
+      "keywords": [
+        "L1",
+        "V1-mini",
+        "USB1",
+        "USB2",
+        "FPC",
+        "接线"
+      ],
+      "summary": "L1 板卡接线与使用（B 端维护）",
+      "i18n": {
+        "zh-CN": {
+          "title": "L1 / V1-mini 使用卡",
+          "summary": "L1 板卡接线与使用（B 端维护）",
+          "keywords": [
+            "L1",
+            "V1-mini",
+            "USB1",
+            "USB2",
+            "FPC",
+            "接线"
+          ],
+          "file": "02_L1_V1-mini_快速使用.md"
+        },
+        "en-US": {
+          "title": "L1 / V1-mini Quick Start Card",
+          "summary": "L1 board wiring and use (maintained by B)",
+          "keywords": [
+            "L1",
+            "V1-mini",
+            "USB1",
+            "USB2",
+            "FPC",
+            "wiring"
+          ],
+          "file": "en-US/l1.md"
+        }
+      }
     },
-    "en-US": {
-     "title": "L1 / V1-mini Quick Start Card",
-     "summary": "L1 board wiring and use (maintained by B)",
-     "keywords": [
-      "L1",
-      "V1-mini",
-      "USB1",
-      "USB2",
-      "FPC",
-      "wiring"
-     ],
-     "file": "en-US/l1.md"
-    }
-   }
-  },
-  {
-   "id": "wiring",
-   "title": "更新接线与现场提示",
-   "file": "03_更新接线与现场提示.md",
-   "contexts": [
-    "firmware",
-    "wiring"
-   ],
-   "keywords": [
-    "单线",
-    "USB1",
-    "USB2",
-    "双口",
-    "换线",
-    "更新"
-   ],
-   "summary": "单口更新接线向导与现场提示",
-   "i18n": {
-    "zh-CN": {
-     "title": "更新接线与现场提示",
-     "summary": "单口更新接线向导与现场提示",
-     "keywords": [
-      "单线",
-      "USB1",
-      "USB2",
-      "双口",
-      "换线",
-      "更新"
-     ],
-     "file": "03_更新接线与现场提示.md"
+    {
+      "id": "wiring",
+      "title": "更新接线与现场提示",
+      "file": "03_更新接线与现场提示.md",
+      "contexts": [
+        "firmware",
+        "wiring"
+      ],
+      "keywords": [
+        "单线",
+        "USB1",
+        "USB2",
+        "双口",
+        "换线",
+        "更新"
+      ],
+      "summary": "单口更新接线向导与现场提示",
+      "i18n": {
+        "zh-CN": {
+          "title": "更新接线与现场提示",
+          "summary": "单口更新接线向导与现场提示",
+          "keywords": [
+            "单线",
+            "USB1",
+            "USB2",
+            "双口",
+            "换线",
+            "更新"
+          ],
+          "file": "03_更新接线与现场提示.md"
+        },
+        "en-US": {
+          "title": "Firmware Update Wiring and Field Notes",
+          "summary": "Single-port update wiring guide and field notes",
+          "keywords": [
+            "single cable",
+            "USB1",
+            "USB2",
+            "dual port",
+            "re-cable",
+            "update"
+          ],
+          "file": "en-US/wiring.md"
+        }
+      }
     },
-    "en-US": {
-     "title": "Firmware Update Wiring and Field Notes",
-     "summary": "Single-port update wiring guide and field notes",
-     "keywords": [
-      "single cable",
-      "USB1",
-      "USB2",
-      "dual port",
-      "re-cable",
-      "update"
-     ],
-     "file": "en-US/wiring.md"
-    }
-   }
-  },
-  {
-   "id": "template",
-   "title": "新板手册模板",
-   "file": "04_新板手册模板.md",
-   "contexts": [
-    "device_unknown",
-    "device_sim"
-   ],
-   "keywords": [
-    "新板",
-    "模板"
-   ],
-   "summary": "新板使用卡模板",
-   "i18n": {
-    "zh-CN": {
-     "title": "新板手册模板",
-     "summary": "新板使用卡模板",
-     "keywords": [
-      "新板",
-      "模板"
-     ],
-     "file": "04_新板手册模板.md"
+    {
+      "id": "template",
+      "title": "新板手册模板",
+      "file": "04_新板手册模板.md",
+      "contexts": [
+        "device_unknown",
+        "device_sim"
+      ],
+      "keywords": [
+        "新板",
+        "模板"
+      ],
+      "summary": "新板使用卡模板",
+      "i18n": {
+        "zh-CN": {
+          "title": "新板手册模板",
+          "summary": "新板使用卡模板",
+          "keywords": [
+            "新板",
+            "模板"
+          ],
+          "file": "04_新板手册模板.md"
+        },
+        "en-US": {
+          "title": "New Board Manual Template",
+          "summary": "Template for a new board quick start card",
+          "keywords": [
+            "new board",
+            "template"
+          ],
+          "file": "en-US/template.md"
+        }
+      }
     },
-    "en-US": {
-     "title": "New Board Manual Template",
-     "summary": "Template for a new board quick start card",
-     "keywords": [
-      "new board",
-      "template"
-     ],
-     "file": "en-US/template.md"
-    }
-   }
-  },
-  {
-   "id": "versions",
-   "title": "固件版本说明",
-   "file": "05_固件版本说明.md",
-   "contexts": [
-    "firmware",
-    "software"
-   ],
-   "keywords": [
-    "版本号",
-    "小字",
-    "SemVer",
-    "撤回",
-    "下载"
-   ],
-   "summary": "版本来源、小字文案、目录字段与通道",
-   "i18n": {
-    "zh-CN": {
-     "title": "固件版本说明",
-     "summary": "版本来源、小字文案、目录字段与通道",
-     "keywords": [
-      "版本号",
-      "小字",
-      "SemVer",
-      "撤回",
-      "下载"
-     ],
-     "file": "05_固件版本说明.md"
+    {
+      "id": "versions",
+      "title": "固件版本说明",
+      "file": "05_固件版本说明.md",
+      "contexts": [
+        "firmware",
+        "software"
+      ],
+      "keywords": [
+        "版本号",
+        "小字",
+        "SemVer",
+        "撤回",
+        "下载"
+      ],
+      "summary": "版本来源、小字文案、目录字段与通道",
+      "i18n": {
+        "zh-CN": {
+          "title": "固件版本说明",
+          "summary": "版本来源、小字文案、目录字段与通道",
+          "keywords": [
+            "版本号",
+            "小字",
+            "SemVer",
+            "撤回",
+            "下载"
+          ],
+          "file": "05_固件版本说明.md"
+        },
+        "en-US": {
+          "title": "Firmware Version Guide",
+          "summary": "Version sources, inline text, catalog fields and channels",
+          "keywords": [
+            "version",
+            "inline text",
+            "SemVer",
+            "withdrawn",
+            "download"
+          ],
+          "file": "en-US/versions.md"
+        }
+      }
     },
-    "en-US": {
-     "title": "Firmware Version Guide",
-     "summary": "Version sources, inline text, catalog fields and channels",
-     "keywords": [
-      "version",
-      "inline text",
-      "SemVer",
-      "withdrawn",
-      "download"
-     ],
-     "file": "en-US/versions.md"
-    }
-   }
-  },
-  {
-   "id": "maintainer",
-   "title": "维护者发布指南",
-   "file": "06_维护者发布指南.md",
-   "contexts": [
-    "firmware"
-   ],
-   "keywords": [
-    "维护者",
-    "签名",
-    "catalog",
-    "package",
-    "发布"
-   ],
-   "summary": "维护者工具和发布流程",
-   "i18n": {
-    "zh-CN": {
-     "title": "维护者发布指南",
-     "summary": "维护者工具和发布流程",
-     "keywords": [
-      "维护者",
-      "签名",
-      "catalog",
-      "package",
-      "发布"
-     ],
-     "file": "06_维护者发布指南.md"
+    {
+      "id": "maintainer",
+      "title": "维护者发布指南",
+      "file": "06_维护者发布指南.md",
+      "contexts": [
+        "firmware"
+      ],
+      "keywords": [
+        "维护者",
+        "签名",
+        "catalog",
+        "package",
+        "发布"
+      ],
+      "summary": "维护者工具和发布流程",
+      "i18n": {
+        "zh-CN": {
+          "title": "维护者发布指南",
+          "summary": "维护者工具和发布流程",
+          "keywords": [
+            "维护者",
+            "签名",
+            "catalog",
+            "package",
+            "发布"
+          ],
+          "file": "06_维护者发布指南.md"
+        },
+        "en-US": {
+          "title": "Maintainer Release Guide",
+          "summary": "Maintainer tools and release workflow",
+          "keywords": [
+            "maintainer",
+            "signature",
+            "catalog",
+            "package",
+            "release"
+          ],
+          "file": "en-US/maintainer.md"
+        }
+      }
     },
-    "en-US": {
-     "title": "Maintainer Release Guide",
-     "summary": "Maintainer tools and release workflow",
-     "keywords": [
-      "maintainer",
-      "signature",
-      "catalog",
-      "package",
-      "release"
-     ],
-     "file": "en-US/maintainer.md"
-    }
-   }
-  },
-  {
-   "id": "errors",
-   "title": "错误码与排查",
-   "file": "07_错误码与排查.md",
-   "contexts": [
-    "errors",
-    "diagnostics"
-   ],
-   "keywords": [
-    "错误",
-    "ACK",
-    "BUSY",
-    "RATE_LIMIT",
-    "排查",
-    "诊断"
-   ],
-   "summary": "ACK 结果码、状态词、错误文案和排查",
-   "i18n": {
-    "zh-CN": {
-     "title": "错误码与排查",
-     "summary": "ACK 结果码、状态词、错误文案和排查",
-     "keywords": [
-      "错误",
-      "ACK",
-      "BUSY",
-      "RATE_LIMIT",
-      "排查",
-      "诊断"
-     ],
-     "file": "07_错误码与排查.md"
+    {
+      "id": "errors",
+      "title": "错误码与排查",
+      "file": "07_错误码与排查.md",
+      "contexts": [
+        "errors",
+        "diagnostics"
+      ],
+      "keywords": [
+        "错误",
+        "ACK",
+        "BUSY",
+        "RATE_LIMIT",
+        "排查",
+        "诊断"
+      ],
+      "summary": "ACK 结果码、状态词、错误文案和排查",
+      "i18n": {
+        "zh-CN": {
+          "title": "错误码与排查",
+          "summary": "ACK 结果码、状态词、错误文案和排查",
+          "keywords": [
+            "错误",
+            "ACK",
+            "BUSY",
+            "RATE_LIMIT",
+            "排查",
+            "诊断"
+          ],
+          "file": "07_错误码与排查.md"
+        },
+        "en-US": {
+          "title": "Error Codes and Troubleshooting",
+          "summary": "ACK result codes, status words, error texts and troubleshooting",
+          "keywords": [
+            "error",
+            "ACK",
+            "BUSY",
+            "RATE_LIMIT",
+            "troubleshooting",
+            "diagnostics"
+          ],
+          "file": "en-US/errors.md"
+        }
+      }
     },
-    "en-US": {
-     "title": "Error Codes and Troubleshooting",
-     "summary": "ACK result codes, status words, error texts and troubleshooting",
-     "keywords": [
-      "error",
-      "ACK",
-      "BUSY",
-      "RATE_LIMIT",
-      "troubleshooting",
-      "diagnostics"
-     ],
-     "file": "en-US/errors.md"
-    }
-   }
-  },
-  {
-   "id": "matrix",
-   "title": "支持矩阵",
-   "file": "08_支持矩阵.md",
-   "contexts": [
-    "matrix",
-    "software"
-   ],
-   "keywords": [
-    "支持",
-    "范围",
-    "未测",
-    "系统"
-   ],
-   "summary": "支持范围与未测项",
-   "i18n": {
-    "zh-CN": {
-     "title": "支持矩阵",
-     "summary": "支持范围与未测项",
-     "keywords": [
-      "支持",
-      "范围",
-      "未测",
-      "系统"
-     ],
-     "file": "08_支持矩阵.md"
+    {
+      "id": "matrix",
+      "title": "支持矩阵",
+      "file": "08_支持矩阵.md",
+      "contexts": [
+        "matrix",
+        "software"
+      ],
+      "keywords": [
+        "支持",
+        "范围",
+        "未测",
+        "系统"
+      ],
+      "summary": "支持范围与未测项",
+      "i18n": {
+        "zh-CN": {
+          "title": "支持矩阵",
+          "summary": "支持范围与未测项",
+          "keywords": [
+            "支持",
+            "范围",
+            "未测",
+            "系统"
+          ],
+          "file": "08_支持矩阵.md"
+        },
+        "en-US": {
+          "title": "Support Matrix",
+          "summary": "Supported scope and untested items",
+          "keywords": [
+            "support",
+            "scope",
+            "untested",
+            "system"
+          ],
+          "file": "en-US/matrix.md"
+        }
+      }
     },
-    "en-US": {
-     "title": "Support Matrix",
-     "summary": "Supported scope and untested items",
-     "keywords": [
-      "support",
-      "scope",
-      "untested",
-      "system"
-     ],
-     "file": "en-US/matrix.md"
-    }
-   }
-  },
-  {
-   "id": "feedback",
-   "title": "问题反馈模板",
-   "file": "09_问题反馈模板.md",
-   "contexts": [
-    "feedback",
-    "diagnostics"
-   ],
-   "keywords": [
-    "反馈",
-    "模板",
-    "脱敏"
-   ],
-   "summary": "问题反馈模板",
-   "i18n": {
-    "zh-CN": {
-     "title": "问题反馈模板",
-     "summary": "问题反馈模板",
-     "keywords": [
-      "反馈",
-      "模板",
-      "脱敏"
-     ],
-     "file": "09_问题反馈模板.md"
+    {
+      "id": "feedback",
+      "title": "问题反馈模板",
+      "file": "09_问题反馈模板.md",
+      "contexts": [
+        "feedback",
+        "diagnostics"
+      ],
+      "keywords": [
+        "反馈",
+        "模板",
+        "脱敏"
+      ],
+      "summary": "问题反馈模板",
+      "i18n": {
+        "zh-CN": {
+          "title": "问题反馈模板",
+          "summary": "问题反馈模板",
+          "keywords": [
+            "反馈",
+            "模板",
+            "脱敏"
+          ],
+          "file": "09_问题反馈模板.md"
+        },
+        "en-US": {
+          "title": "Issue Report Template",
+          "summary": "Issue report template",
+          "keywords": [
+            "feedback",
+            "template",
+            "redaction"
+          ],
+          "file": "en-US/feedback.md"
+        }
+      }
     },
-    "en-US": {
-     "title": "Issue Report Template",
-     "summary": "Issue report template",
-     "keywords": [
-      "feedback",
-      "template",
-      "redaction"
-     ],
-     "file": "en-US/feedback.md"
-    }
-   }
-  },
-  {
-   "id": "changelog",
-   "title": "更新日志",
-   "file": "10_更新日志.md",
-   "contexts": [
-    "changelog"
-   ],
-   "keywords": [
-    "1.0.0",
-    "更新",
-    "新增"
-   ],
-   "summary": "ArrayReader 1.0.0 更新日志",
-   "i18n": {
-    "zh-CN": {
-     "title": "更新日志",
-     "summary": "ArrayReader 1.0.0 更新日志",
-     "keywords": [
-      "1.0.0",
-      "更新",
-      "新增"
-     ],
-     "file": "10_更新日志.md"
+    {
+      "id": "changelog",
+      "title": "更新日志",
+      "file": "10_更新日志.md",
+      "contexts": [
+        "changelog"
+      ],
+      "keywords": [
+        "1.0.0",
+        "更新",
+        "新增"
+      ],
+      "summary": "ArrayReader 1.0.0 更新日志",
+      "i18n": {
+        "zh-CN": {
+          "title": "更新日志",
+          "summary": "ArrayReader 1.0.0 更新日志",
+          "keywords": [
+            "1.0.0",
+            "更新",
+            "新增"
+          ],
+          "file": "10_更新日志.md"
+        },
+        "en-US": {
+          "title": "Changelog",
+          "summary": "ArrayReader 1.0.0 changelog",
+          "keywords": [
+            "1.0.0",
+            "update",
+            "new"
+          ],
+          "file": "en-US/changelog.md"
+        }
+      }
     },
-    "en-US": {
-     "title": "Changelog",
-     "summary": "ArrayReader 1.0.0 changelog",
-     "keywords": [
-      "1.0.0",
-      "update",
-      "new"
-     ],
-     "file": "en-US/changelog.md"
+    {
+      "id": "boards",
+      "title": "板卡中心与两款模拟板",
+      "file": "11_板卡中心与仿真.md",
+      "contexts": [
+        "boards",
+        "welcome",
+        "device_sim"
+      ],
+      "keywords": [
+        "板卡中心",
+        "模拟板",
+        "12×12",
+        "32×32",
+        "选板",
+        "开始仿真",
+        "连接模拟板"
+      ],
+      "summary": "先选板、连接模拟板、设置参数并明确开始；12×12 与 32×32 介绍、限制与操作步骤",
+      "i18n": {
+        "zh-CN": {
+          "title": "板卡中心与两款模拟板",
+          "summary": "先选板、连接模拟板、设置参数并明确开始；12×12 与 32×32 介绍、限制与操作步骤",
+          "keywords": [
+            "板卡中心",
+            "模拟板",
+            "12×12",
+            "32×32",
+            "选板",
+            "开始仿真",
+            "连接模拟板"
+          ],
+          "file": "11_板卡中心与仿真.md"
+        },
+        "en-US": {
+          "title": "Boards and the two simulators",
+          "summary": "Choose a board first, connect its simulator, set parameters and start explicitly; introductions, limits and steps for 12×12 and 32×32",
+          "keywords": [
+            "boards",
+            "simulator",
+            "12×12",
+            "32×32",
+            "choose board",
+            "start simulation",
+            "connect simulator"
+          ],
+          "file": "en-US/boards.md"
+        }
+      }
+    },
+    {
+      "id": "csv-export",
+      "title": "CSV 导出与长记录",
+      "file": "12_CSV导出与长记录.md",
+      "contexts": [
+        "records",
+        "heatmap",
+        "trend",
+        "software"
+      ],
+      "keywords": [
+        "CSV",
+        "导出",
+        "全阵列",
+        "宽表",
+        "长表",
+        "分卷",
+        "Excel",
+        "体积估算",
+        "后台导出",
+        "长记录"
+      ],
+      "summary": "全阵列时序、时段/测点/字段选择、坐标空间、体积估算、分卷与 Excel 限制、后台取消（独立于原记录保存）",
+      "i18n": {
+        "zh-CN": {
+          "title": "CSV 导出与长记录",
+          "summary": "全阵列时序、时段/测点/字段选择、坐标空间、体积估算、分卷与 Excel 限制、后台取消（独立于原记录保存）",
+          "keywords": [
+            "CSV",
+            "导出",
+            "全阵列",
+            "宽表",
+            "长表",
+            "分卷",
+            "Excel",
+            "体积估算",
+            "后台导出",
+            "长记录"
+          ],
+          "file": "12_CSV导出与长记录.md"
+        },
+        "en-US": {
+          "title": "CSV export and long recordings",
+          "summary": "Full-array time series, time/point/field selection, coordinate space, size estimate, chunking and Excel limits, background cancel (independent of saving a record)",
+          "keywords": [
+            "CSV",
+            "export",
+            "full array",
+            "wide table",
+            "long table",
+            "chunking",
+            "Excel",
+            "size estimate",
+            "background export",
+            "long recording"
+          ],
+          "file": "en-US/csv_export.md"
+        }
+      }
+    },
+    {
+      "id": "frame-rate",
+      "title": "自定义整帧率",
+      "file": "13_自定义帧率.md",
+      "contexts": [
+        "software",
+        "heatmap",
+        "records"
+      ],
+      "keywords": [
+        "帧率",
+        "整帧率",
+        "Hz",
+        "上限",
+        "量化",
+        "ACK",
+        "请求",
+        "实收",
+        "慢速",
+        "换速"
+      ],
+      "summary": "先选板再输入整帧率、常用值/最近/上限、量化预览、请求/确认/实收、慢速超时与运行中换速",
+      "i18n": {
+        "zh-CN": {
+          "title": "自定义整帧率",
+          "summary": "先选板再输入整帧率、常用值/最近/上限、量化预览、请求/确认/实收、慢速超时与运行中换速",
+          "keywords": [
+            "帧率",
+            "整帧率",
+            "Hz",
+            "上限",
+            "量化",
+            "ACK",
+            "请求",
+            "实收",
+            "慢速",
+            "换速"
+          ],
+          "file": "13_自定义帧率.md"
+        },
+        "en-US": {
+          "title": "Custom whole-frame rate",
+          "summary": "Choose a board, enter the whole frame rate, presets/recent/cap, quantisation preview, request/ack/received, slow timeouts and runtime rate change",
+          "keywords": [
+            "frame rate",
+            "Hz",
+            "cap",
+            "quantisation",
+            "ACK",
+            "requested",
+            "received",
+            "slow capture",
+            "rate change"
+          ],
+          "file": "en-US/frame_rate.md"
+        }
+      }
+    },
+    {
+      "id": "wiring-mapping",
+      "title": "接线映射与划线识别",
+      "file": "14_接线映射与划线识别.md",
+      "contexts": [
+        "boards",
+        "heatmap",
+        "calibration",
+        "device_l1"
+      ],
+      "keywords": [
+        "接线映射",
+        "端口映射",
+        "FPC",
+        "脚号",
+        "通道",
+        "反序",
+        "粘贴",
+        "预设",
+        "按压核对",
+        "划线识别",
+        "轴互换"
+      ],
+      "summary": "默认恒等、逐线与整排映射、脚号/通道/传感器坐标、预览核对、划线识别步骤与限制、预设与复用",
+      "i18n": {
+        "zh-CN": {
+          "title": "接线映射与划线识别",
+          "summary": "默认恒等、逐线与整排映射、脚号/通道/传感器坐标、预览核对、划线识别步骤与限制、预设与复用",
+          "keywords": [
+            "接线映射",
+            "端口映射",
+            "FPC",
+            "脚号",
+            "通道",
+            "反序",
+            "粘贴",
+            "预设",
+            "按压核对",
+            "划线识别",
+            "轴互换"
+          ],
+          "file": "14_接线映射与划线识别.md"
+        },
+        "en-US": {
+          "title": "Wiring mapping and swipe recognition",
+          "summary": "Default identity, per-wire and whole-row mapping, pin/channel/sensor coordinates, preview checks, swipe steps and limits, presets and reuse",
+          "keywords": [
+            "wiring mapping",
+            "port mapping",
+            "FPC",
+            "pin",
+            "channel",
+            "reverse",
+            "paste",
+            "preset",
+            "press check",
+            "swipe recognition",
+            "axis swap"
+          ],
+          "file": "en-US/wiring_mapping.md"
+        }
+      }
+    },
+    {
+      "id": "tutorial",
+      "title": "使用教程",
+      "file": "17_使用教程.md",
+      "contexts": [
+        "welcome",
+        "help",
+        "software"
+      ],
+      "keywords": [
+        "教程",
+        "首次使用",
+        "跳过",
+        "重播",
+        "专题",
+        "演示",
+        "跟着操作",
+        "只读讲解",
+        "进度"
+      ],
+      "summary": "欢迎页/帮助菜单/命令面板入口、8 个专题、跳过与继续、只看演示/跟着操作/只读讲解与无副作用保证",
+      "i18n": {
+        "zh-CN": {
+          "title": "使用教程",
+          "summary": "欢迎页/帮助菜单/命令面板入口、8 个专题、跳过与继续、只看演示/跟着操作/只读讲解与无副作用保证",
+          "keywords": [
+            "教程",
+            "首次使用",
+            "跳过",
+            "重播",
+            "专题",
+            "演示",
+            "跟着操作",
+            "只读讲解",
+            "进度"
+          ],
+          "file": "17_使用教程.md"
+        },
+        "en-US": {
+          "title": "Tutorial",
+          "summary": "Welcome/Help menu/Command Palette entries, 8 topics, skip and resume, demo/follow/read-only modes and no-side-effect guarantees",
+          "keywords": [
+            "tutorial",
+            "first run",
+            "skip",
+            "replay",
+            "topic",
+            "demo",
+            "follow along",
+            "read-only",
+            "progress"
+          ],
+          "file": "en-US/tutorial.md"
+        }
+      }
+    },
+    {
+      "id": "sensor-profiles",
+      "title": "传感器档案与上电复用",
+      "file": "15_传感器档案与上电复用.md",
+      "contexts": [
+        "calibration",
+        "records",
+        "heatmap",
+        "software",
+        "device_l1"
+      ],
+      "keywords": [
+        "传感器档案",
+        "样片",
+        "上电复用",
+        "固定安装",
+        "换片",
+        "曲线版本",
+        "线阻",
+        "R₀",
+        "补偿口径"
+      ],
+      "summary": "样片/接线/曲线/路径组合、新建样片、上电沿用/更换/仅电阻、固定安装、换片与各参数是否参与计算",
+      "i18n": {
+        "zh-CN": {
+          "title": "传感器档案与上电复用",
+          "summary": "样片/接线/曲线/路径组合、新建样片、上电沿用/更换/仅电阻、固定安装、换片与各参数是否参与计算",
+          "keywords": [
+            "传感器档案",
+            "样片",
+            "上电复用",
+            "固定安装",
+            "换片",
+            "曲线版本",
+            "线阻",
+            "R₀",
+            "补偿口径"
+          ],
+          "file": "15_传感器档案与上电复用.md"
+        },
+        "en-US": {
+          "title": "Sensor profiles and power-on reuse",
+          "summary": "Sample/wiring/curve/path combinations, new sample, power-on resume/change/resistance-only, fixed install, change sensor and which values actually participate",
+          "keywords": [
+            "sensor profile",
+            "sample",
+            "power-on reuse",
+            "fixed install",
+            "change sensor",
+            "curve version",
+            "line resistance",
+            "R₀",
+            "compensation basis"
+          ],
+          "file": "en-US/sensor_profiles.md"
+        }
+      }
+    },
+    {
+      "id": "small-array",
+      "title": "大板接小阵列（12×12 → 9×9）",
+      "file": "16_大板接小阵列.md",
+      "contexts": [
+        "boards",
+        "heatmap",
+        "trend",
+        "records",
+        "calibration"
+      ],
+      "keywords": [
+        "小阵列",
+        "9×9",
+        "12×12",
+        "未接",
+        "坏点",
+        "板端诊断",
+        "81 点",
+        "86 列",
+        "149 列",
+        "原帧"
+      ],
+      "summary": "12×12 板接 9×9 样片：真实尺寸、非连续接线、未接清单、81 点逻辑视图、原帧 12×12 保留与只读诊断",
+      "i18n": {
+        "zh-CN": {
+          "title": "大板接小阵列（12×12 → 9×9）",
+          "summary": "12×12 板接 9×9 样片：真实尺寸、非连续接线、未接清单、81 点逻辑视图、原帧 12×12 保留与只读诊断",
+          "keywords": [
+            "小阵列",
+            "9×9",
+            "12×12",
+            "未接",
+            "坏点",
+            "板端诊断",
+            "81 点",
+            "86 列",
+            "149 列",
+            "原帧"
+          ],
+          "file": "16_大板接小阵列.md"
+        },
+        "en-US": {
+          "title": "Small array on a large board (12×12 → 9×9)",
+          "summary": "A 9×9 sample on a 12×12 board: real size, sparse wiring, unused list, 81-point logical view, raw 12×12 frames and read-only diagnostics",
+          "keywords": [
+            "small array",
+            "9×9",
+            "12×12",
+            "unused",
+            "bad point",
+            "board diagnostics",
+            "81 points",
+            "86 columns",
+            "149 columns",
+            "raw frame"
+          ],
+          "file": "en-US/small_array.md"
+        }
+      }
     }
-   }
-  }
- ]
+  ]
 }

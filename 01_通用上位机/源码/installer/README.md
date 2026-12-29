@@ -1,4 +1,4 @@
-# ArrayReader installer source (ZH / EN) — 1.3.0 实测反馈01 · 复修01
+# ArrayReader installer source (ZH / EN) — 1.3.0 实测反馈01 · 复修01/02 · 工作台05 · 工作台01 主验收复修
 
 本目录是 Inno Setup 6 的 Windows 安装向导源码、状态模型与回归测试依据。1.3.0实测反馈01 已修复 `{app}` 初始化前展开、欢迎页/升级身份、原生复选框与旧实例处理；**复修01** 按 review 提示词第 3/4 项进一步修复等待误判：新协议 `waiting`/`exiting`/`declined`、per-PID ack 优先、45 秒有界等待、8 秒后仅按目标 EXE 文件版本确认 legacy（<=1.3.0）、未知/高于 1.3.0 返回 `UNCONFIRMED` 安全中止、迟到 ack 忽略与重试清理。
 
@@ -8,9 +8,15 @@ Below is the Inno Setup 6 installer source with the Python lifecycle model and r
 
 **Rework 02**: installer end/abort/retry cleanup is now scoped to this round `nonce` (`CleanupCloseRound`), deleting only the request, shared ack and target per-PID acks belonging to this round while preserving files of a different nonce (a new request/ack); the app side binds an accepted request to its round and invalidates old confirmations (see `arrayreader/update_handoff.py` and `window`/`mainwindow.py`).
 
-**1.3.1 正式版打包**：安装器以 `-Version 1.3.1` 由 Inno Setup 6.7.3 实际编译（证据见 `08_验证/待复验/发布1.3.1/host/installer_build/`），产物位于 `09_发布/上位机/1.3.1/installer/`；旧实例协议与 legacy 上限仍为 `1.3.0`。未执行真实安装/升级/卸载，原生向导实机项仍待候选机验收。
+**1.3.1 已发布 / 1.3.2 打包**：1.3.1 安装器以 `-Version 1.3.1` 由 Inno Setup 6.7.3 实际编译并已公开发布（证据见 `08_验证/待复验/发布1.3.1/host/installer_build/`，产物位于 `09_发布/上位机/1.3.1/installer/`）；工作台01 主验收复修后的 1.3.2 重新打包证据见 `08_验证/待复验/发布1.3.2_主验收复修01/host/installer_build/`，产物位于 `09_发布/上位机/1.3.2/installer/`；旧实例协议与 legacy 上限仍为 `1.3.0`。未执行真实安装/升级/卸载，原生向导实机项仍待候选机验收。
 
-**1.3.1 stable packaging**: the installer was compiled with Inno Setup 6.7.3 using `-Version 1.3.1` (evidence under `08_验证/待复验/发布1.3.1/host/installer_build/`), with the artifact under `09_发布/上位机/1.3.1/installer/`; the running-instance protocol and legacy ceiling remain `1.3.0`. Real install/upgrade/uninstall was not executed and native-wizard field checks remain pending.
+**1.3.1 published / 1.3.2 packaging**: the 1.3.1 installer was compiled with Inno Setup 6.7.3 using `-Version 1.3.1` and publicly released (evidence under `08_验证/待复验/发布1.3.1/host/installer_build/`, artifact under `09_发布/上位机/1.3.1/installer/`); repackaging evidence for 1.3.2 after the workbench 01 lead-acceptance rework is under `08_验证/待复验/发布1.3.2_主验收复修01/host/installer_build/`, with the artifact under `09_发布/上位机/1.3.2/installer/`; the running-instance protocol and legacy ceiling remain `1.3.0`. Real install/upgrade/uninstall was not executed and native-wizard field checks remain pending.
+
+**工作台05**：在安装选项与准备页之间新增独立“软件更新”页（四档原生单选 + 手动联网选项），升级默认沿用现有设置、勾选“更改更新方式”才覆盖；仅成功安装且确有显式选择时在 `ssPostInstall` 原子写入一次性 `update_preference_handoff.json`（严格白名单），不写 `settings.ini`。退出时自动安装默认禁用，仅 `/DARRAYREADER_ENABLE_EXIT_AUTO=1` 隔离测试构建可选择第四档，且仍受 app 侧 `update_policy.py` 能力判定约束。**本轮只运行静态检查、状态模型与隔离 ISCC 语法编译；未运行安装器，真实安装、在线更新与退出自动安装仍待候选机实测。**
+
+**Workbench 05**: adds an independent Software Updates page between Install Options and Ready (four native radios plus a manual network option); upgrades keep existing settings unless Change update settings is ticked; only a successful install with an explicit choice atomically writes a whitelisted one-shot `update_preference_handoff.json` in `ssPostInstall`, never `settings.ini`. Update-on-exit is disabled by default; only an isolated test build compiled with `/DARRAYREADER_ENABLE_EXIT_AUTO=1` may select mode 4, still gated by the app-side `update_policy.py` capability decision. **This round ran only static checks, the state model and an isolated ISCC syntax compile; the installer was not run, and real install, online update and update-on-exit remain pending candidate-machine validation.**
+
+## 工具链与最低版本
 
 ## 工具链与最低版本
 
@@ -27,7 +33,7 @@ Below is the Inno Setup 6 installer source with the Python lifecycle model and r
 
 ## 页面顺序与升级身份（反馈01，保留）
 
-- 页面顺序：语言选择对话框 → Welcome → Select Directory → Install Options → Ready → Installing → Finished。**Welcome 始终显示**，不再有 `ShouldSkipPage`，也不在早期回调探测 `{app}`。欢迎/安装位置文案同时适用于全新安装与更新/修复，不承诺升级时首次启动语言会改变。
+- 页面顺序：语言选择对话框 → Welcome → Select Directory → Install Options → **软件更新（工作台05）** → Ready → Installing → Finished。**Welcome 始终显示**，不再有 `ShouldSkipPage`，也不在早期回调探测 `{app}`。欢迎/安装位置文案同时适用于全新安装与更新/修复，不承诺升级时首次启动语言会改变。旧状态模型 `InstallerFlow.visible_pages()` 默认仍返回反馈01列表以保持旧回归；`include_update_page=True` 与 `UpdatePreferenceFlow` 覆盖新增页。
 - 纯判断函数 `DirectoryHasInstallation(Dir)`：拒绝空串和相对路径（只接受 `X:\...` 或 `\\server\...`），只检查 `AddBackslash(Dir) + 'ArrayReader.exe'`；不展开 `{app}`、不读 `WizardForm`、不写文件、不误查当前工作目录。
 - `WizardDirValue` 只通过 `CurrentWizardDir` 读取，且必须 `WizardInitialized = True`（`InitializeWizard` 末尾设置）。`InitializeWizard` 只创建控件、记录布局和隐藏原生任务列表，不做目录探测。`CurPageChanged` 才按当前目录刷新任务页；`UpdateReadyMemo` 按当前最终目录实时判断模式；`PrepareToInstall`/`ssInstall` 通过 `ExpandConstant('{app}')` 取最终目录（此时已初始化），不再存在任何早期 `{app}` 调用。
 - `[Tasks]` 不再使用 `Check:` 参数（原 `Check: IsUpgrade` 会在 `{app}` 初始化前被求值）；`[Tasks]` 仅保留任务定义供 `[Icons]` 与静默 `/TASKS=` 使用，原生 `TasksList` 被隐藏且不可聚焦，交互界面由原生独立 `TNewCheckBox` 操作并双向同步隐藏任务状态。
@@ -65,9 +71,25 @@ Below is the Inno Setup 6 installer source with the Python lifecycle model and r
 - 旧实例处理不使用预请求的保存确认框：新协议由 app 自身的确认/收尾负责；只有 confirmed legacy 才由安装器提醒保存并授权 `RmShutdown`。
 
 ## 日志（/LOG）约定
+## 软件更新偏好页与一次性交接（工作台05）
+
+- 页面：在 `Install Options` 与 `Ready` 之间用 `CreateCustomPage(wpSelectTasks, ...)` 建立独立“软件更新”页；只使用原生 `TNewRadioButton`（四档）、`TNewCheckBox`（“更改更新方式”与手动档“仅在点击‘立即检查’时允许联网”）与 `TNewStaticText` 说明（`AutoSize=False; WordWrap=True; AdjustHeight`）。不复制主题/完整设置页，不增加 Beta/镜像/密钥/设备字段。
+- 四档：`manual`（手动检查，不自动检查）、`check_startup`（每次启动时检查，推荐）、`download_ask`（自动下载，安装前询问）、`update_on_exit`（退出时自动更新）。**新装默认仅手动检查且未授权联网**；选择后三档即在同页说明并授权对应联网行为；手动档可单独勾选仅点击“立即检查”时联网。档位与联网分开存储于 app 侧（`software_updates/mode` + `software_updates/allow_network`）。
+- 升级/修复/保留配置重装：进入页面时按当前 `WizardDirValue` 重算升级身份；默认“沿用现有设置”，四档与手动联网控件禁用，只有勾选“更改更新方式”才启用并在 `Ready` 摘要显示覆盖后的最终选择。新装/升级身份或目录变化会回到对应默认值；`CurPageChanged` 才探测目录，`InitializeWizard` 不探测、不读 `WizardDirValue`。
+- 摘要：`UpdateReadyMemo` 追加 `SummaryUpdateLabel` + `UpdateSummaryText(...)`：升级未更改显示沿用；否则显示最终档位与联网状态（手动离线、手动仅检查联网、启动检查、下载后询问、退出自动）。与页面读取同一组状态，不显示未知旧版本/旧语言。
+- 冻结与写入：`ssInstall` 的 `FreezeUpgradeState` 冻结 `FrozenUpdateMode/FrozenUpdateAllowNetwork/FrozenUpdateWrite/FrozenUpdateExplicit`；`ssPostInstall` 仅在 `FrozenUpdateWrite` 时写 `update_preference_handoff.json`。**静默、升级保留、全新安装默认手动离线、无改动、取消、复制失败一律不写**；写入失败只记录日志并弹出 `UpdateHandoffWriteFailed` 警告，不抛异常、不留半写/临时文件。
+- 交接文件：`%LOCALAPPDATA%\ArrayLab\ArrayReader\update_preference_handoff.json`（UTF-8 无 BOM 单行 JSON；先写 `.tmp` 再 `RenameFile`）。固定 `schema=1`、`kind=arrayreader.update.preference_handoff`，字段严格白名单 `schema`、`kind`、`mode`、`allow_network`、`explicit`、`one_shot`、`created_utc`（`YYYY-MM-DDTHH:MM:SSZ`）；`explicit`/`one_shot` 恒为 `true`。**不写源、URL、运行命令、密钥或任意安装参数；不直接改 Qt INI / `settings.ini`。** `languages.json.update_preference` 登记同一契约。
+- 退出自动安装能力：默认生产禁用。第四档仅当以 `/DARRAYREADER_ENABLE_EXIT_AUTO=1` 编译的隔离测试构建才可选（`ARRAYREADER_EXIT_AUTO_AVAILABLE=1`）；默认第 4 项为禁用原生单选项并显示“暂未启用，仅下载后确认”。app 侧 `update_policy.py` 还要求 Windows 正式安装版、官方稳定通道、GUI、在线、版本在 `EXIT_AUTO_VALIDATED_VERSIONS`（当前为空）且注入已验证生产后端；开发仅允许 `ExitAutoTestDouble` + `dev_override`。能力不足时 `update_on_exit` 落盘/交接均降为 `download_ask` 并给出原因，**不伪装可用**。
+- 安装器自身不联网：脚本没有下载/HTTP/命令执行调用；只复制候选文件、读写本地交接与协议文件。关闭/重启旧实例仍按复修01 `CloseApplications=no`、`RestartApplications=no` 与 Restart Manager 协议处理，不受更新页影响。
+- App 侧消费（由 lead 集成，模块已交付）：`arrayreader/update_policy.py` 的 `UpdatePolicy.bootstrap()` 必须在创建 `SoftwareUpdateService`、任何联网与启动检查之前调用；只读 `software_updates/*` 与一次性交接，旧版仅 `allow_network` 迁移为 `check_startup`（true）或 `manual` 离线（false），绝不迁移为自动下载/自动安装。仅 GUI、冻结构建、`install_form=installer` 且运行目录等于 HKCU 卸载注册表 `InstallLocation` 的实例可原子 claim 交接；便携版、源码/开发版、CLI/自检/辅助进程与其他安装实例不消费也不删除文件。24 小时 TTL、未来时间偏差、已保存偏好更新于交接、损坏/未知 schema/未知 mode/额外字段/权限冲突/写入失败均 fail-closed，不提高授权、不自动联网，并提示在首选项确认；两进程竞争仅一个 `applied`。
+- 首选项与 UI：本安装器只负责写入一次性显式选择；应用内“文件 → 首选项 → 软件更新”和现有更新窗口仍由 lead 实现，复用 `update_policy.py` 的 `summary()`/`effective()`/`apply_policy()`/`set_network()` 等单一权威状态，不保留多窗口旧副本。
+- 布局：`ComputeUpdateLayout` 以 `UpdatePage.SurfaceWidth/SurfaceHeight`、`ScaleX(4)` 安全边距、`ScaleY(17)` 控件高度与 `AdjustHeight` 自动换行排布；空间不足时以更紧凑间距重算一次并记录 `AR: update_layout overflow=1`。状态模型 `UpdatePreferenceFlow.update_page_layout` 覆盖中英、新装/升级、四档、100–250% 缩放的无重叠/无越界与单选/复选标题单行检查；原生实机字体、键盘/焦点与 DPI 截图仍待候选机验证。
+
++## 日志（/LOG）约定
 
 - 原生验收需运行安装器时加 `/LOG="<路径>"`；脚本只记录最小事件名、页号、目录是否就绪和冻结/模式标志，不写目标路径、用户名或 PID：
   `AR: initialize_wizard dir_ready=0`、`AR: page_changed page=<id> dir_ready=<0|1>`、`AR: tasks_page ...`、`AR: ready_memo ...`、`AR: freeze ...`、`AR: ss_install ...`、`AR: ss_post_install ...`、`AR: prepare_install running=...`、`AR: close_request written`、`AR: close_ack status=waiting|exiting|declined src=per-pid|shared`、`AR: close_ack status=none`、`AR: legacy_version state=confirmed|newer|unknown`、`AR: close_wait result=exited|timeout|query_failed`、`AR: close_consent ok=<0|1>`、`AR: legacy_close requested|api_failed|result=exited|timeout`、`AR: prepare_install result=protocol_exited|declined|request_failed|query_failed|timeout|unconfirmed|legacy_exited|silent_legacy_blocked|attempts_exhausted`、`AR: language_write failed=<文件名>`、`AR: language_handoff none=1`。
+  工作台05 追加：`AR: update_page dir_ready=<0|1> upgrade=<0|1> change=<0|1> mode=<0..3> network=<0|1>`、`AR: update_change change=<0|1>`、`AR: update_layout overflow=1`、`AR: update_preference_handoff written=<0|1> mode=<0..3> network=<0|1> explicit=<0|1>` / `written=0 failed=1`；日志仍不写入个人路径、源地址、用户名或 PID。
 - 实际 `/LOG` 采集与串联用例（无旧版/新协议空闲/9s/30s/超时/declined/旧版 1.2.2/1.3.0、未知/>1.3.0、静默、取消、改路径）**尚未执行**，见 `未测项.md`。
 
 ## 向导品牌资源
@@ -81,13 +103,13 @@ Below is the Inno Setup 6 installer source with the Python lifecycle model and r
 - 冻结协议与 `languages.json`/`installer_state_model.py` 一致；`arrayreader/update_handoff.py` 与 `MainWindow` 由主 Agent 实现：轮询 `update_close_request.json`，校验 schema/kind/规范化目录/PID/nonce/新鲜度；立即写 `waiting`（per-PID 原子写后镜像共享），最终写 `exiting`/`declined` 并回显同一 `target_app_dir`/nonce。
 - 安全收尾成功后必须：落盘/停止/释放 → 原子写 ack `exiting`（空 reason）→ 再退出；不能退出写 `declined`+允许的 reason 并保持运行。`declined` 会让安装器立即中止且绝不回退旧版关闭；`exiting` 后仍由 RM 确认真退出（约 45 秒内）。
 - `target_app_dir` 规范化约定：绝对路径、反斜杠、无末尾反斜杠（盘符根除外）、保留大小写；双方比较时忽略大小写。风险：app `default_target_app_dir()` 若对 frozen EXE 使用 `resolve()`，而安装器写 `{app}` 原始选择路径，经符号链接/联接安装时可能不一致，候选机需确认路径一致。
-- 安装器不写 `settings.ini`、不改主题/工作区/记录/联网授权；只读写 `%LOCALAPPDATA%\ArrayLab\ArrayReader` 下语言交接与 close request/ack，以及目标安装目录。静默模式不弹关闭确认框；只有 confirmed legacy 才可能被 `RmShutdown` 正常请求关闭，且仅在交互授权后。
+- 安装器不写 `settings.ini`、不改主题/工作区/记录/联网授权；只读写 `%LOCALAPPDATA%\ArrayLab\ArrayReader` 下语言交接、close request/ack 与工作台05的一次性 `update_preference_handoff.json`，以及目标安装目录。静默模式不弹关闭确认框；只有 confirmed legacy 才可能被 `RmShutdown` 正常请求关闭，且仅在交互授权后。更新偏好交接与 `update_handoff.py` 的关闭协议相互独立；app 侧由 `arrayreader/update_policy.py` 在创建更新服务和任何联网/启动检查之前执行 `bootstrap()` 消费，详见下节。
 
 ## 验证状态
 
 - 本轮**未运行安装器**、未运行真实安装/升级，未生成候选或发布包。
-- 已执行（本机，源码/隔离）：`python -B tools/check_installer_source.py`；安装器 source/state 测试（`test_ui01/02_installer_source/state`、`test_feedback01_installer_source/state`、新增 `test_rework01_installer_wait.py`）；隔离 ISCC 6.7.3 **语法编译**（dummy `0.0.0-syntaxcheck`，不运行安装器、不写 09_发布；记录体积/SHA-256 后删除 dummy 输入与产物，仅留 `iscc_compile.log` 与 `NOT_FOR_RELEASE.txt`）。本轮证据在 `08_验证/待复验/1.3.0实测反馈01/复修01/installer/`；未改 review 目录。
-- **未执行（必须在候选阶段实机验收）**：运行安装器、全新安装、1.2.2/1.3.0 覆盖升级、同版修复、真实旧实例运行/等待确认/拒绝/超时/采集/录制/固件忙、未知/>1.3.0 版本、静默、取消、返回改路径、/LOG 采集、原生全图/左边缘近图（中英、勾选/未勾选、键盘 Tab/空格、点击文字、升级/新装）、100/125/150/175/200/225/250% DPI、高对比、长中文路径、首次启动语言与写失败、卸载、与主 Agent app 侧新协议的端到端交接。详见 `08_验证/待复验/1.3.0实测反馈01/复修01/installer/未测项.md`。
+- 已执行（本机，源码/隔离）：`python -B tools/check_installer_source.py`（保留原 66 项并追加工作台05检查）；安装器 source/state 测试（`test_ui01/02_installer_source/state`、`test_feedback01_installer_source/state`、新增 `test_workbench05_update_policy.py`、`test_rework01_installer_wait.py`，旧回归用隔离输出重跑）；隔离 ISCC 6.7.3 **语法编译**（dummy `0.0.0-syntaxcheck`，默认与 `/DARRAYREADER_ENABLE_EXIT_AUTO=1` 各一次，不运行安装器、不写 09_发布；记录哈希后删除 dummy 输入与产物，仅留日志）。1.3.0 反馈证据在 `08_验证/待复验/1.3.0实测反馈01/复修01/installer/`，工作台05证据在 `08_验证/待复验/工作台交互与传感器库01/05_安装和软件更新/`；未改 review 目录。
+- **未执行（必须在候选阶段实机验收）**：运行安装器、全新安装、1.2.2/1.3.0 覆盖升级、同版修复、真实旧实例运行/等待确认/拒绝/超时/采集/录制/固件忙、未知/>1.3.0 版本、静默、取消、返回改路径、/LOG 采集、原生全图/左边缘近图（中英、勾选/未勾选、键盘 Tab/空格、点击文字、升级/新装）、100/125/150/175/200/225/250% DPI、高对比、长中文路径、首次启动语言与写失败、卸载、与主 Agent app 侧新协议的端到端交接。工作台05还**未实测**：软件更新页原生渲染/键盘方向键与焦点、升级页禁用/启用、摘要中英实显、真实安装器写交接与 app `update_policy.py` 端到端消费、便携/源码/其他安装实例不误领、权限冲突/写入失败原生行为、真实在线更新下载/退出时自动安装（后者默认禁用且当前无已验证生产构建）。1.3.0 反馈未测项见 `08_验证/待复验/1.3.0实测反馈01/复修01/installer/未测项.md`，工作台05未测项见 `08_验证/待复验/工作台交互与传感器库01/05_安装和软件更新/02_未实现与未测项.md`。
 - 状态模型与静态检查只证明源码路径/矩形模型/协议字段/状态迁移成立，不能替代原生安装与真实 Windows 窗口验收。
 
 ## 历史记录（被取代的行为）
@@ -96,4 +118,3 @@ Below is the Inno Setup 6 installer source with the Python lifecycle model and r
 - 反馈01 的 `RunningInstancesPrompt` 预请求保存确认框被移除：新协议由 app 自身确认/收尾；`LegacyClosePrompt` 仅用于 confirmed legacy。
 - UI优化02 曾启用 `ShouldSkipPage(wpWelcome)` 与原生 `TasksList`，反馈01 已分别改为始终欢迎页与原生独立 `TNewCheckBox`。
 - Prior feedback-01 8-second legacy fallback, pre-request confirmation, Welcome skipping and native `TasksList` were superseded as described above.
-

@@ -1,6 +1,24 @@
 # ArrayReader update log
 
 
+## 1.3.2 · workbench 01 lead-acceptance rework (stable release) · 2026-12-30
+
+This release adds the workbench 01 lead-acceptance rework on top of the published 1.3.1: source, isolated verification, local packaging and artifact verification are complete; published 1.3.1 and earlier artifacts are preserved and not overwritten. The signed Stable catalog still lists the published 1.3.1 (sequence 3); 1.3.2 awaits offline signing by the maintainer (sequence 4) and asset-first publication before the catalog is switched; actual deployment and online-update status follow the release record.
+
+### Fixes and improvements
+
+- P0 mapping source unified: after profile apply, “resistances only” clear or wiring apply, START, recording and current-frame export use one effective mapping source; swapping profiles or reordering same-size mappings no longer reuses stale wiring; mismatches fail loudly without START/recording and roll back fully; the previous last frame keeps its original snapshot and replay stays independent.
+- P1 nested wiring and wizard: choosing wiring or swiping inside a profile confirms only on an explicit “Use this wiring” with a valid draft (swipe also needs a checked candidate and explicit user confirmation); cancel, Esc, close, no click, no candidate or a cancelled parent returns None and leaves the board unchanged. The 9×9 subset wizard pre-fills the actual size and known/unknown channels; manual 9×9 wiring still works independently.
+- Background update and strip: tier 3 “Download automatically, ask before installing” auto-downloads and verifies in the background after a normal cold-start check when network consent is given, source/trust is usable and the app is idle, then shows a non-modal bottom strip “Update downloaded: Install / Later / Open location”; Install enters only the existing confirmation, and tier-4 update-on-exit remains disabled. Manual Check now does not trigger a background download; while busy it only defers and never stops capture/recording.
+- Line resistance and temporary tare: the real main window adds a “Line resistance and tare…” entry (Line resistance, R₀ baselines, Temporary tare tabs) with manual line-resistance rows, R₀ save/restore/delete, manual and current-frame temporary tare/undo, recording freeze and replay applying the frozen snapshot; compensation stays off, line resistance is recorded only and never deducted, and numeric CSV pressure columns keep the curve convention with an explicit export note.
+- Key table and history isolation: English button copy `ui.board_raw.q_ok.en` unified to `OK`; legacy `repair03`/`repair02_extra` tests now default to temporary output so historical evidence is not rewritten; product behavior assertions were not relaxed.
+
+### Boundaries
+
+- No real install/upgrade/uninstall or candidate installer run on a clean machine; native wizard DPI, checkbox/keyboard, silent/cancel, legacy in-use and upgrade flows still need candidate verification.
+- No real online-update end-to-end, mixed-DPI, hardware/USB-UART, real gestures, physical keyboard/mouse or macOS/Linux verification; unsigned and unpublished.
+- 1.3.2 covers source, isolated regression, the lead-acceptance rework, local packaging and a real ISCC compile; real-installer withdrawal/new-round/concurrent cleanup, native dialog auto-dismiss and multi-monitor DPI, real-board capture/recording, and clean-machine install/upgrade/uninstall remain untested; line resistance/R₀/temporary tare use manual input and software simulation, and numeric CSV pressure columns keep the curve convention; online Stable catalog signing/publishing and the 1.3.1→1.3.2 end-to-end flow follow the formal release record; see `08_验证/待复验/发布1.3.2_主验收复修01/host/未测项.md`.
+
 ## 1.3.1 · field feedback 01 fixes (stable release) · 2026-12-29
 
 This stable release incorporates field feedback 01 and reworks 01/02 on top of 1.3.0: source, isolated verification, local packaging and artifact verification are complete. The signed Stable update catalog must be signed offline by the maintainer and published assets-first before the catalog is switched; actual deployment and online-update status follow the release record. Published 1.3.0 and earlier artifacts are preserved and not overwritten.

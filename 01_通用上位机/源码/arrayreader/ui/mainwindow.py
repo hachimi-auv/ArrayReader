@@ -3,6 +3,7 @@ from __future__ import annotations
 from ..i18n import tr as _tr
 from .. import i18n as _i18n
 
+import copy
 import hashlib
 import html
 import json
@@ -10,6 +11,7 @@ import math
 import os
 import threading
 import time
+import uuid
 from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
@@ -23,7 +25,7 @@ from PySide6.QtGui import (QAction, QColor, QFont, QKeySequence, QShortcut, QPai
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QGridLayout, QPushButton, QLabel, QFrame, QSplitter, QTreeWidget, QTreeWidgetItem,
     QPlainTextEdit, QTextEdit, QComboBox, QCheckBox, QSlider, QStackedWidget, QScrollArea, QListWidget,
-    QListWidgetItem, QFileDialog, QDialog, QLineEdit, QTableWidget, QTableWidgetItem,
+    QListWidgetItem, QFileDialog, QDialog, QLineEdit, QInputDialog, QTableWidget, QTableWidgetItem,
     QTextBrowser, QDoubleSpinBox, QSpinBox, QToolButton, QMenu, QHeaderView,
     QAbstractItemView, QFormLayout, QSizePolicy, QAbstractSpinBox, QProgressBar, QMessageBox, QMenuBar,
     QProxyStyle, QStyle)
@@ -37,6 +39,10 @@ from .. import calibration as calib
 from ..semver import parse_semver
 from .. import recorder as recmod
 from .. import simulator as simmod
+from .. import board_catalog as BC
+from .. import update_policy as UP
+from .. import recording_store as RS
+from .. import rate_config as RC
 from ..engine import Engine, BoardRecord, TempState
 from ..firmware_service import FirmwareService
 from ..software_update import SoftwareUpdateService, download_verified_asset, _os_norm, _arch_norm, _range_tuple, _utc
@@ -56,6 +62,16 @@ from .branding import BrandImageCache
 from .update_dialogs import UpdateReadyDialog, format_bytes, format_rate
 from .theme_picker import ThemePicker
 from .theme_transition import ThemeRevealTransition
+from .board_center import BoardCenterPage
+from .sensor_library_host import attach_sensor_library
+from .recording_save import SaveRecordingPanel, HistoryImportDialog, ExitDraftsDialog, SaveAsRecordDialog
+from .rate_editor import RateEditor, attach_rate_preferences, load_rate_preferences, save_rate_preferences
+from .csv_export_ui import CsvExportDialog, csv_export_available, open_csv_export_dialog, any_csv_export_running, cancel_all_csv_exports
+from .. import csv_export as CX
+from .. import array_geometry as AG
+from .. import wiring_map as WM
+from . import font_scale as FS
+from . import dropdowns as DD
 from .tooltip import install_tooltip_controller
 from . import workbench_actions as WB
 from .timeline import TimelineWidget
@@ -109,13 +125,14 @@ class _OverflowMenuBarStyle(QProxyStyle):
 
 
 PAGE_WELCOME, PAGE_HEAT, PAGE_TREND, PAGE_CAL, PAGE_REC, PAGE_HEALTH, PAGE_DIAG, PAGE_FW, PAGE_HELP, PAGE_EXTENSIONS = range(10)
-PAGE_NAMES = [_tr("msg.79cc871ca992"), _tr("msg.bc43f84d3913"), _tr("msg.376df657e6c7"), _tr("msg.a2ae3ee8e5d2"), _tr("msg.9058a1c2c59e"), _tr("msg.28ff5ffe95bb"), _tr("msg.e0b478941707"), _tr("msg.77cbfc012be0"), _tr("msg.adf465ebf0e6"), _tr("ui.extensions.title")]
+PAGE_BOARDS = 10
+PAGE_NAMES = [_tr("msg.79cc871ca992"), _tr("msg.bc43f84d3913"), _tr("msg.376df657e6c7"), _tr("msg.a2ae3ee8e5d2"), _tr("msg.9058a1c2c59e"), _tr("msg.28ff5ffe95bb"), _tr("msg.e0b478941707"), _tr("msg.77cbfc012be0"), _tr("msg.adf465ebf0e6"), _tr("ui.extensions.title"), _tr("ui.board.title")]
 PAGE_TITLES = [_tr("msg.79cc871ca992"), _tr("msg.66606228cf51"), _tr("msg.d261a2c42b5c"), _tr("msg.992ad26bdbfa"), _tr("msg.014a69a35799"), _tr("msg.de62d2da5d06"),
-               _tr("msg.e0b478941707"), _tr("msg.7cd8dfb23fa9"), _tr("msg.adf465ebf0e6"), _tr("ui.extensions.title")]
+               _tr("msg.e0b478941707"), _tr("msg.7cd8dfb23fa9"), _tr("msg.adf465ebf0e6"), _tr("ui.extensions.title"), _tr("ui.board.title")]
 # ZH: 页签显示名使用较短名称（记录/标定/诊断/固件），与页面完整标题分离且仍用稳定消息 ID。
 # EN: Tab labels use shorter names (Records/Calibration/Diagnostics/Firmware) separate from full page titles while still keyed by stable message IDs.
 WORKSPACE_TITLES = [PAGE_TITLES[0], PAGE_TITLES[1], PAGE_TITLES[2], PAGE_NAMES[3], PAGE_NAMES[4],
-                    PAGE_TITLES[5], PAGE_NAMES[6], PAGE_NAMES[7], PAGE_NAMES[8], PAGE_NAMES[9]]
+                    PAGE_TITLES[5], PAGE_NAMES[6], PAGE_NAMES[7], PAGE_NAMES[8], PAGE_NAMES[9], PAGE_NAMES[10]]
 
 STATE_CN = {
     "idle": _tr("msg.c51d50bc7305"), "starting": _tr("msg.7e0798ca5201"), "waiting_first": _tr("msg.296088b7cb72"),
@@ -152,7 +169,7 @@ class MainWindow(QMainWindow):
     def __init__(self, settings: QSettings | None = None, *, engine: Engine | None = None,
                  firmware_service: FirmwareService | None = None, language: str | None = None,
                  software_service: SoftwareUpdateService | None = None, components_manager: ComponentManager | None = None,
-                 auto_update_check: bool = True, poll_update_close: bool = True):
+                 auto_update_check: bool = True, poll_update_close: bool = True, recording_store=None):
         super().__init__()
         self.settings = settings if settings is not None else QSettings(
             QSettings.IniFormat)
@@ -198,12 +215,40 @@ class MainWindow(QMainWindow):
         self.theme_id = str(self.settings.value("theme", "system") or "system")
         if self.theme_id not in self.themes and self.theme_id != "system":
             self.theme_id = "system"
+        self.font_scale = FS.read_percent(self.settings)
+        try:
+            QApplication.instance().setProperty("arFontScalePercent", self.font_scale)
+        except Exception:
+            pass
         self.colors = {}
         self.engine = engine or Engine()
+        # ZH: 09：恢复按稳定板卡/接口/模式/方向区分的帧率偏好；只记录成功 START 的请求值，不把 ACK 量化值当偏好。 EN: 09: restore per stable board/interface/mode/direction rate preferences; only successful START requests are recorded (never the quantised ACK).
+        try:
+            self.rate_prefs = attach_rate_preferences(self.engine, self.settings)
+        except Exception:
+            self.rate_prefs = RC.RatePreferences()
+        try:
+            self.engine.recording_guard = self._rate_change_guard
+        except Exception:
+            pass
+        self._rate_editor_sig = None
         cache_root = Path(QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation)
                           or (Path.home() / ".arrayreader"))
         self.fw = firmware_service or FirmwareService(cache_root / "firmware")
         self._cache_root = cache_root
+        # ZH: 任务05：更新偏好唯一权威策略必须在构造更新服务/任何启动联网之前完成迁移与安装器交接消费。 EN: Task 05: the single update-policy authority must migrate preferences and consume any installer handoff before the service is constructed or any startup network activity.
+        self.update_policy = None
+        self._update_boot = None
+        self._update_policy_error = ""
+        self._update_policy_notice = ""
+        try:
+            self.update_policy = UP.UpdatePolicy(UP.QtSettingsBackend(self.settings), runtime=UP.current_runtime_context())
+            self._update_boot = self.update_policy.bootstrap()
+            if getattr(self._update_boot, "needs_confirmation", False):
+                self._update_policy_notice = _tr("ui.update.policy.bootstrap_needs_confirm")
+        except Exception as exc:
+            self._update_policy_error = type(exc).__name__ + ": " + str(exc)
+            self._update_policy_notice = _tr("ui.update.policy.bootstrap_failed")
         # ZH: 软件更新只读软件专用公钥资源；固件/组件继续使用各自的信任范围。
         # EN: Software updates read only the software-only public-key resource; firmware/components keep their own trust scopes.
         self.software = software_service or SoftwareUpdateService(self.settings, cache_root / "software_updates")
@@ -271,6 +316,10 @@ class MainWindow(QMainWindow):
         self.page = PAGE_WELCOME
         self.selected_key = None
         self.capture_settings = {}
+        # ZH: 侧栏手动覆盖、上次展开宽度与窄窗抽屉状态；仅影响界面。 EN: Manual sidebar override, last expanded width and narrow drawer state; UI only.
+        self._side_last_width = 260
+        self._side_drawer_active = False
+        self._side_visible_last = False
         self.curve = None
         self._auto_check_serial = None
         self._auto_check_attempt = 0.0
@@ -292,6 +341,19 @@ class MainWindow(QMainWindow):
         self._mru_cycling = False
         self._mru_filter_installed = False
         self._board_view_state = {}
+        self._boards_pending = None
+        self._boards_choice_key = None
+        self._boards_origin_page = None
+        # ZH: 任务07：所有录制先写私有草稿；仅显式保存面板才发布正式记录并进入最近索引。 EN: Task 07: recordings write private drafts first; only the explicit save panel publishes a formal record and adds it to Recent.
+        try:
+            self.recording_store = recording_store if recording_store is not None else RS.RecordingStore()
+        except Exception:
+            self.recording_store = None
+        self._active_recording_drafts = {}
+        self._save_panels = {}
+        self._csv_export_dialogs = []
+        self._last_recording_save = None
+        self._recording_pending_poll = False
         self._unread_count = 0
         self._help_entries = []
         self._help_loaded = False
@@ -301,6 +363,36 @@ class MainWindow(QMainWindow):
         self._replay_speed = 1.0
         self._pending_arrow = False
         self._brand_cache = BrandImageCache()
+        # ZH: 10/10B/12/13：接线预设库、对话框引用、档案面板与教程入口（均不启动采集、不写记录）。
+        # EN: 10/10B/12/13: wiring preset store, dialog refs, profile panel and tutorial hooks (none start capture or write records).
+        self.wiring_preset_store = None
+        self._wiring_dialog = None
+        self._gesture_dialog = None
+        self._board_raw_dialog = None
+        self._wiring_status_sig = None
+        self._tutorial_hooks = None
+        try:
+            from .sensor_library_host import attach_profile_components
+            attach_profile_components(self, wiring_presets_provider=self._wiring_preset_list,
+                                      wiring_editor_callback=self._open_wiring_from_profile)
+            self.sensor_profile_panel.setObjectName("sensorProfilePanel")
+            try:
+                self.sensor_profile_panel.message.connect(self._on_profile_message)
+                self.sensor_profile_panel.applied.connect(lambda *_: self._after_profile_applied())
+            except Exception:
+                pass
+        except Exception as exc:
+            try:
+                import sys as _sys
+                print("profile attach failed:", exc, file=_sys.stderr)
+            except Exception:
+                pass
+        try:
+            self.csv_export_mapping = self._csv_export_mapping_for
+            self.csv_export_sensor_context = self._csv_sensor_context_for_export
+            self.engine.sensor_context_provider = self._sensor_context_for_recording
+        except Exception:
+            pass
         _i18n.begin_binding_capture()
         self._build_ui()
         if self._theme_resource_warning:
@@ -316,19 +408,34 @@ class MainWindow(QMainWindow):
             self._mru_filter_installed = False
         install_tooltip_controller(self)
         self._apply_theme(self.theme_id, persist=False)
-        self.theme_transition = ThemeRevealTransition(self, apply_theme=self._apply_theme)
+        self.theme_transition = ThemeRevealTransition(self)
         self._load_help_index()
         self._refresh_fw_view()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
         self.timer.start(33)
+        # 05 第三档：download_ask 后台自动下载协调器与非打断底栏（只在启动检查后、授权且空闲时下载；绝不自动安装/退出）。
+        # 05 stage 3: background auto-download coordinator + non-interrupting strip (only after startup check, authorized and idle; never auto-installs/exits).
+        self.update_background = None
+        try:
+            from .update_background import BackgroundUpdateCoordinator
+            self.update_background = BackgroundUpdateCoordinator(self, cache_root=cache_root)
+        except Exception as exc:
+            self.update_background = None
+            try:
+                self._log("WARN", _tr("ui.update.title"), "background update: " + type(exc).__name__ + ": " + str(exc))
+            except Exception:
+                pass
         self.engine.start()
         self._set_page(PAGE_WELCOME if not self.engine.boards else PAGE_HEAT)
         self.refresh()
         self._text_bindings = _i18n.end_binding_capture()
         self._bind_page_title(PAGE_TITLES[self.page])
+        # ZH: 11：教程入口由 app.py 在主窗口 show() 后安装（可注入定位器）；直接构造 MainWindow 的测试/嵌入方可自行 install_entry_hooks。
+        # EN: 11: tutorial entries are installed by app.py after show() (locator injectable); tests/embedders constructing MainWindow directly may call install_entry_hooks themselves.
         if self._auto_update_check_enabled:
             QTimer.singleShot(0, self._software_auto_check)
+        QTimer.singleShot(0, self._recover_crashed_drafts_startup)
         if self._poll_update_close_enabled:
             self._update_close_timer = QTimer(self)
             self._update_close_timer.timeout.connect(self._poll_update_close_request)
@@ -593,14 +700,16 @@ class MainWindow(QMainWindow):
             b.setIconSize(QSize(RAIL_ICON_SIZE, RAIL_ICON_SIZE))
             b.setToolTip(tip)
             b.setAccessibleName(tip)
-            b.clicked.connect(lambda checked=False, page=i: self._set_page(page))
+            b.clicked.connect(lambda checked=False, page=i: self._rail_activate_page(page))
             self.rail_buttons.append(b)
+        self._rail_tip_keys = ["msg.21ffed0040a2", "msg.66606228cf51", "msg.d261a2c42b5c", "msg.992ad26bdbfa",
+                               "msg.014a69a35799", "msg.770bc7341ab1", "msg.e0b478941707", "msg.7cd8dfb23fa9", "msg.bf939021425b"]
         self.rail_extensions = RailButton("extensions")
         self.rail_extensions.setIcon(icon("extensions", self.colors.get("text", "#222222")))
         self.rail_extensions.setIconSize(QSize(RAIL_ICON_SIZE, RAIL_ICON_SIZE))
         self.rail_extensions.setToolTip(_tr("ui.extensions.title"))
         self.rail_extensions.setAccessibleName(_tr("ui.extensions.title"))
-        self.rail_extensions.clicked.connect(lambda checked=False: self._set_page(PAGE_EXTENSIONS))
+        self.rail_extensions.clicked.connect(lambda checked=False: self._rail_activate_page(PAGE_EXTENSIONS))
         self.rail_layout = rl
         self.rail_more = RailButton("more")
         self.rail_more.setCheckable(False)
@@ -749,23 +858,15 @@ class MainWindow(QMainWindow):
         sl.addWidget(self.ext_discovery_note)
 
         row = QHBoxLayout()
-        self.btn_experience = QPushButton(_tr("ui.sidebar.offline_tour"))
+        self.btn_experience = QPushButton(_tr("ui.board.welcome"))
         self.btn_experience.setObjectName("primary")
-        self.btn_experience.setToolTip(_tr("msg.61b42af9cfe2"))
+        self.btn_experience.setToolTip(_tr("ui.board.welcome_tip"))
         self.btn_experience.clicked.connect(self._experience_offline)
         row.addWidget(self.btn_experience)
-        self.btn_add_sim = QToolButton()
-        self.btn_add_sim.setText(_tr("ui.sidebar.add_sim"))
-        self.btn_add_sim.setPopupMode(QToolButton.InstantPopup)
-        menu = QMenu(self.btn_add_sim)
-        for label, preset in ((_tr("msg.521946ca0df8"), "l1_usb1"), (_tr("msg.081b0b0c8487"), "l1_usb2"),
-                              (_tr("msg.3cab369e23b0"), "l1_dual"), (_tr("msg.506ed6298441"), "l1_b"),
-                              (_tr("msg.cf53ca709702"), "sim23"), (_tr("msg.7a3cd59d7ef4"), "sim24"),
-                              (_tr("msg.693fd3baafc9"), "sim32"), ("SIM · 100×100", "sim100"),
-                              (_tr("msg.929e3ef0b559"), "l1_old")):
-            act = menu.addAction(label)
-            act.triggered.connect(lambda checked=False, p=preset: self._add_sim_preset(p))
-        self.btn_add_sim.setMenu(menu)
+        # ZH: 侧栏入口只进入板卡中心；高级预设保留在仿真菜单、板卡中心高级菜单和欢迎页高级菜单，必须显式选择。 EN: The sidebar entry only opens Boards; advanced presets remain explicit in the Simulation menu, the Board center advanced menu and the welcome advanced menu.
+        self.btn_add_sim = QPushButton(_tr("ui.board.sidebar_add"))
+        self.btn_add_sim.setToolTip(_tr("ui.board.welcome_tip"))
+        self.btn_add_sim.clicked.connect(lambda checked=False: self._open_board_center())
         row.addWidget(self.btn_add_sim)
         sl.addLayout(row)
 
@@ -798,7 +899,8 @@ class MainWindow(QMainWindow):
         self.side_info = self._label(_tr("msg.999955a9ec32"), "tiny")
         self.side_info.setWordWrap(True)
         sl.addWidget(self.side_info)
-        sl.addWidget(self._label(_tr("msg.c67aa9f06d5c"), "section"))
+        self.capture_section_label = self._label(_tr("msg.c67aa9f06d5c"), "section")
+        sl.addWidget(self.capture_section_label)
         form = QGridLayout()
         form.setHorizontalSpacing(4)
         form.addWidget(QLabel(_tr("msg.ed0eea8f20ba")), 0, 0)
@@ -807,25 +909,71 @@ class MainWindow(QMainWindow):
         self.mode_combo.addItem("B", 1)
         self.mode_combo.addItem("F", 3)
         form.addWidget(self.mode_combo, 0, 1)
-        form.addWidget(QLabel(_tr("msg.8ec7c4ba74fa")), 0, 2)
-        self.rate_combo = QComboBox()
-        for hz in ("1", "10", "100", "500", "1000"):
-            self.rate_combo.addItem(hz + " Hz", int(hz) * 1000)
-        self.rate_combo.setCurrentIndex(3)
-        form.addWidget(self.rate_combo, 0, 3)
+        # ZH: 09：先选板再输入整帧率；控件含范围/帧周期/确认值/超限提示，内部下拉保留常用值+最近值+当前上限。
+        # EN: 09: choose a board then type the whole-frame rate; the editor shows range/period/ACK/over-limit and its dropdown keeps common + recent + current-cap values.
+        self.rate_editor = RateEditor(self.side, prefs=getattr(self.engine, "rate_preferences", None) or self.rate_prefs)
+        self.rate_editor.setObjectName("rateEditor")
+        self.rate_editor.confirmed.connect(self._on_rate_confirmed)
+        self.rate_editor.rateChangeRequested.connect(self._on_rate_change_requested)
+        form.addWidget(self.rate_editor, 1, 0, 1, 4)
+        # 兼容旧代码/测试的属性别名：指向编辑器内部下拉/输入；新逻辑请使用 rate_editor。
+        self.rate_combo = self.rate_editor.combo
+        self.rate_edit = self.rate_editor.edit
         self.single_check = QCheckBox(_tr("msg.fe8c4f4db264"))
-        form.addWidget(self.single_check, 1, 0, 1, 2)
+        form.addWidget(self.single_check, 2, 0, 1, 2)
         self.dir_combo = QComboBox()
         # ZH: 窄控件用简明方向缩写，完整说明（行发列收/反向）放在当前方向提示中。
         # EN: Narrow control uses concise direction abbreviations while the full explanation stays in the current-direction tooltip.
         self.dir_combo.addItem(_tr("ui.controls.dir.fwd_short"), 1)
         self.dir_combo.addItem(_tr("ui.controls.dir.rev_short"), 2)
         self.dir_combo.currentIndexChanged.connect(self._dir_changed)
-        form.addWidget(self.dir_combo, 1, 2, 1, 2)
+        form.addWidget(self.dir_combo, 2, 2, 1, 2)
         sl.addLayout(form)
+        self.rate_budget_btn = QPushButton(_tr("ui.rate.budget_link"))
+        self.rate_budget_btn.setObjectName("link") if False else self.rate_budget_btn.setObjectName("paletteButton")
+        self.rate_budget_btn.setAutoDefault(False)
+        self.rate_budget_btn.setDefault(False)
+        self.rate_budget_btn.setToolTip(_tr("ui.rate.budget_link"))
+        self.rate_budget_btn.clicked.connect(lambda checked=False: self._open_rate_budget())
+        sl.addWidget(self.rate_budget_btn, 0, Qt.AlignLeft)
+        # ZH: 12：侧栏折叠传感器选择器 + 上电沿用提示 + 固定安装勾选；只反映/切换档案，绝不自动开始或调零。
+        # EN: 12: sidebar collapsible sensor selector + power-on reuse prompt + fixed-install check; reflects/switches profiles only, never auto-starts or tares.
+        self.side_sensor_label = self._label(_tr("ui.profile.title"), "section")
+        sl.addWidget(self.side_sensor_label)
+        if hasattr(self, "sensor_profile_panel"):
+            sl.addWidget(self.sensor_profile_panel)
+        # ZH: 10：接线映射与 10B 划线识别入口；打开编辑器/向导不会自动 START 或改动旧记录。
+        # EN: 10: wiring mapping and 10B swipe recognition entries; opening the editor/wizard never auto-STARTs or rewrites old records.
+        self.wiring_row = QHBoxLayout()
+        self.wiring_btn = QPushButton(_tr("ui.wiring.menu"))
+        self.wiring_btn.setObjectName("wiringOpenBtn")
+        self.wiring_btn.setToolTip(_tr("ui.wiring.menu.tip"))
+        self.wiring_btn.setAccessibleName(_tr("ui.wiring.menu"))
+        self.wiring_btn.clicked.connect(lambda checked=False: self._open_wiring_editor())
+        self.wiring_row.addWidget(self.wiring_btn)
+        self.wiring_gesture_btn = QPushButton(_tr("ui.wiring.sidebar.gesture"))
+        self.wiring_gesture_btn.setObjectName("gestureOpenBtn")
+        self.wiring_gesture_btn.setToolTip(_tr("ui.gesture.menu.tip"))
+        self.wiring_gesture_btn.setAccessibleName(_tr("ui.gesture.menu"))
+        self.wiring_gesture_btn.clicked.connect(lambda checked=False: self._open_gesture_wizard())
+        self.wiring_row.addWidget(self.wiring_gesture_btn)
+        sl.addLayout(self.wiring_row)
+        self.wiring_status = self._label(_tr("ui.wiring.sidebar.none"), "tiny")
+        self.wiring_status.setObjectName("wiringStatus")
+        self.wiring_status.setWordWrap(True)
+        sl.addWidget(self.wiring_status)
         self.sim_hint = self._label("", "tiny")
         self.sim_hint.setWordWrap(True)
         sl.addWidget(self.sim_hint)
+        # ZH: 窄窗抽屉的可见关闭入口（仅抽屉模式显示）；不打开新页。 EN: Visible close entry for the narrow drawer (shown only in drawer mode); never opens a new page.
+        self.side_drawer_close = QToolButton(self.side)
+        self.side_drawer_close.setObjectName("sideDrawerClose")
+        self.side_drawer_close.setText("×")
+        self.side_drawer_close.setToolTip(_tr("ui.sidebar.close_drawer"))
+        self.side_drawer_close.setAccessibleName(_tr("ui.sidebar.close_drawer"))
+        self.side_drawer_close.setAutoRaise(True)
+        self.side_drawer_close.clicked.connect(self._close_side_drawer)
+        self.side_drawer_close.setVisible(False)
         self.hsplit.addWidget(self.side)
         self.hsplit.setStretchFactor(1, 1)
         self.hsplit.setSizes([260, 1000])
@@ -944,9 +1092,15 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self._build_firmware_page())
         self.stack.addWidget(self._build_help_page())
         self.stack.addWidget(self._build_extensions_page())
+        self.stack.addWidget(self._build_board_center_page())
         # ZH: 空工作区页只作为“所有视图都关闭”后的可恢复占位，不在十个页面编号内。
         # EN: The empty workspace page is only a recoverable placeholder after every view closes; it is outside the ten page indices.
         self.empty_index = self.stack.addWidget(self._build_empty_workspace())
+
+    def _build_board_center_page(self):
+        "ZH: 板卡中心（稳定视图 ID boards，追加在扩展页之后，不新增活动栏图标）。 EN: Boards (stable view ID boards, appended after extensions; no extra activity-rail icon)."
+        self.board_center_page = BoardCenterPage(self)
+        return self.board_center_page
 
     def _build_empty_workspace(self):
         page = QWidget()
@@ -964,6 +1118,11 @@ class MainWindow(QMainWindow):
         self.empty_target.setWordWrap(True)
         lay.addWidget(self.empty_target)
         row = QHBoxLayout()
+        self.empty_sim_btn = QPushButton(_tr("ui.board.welcome"))
+        self.empty_sim_btn.setObjectName("primary")
+        self.empty_sim_btn.setToolTip(_tr("ui.board.welcome_tip"))
+        self.empty_sim_btn.clicked.connect(lambda checked=False: self._open_board_center())
+        row.addWidget(self.empty_sim_btn)
         self.empty_restore_btn = QPushButton(_tr("ui.workspace.restore_last"))
         self.empty_restore_btn.clicked.connect(self._reopen_closed_view)
         row.addWidget(self.empty_restore_btn)
@@ -1029,7 +1188,7 @@ class MainWindow(QMainWindow):
         left.addWidget(self.welcome_start_label)
         left.addSpacing(4)
         self.welcome_buttons = []
-        actions = [(_tr("ui.welcome.start_action"), "play", self._experience_offline, _tr("msg.61b42af9cfe2")),
+        actions = [(_tr("ui.board.welcome"), "play", self._experience_offline, _tr("ui.board.welcome_tip")),
                    (_tr("ui.welcome.open_record_action"), "records", self._open_record_dialog, _tr("msg.67b2b59e0f63")),
                    (_tr("ui.welcome.connect_action"), "devices", self._open_device_dialog, _tr("msg.d0386f8d96bb"))]
         for title, ic, cb, tip in actions:
@@ -1049,11 +1208,11 @@ class MainWindow(QMainWindow):
         self.welcome_add_sim.setProperty("icon_name", "chip")
         self.welcome_add_sim.setIcon(icon("chip", self.colors.get("text", "#222222")))
         self.welcome_add_sim.setIconSize(QSize(18, 18))
-        self.welcome_add_sim.setText(_tr("ui.welcome.add_sim_action"))
+        self.welcome_add_sim.setText(_tr("ui.board.adv"))
         self.welcome_add_sim.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.welcome_add_sim.setPopupMode(QToolButton.InstantPopup)
-        self.welcome_add_sim.setToolTip(_tr("msg.dfdf0854e06f"))
-        self.welcome_add_sim.setAccessibleName(_tr("ui.welcome.add_sim_action"))
+        self.welcome_add_sim.setToolTip(_tr("ui.board.adv_menu.tip"))
+        self.welcome_add_sim.setAccessibleName(_tr("ui.board.adv"))
         sim_menu = QMenu(self.welcome_add_sim)
         for label, preset in ((_tr("msg.521946ca0df8"), "l1_usb1"), (_tr("msg.081b0b0c8487"), "l1_usb2"),
                               (_tr("msg.3cab369e23b0"), "l1_dual"), (_tr("msg.506ed6298441"), "l1_b"),
@@ -1152,6 +1311,28 @@ class MainWindow(QMainWindow):
         _i18n.record_translated_binding(self.hm_stats, "text", None, _hm_stats_text)
         self.hm_stats.setObjectName("small")
         bar.addWidget(self.hm_stats, 1)
+        # ZH: 模拟板空闲时的可见“开始仿真”入口；实板继续使用顶栏“开始采集”，两者互不冒充。 EN: Visible Start simulation entry for an idle simulator; real boards keep the top Start acquisition button and never cross-trigger.
+        self.hm_sim_start_btn = QPushButton(_tr("ui.board.start"))
+        self.hm_sim_start_btn.setObjectName("primary")
+        self.hm_sim_start_btn.setToolTip(_tr("ui.board.start_tip"))
+        self.hm_sim_start_btn.setAccessibleName(_tr("ui.board.start"))
+        self.hm_sim_start_btn.clicked.connect(lambda checked=False: self._wb_start_capture("sim"))
+        self.hm_sim_start_btn.setVisible(False)
+        bar.addWidget(self.hm_sim_start_btn)
+        # ZH: 当前板空闲/实板时，后台模拟采集仍要有清晰且带快照二次核对的停止入口。 EN: When the current board is idle or real, background simulator captures still need a clear stop entry with snapshot re-confirmation.
+        self.hm_bg_stop_btn = QToolButton()
+        self.hm_bg_stop_btn.setObjectName("stopAll")
+        self.hm_bg_stop_btn.setText(_tr("ui.capture.stop_all"))
+        self.hm_bg_stop_btn.setToolTip(_tr("ui.capture.stop_all_tip"))
+        self.hm_bg_stop_btn.setAccessibleName(_tr("ui.capture.stop_all"))
+        self.hm_bg_stop_btn.setVisible(False)
+        self.hm_bg_stop_btn.clicked.connect(lambda checked=False: self._show_stop_all_menu(real_only=False))
+        bar.addWidget(self.hm_bg_stop_btn)
+        self.hm_sim_info = ElidedLabel("")
+        self.hm_sim_info.setObjectName("tiny")
+        self.hm_sim_info.setVisible(False)
+        self.hm_sim_info.setMaximumWidth(520)
+        bar.addWidget(self.hm_sim_info, 0)
         self.hm_help_btn = QToolButton()
         self.hm_help_btn.setObjectName("linkIcon")
         self.hm_help_btn.setProperty("icon_name", "help")
@@ -1162,6 +1343,35 @@ class MainWindow(QMainWindow):
         self.hm_help_btn.setAccessibleName(_tr("msg.9be774c9f42e"))
         self.hm_help_btn.clicked.connect(self._context_help)
         bar.addWidget(self.hm_help_btn)
+        # ZH: 13：热图随时打开只读板端原始 12×12 诊断（未接灰显；不发命令、不改映射）。 EN: 13: open the read-only raw board 12×12 diagnostics from the heatmap at any time (unused greyed; no commands, no mapping changes).
+        self.hm_raw_btn = QToolButton()
+        self.hm_raw_btn.setObjectName("boardRawBtn")
+        self.hm_raw_btn.setAutoRaise(True)
+        self.hm_raw_btn.setText(_tr("ui.board_raw.button"))
+        self.hm_raw_btn.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        self.hm_raw_btn.setToolTip(_tr("ui.board_raw.menu.tip"))
+        self.hm_raw_btn.setAccessibleName(_tr("ui.board_raw.menu"))
+        self.hm_raw_btn.clicked.connect(lambda checked=False: self._open_board_raw_dialog())
+        bar.addWidget(self.hm_raw_btn)
+        # ZH: 08：热图“…”进入导出向导，预填当前帧或选中测点；不常驻占用页面空间。
+        self.hm_csv_btn = QToolButton()
+        self.hm_csv_btn.setObjectName("linkIcon")
+        self.hm_csv_btn.setProperty("icon_name", "more")
+        self.hm_csv_btn.setAutoRaise(True)
+        self.hm_csv_btn.setIcon(icon("more", self.colors.get("text", "#222222")))
+        self.hm_csv_btn.setIconSize(QSize(16, 16))
+        self.hm_csv_btn.setToolTip(_tr("ui.csv.menu.tip"))
+        self.hm_csv_btn.setAccessibleName(_tr("ui.csv.menu"))
+        self.hm_csv_btn.setPopupMode(QToolButton.InstantPopup)
+        _csv_menu = QMenu(self.hm_csv_btn)
+        _a = _csv_menu.addAction(_tr("ui.csv.content.frame"))
+        _a.triggered.connect(lambda checked=False: self._open_csv_export("frame"))
+        _a = _csv_menu.addAction(_tr("ui.csv.content.points"))
+        _a.triggered.connect(lambda checked=False: self._open_csv_export("points"))
+        _a = _csv_menu.addAction(_tr("ui.csv.content.full_array"))
+        _a.triggered.connect(lambda checked=False: self._open_csv_export("full"))
+        self.hm_csv_btn.setMenu(_csv_menu)
+        bar.addWidget(self.hm_csv_btn)
         self.hm_inspect_toggle = QToolButton()
         self.hm_inspect_toggle.setObjectName("detailsToggle")
         self.hm_inspect_toggle.setProperty("icon_name", "panel")
@@ -1270,8 +1480,28 @@ class MainWindow(QMainWindow):
         page = QWidget()
         v = QVBoxLayout(page)
         v.setContentsMargins(8, 4, 8, 4)
+        _tr_row = QHBoxLayout()
         self.tr_sel_label = self._label(_tr("msg.a5aed04f25c4"), "summary")
-        v.addWidget(self.tr_sel_label)
+        _tr_row.addWidget(self.tr_sel_label, 1)
+        self.tr_csv_btn = QToolButton()
+        self.tr_csv_btn.setObjectName("linkIcon")
+        self.tr_csv_btn.setProperty("icon_name", "more")
+        self.tr_csv_btn.setAutoRaise(True)
+        self.tr_csv_btn.setIcon(icon("more", self.colors.get("text", "#222222")))
+        self.tr_csv_btn.setIconSize(QSize(16, 16))
+        self.tr_csv_btn.setToolTip(_tr("ui.csv.menu.tip"))
+        self.tr_csv_btn.setAccessibleName(_tr("ui.csv.menu"))
+        self.tr_csv_btn.setPopupMode(QToolButton.InstantPopup)
+        _tr_csv_menu = QMenu(self.tr_csv_btn)
+        _a = _tr_csv_menu.addAction(_tr("ui.csv.content.points"))
+        _a.triggered.connect(lambda checked=False: self._open_csv_export("points"))
+        _a = _tr_csv_menu.addAction(_tr("ui.csv.content.frame"))
+        _a.triggered.connect(lambda checked=False: self._open_csv_export("frame"))
+        _a = _tr_csv_menu.addAction(_tr("ui.csv.content.full_array"))
+        _a.triggered.connect(lambda checked=False: self._open_csv_export("full"))
+        self.tr_csv_btn.setMenu(_tr_csv_menu)
+        _tr_row.addWidget(self.tr_csv_btn)
+        v.addLayout(_tr_row)
         self.tr_plot = LinePlot()
         self.tr_plot.setMinimumHeight(210)
         v.addWidget(self.tr_plot, 2)
@@ -1298,6 +1528,12 @@ class MainWindow(QMainWindow):
             b = QPushButton(text)
             b.clicked.connect(cb)
             row.addWidget(b)
+        # ZH: 10/13：校准页也可进入端口接线映射编辑器（草稿/校验/应用均需用户确认）。 EN: 10/13: the calibration page also opens the port wiring editor (draft/validation/apply all require user confirmation).
+        b = QPushButton(_tr("ui.wiring.menu"))
+        b.setObjectName("calWiringBtn")
+        b.setToolTip(_tr("ui.wiring.menu.tip"))
+        b.clicked.connect(lambda checked=False: self._open_wiring_editor())
+        row.addWidget(b)
         row.addStretch(1)
         row.addWidget(QLabel(_tr("msg.05df4280de65")))
         self.cal_method = QComboBox()
@@ -1312,10 +1548,14 @@ class MainWindow(QMainWindow):
         self.cal_msg = self._label("", "small")
         self.cal_msg.setWordWrap(True)
         v.addWidget(self.cal_msg)
+        # ZH: 任务04：标定页嵌入“当前绑定 + 传感器库”组件；原有摘要/详情保留以兼容旧流程与测试。 EN: Task 04: embed Current binding + Sensor library in Calibration; keep legacy summary/detail for old flows and tests.
+        self.sensor_library_panel = attach_sensor_library(self)
+        v.addWidget(self.sensor_library_panel, 2)
         self.cal_detail = QPlainTextEdit()
         self.cal_detail.setReadOnly(True)
-        self.cal_detail.setMinimumHeight(100)
-        v.addWidget(self.cal_detail, 1)
+        self.cal_detail.setMinimumHeight(48)
+        self.cal_detail.setMaximumHeight(100)
+        v.addWidget(self.cal_detail, 0)
         v.addWidget(self._label(_tr("msg.d6dccd200755"), "tiny"))
         return page
 
@@ -1329,6 +1569,22 @@ class MainWindow(QMainWindow):
         row.addWidget(b)
         b = QPushButton(_tr("msg.bd0dfb65309e"))
         b.clicked.connect(self._refresh_recent_records)
+        row.addWidget(b)
+        b = QPushButton(_tr("ui.rec.menu.save")); b.setObjectName("primary")
+        b.clicked.connect(lambda checked=False: self._save_recording_command())
+        row.addWidget(b)
+        b = QPushButton(_tr("ui.rec.save_as.menu"))
+        b.clicked.connect(lambda checked=False: self._save_as_record_command())
+        row.addWidget(b)
+        b = QPushButton(_tr("ui.csv.menu"))
+        b.setToolTip(_tr("ui.csv.menu.tip"))
+        b.clicked.connect(lambda checked=False: self._open_csv_export("full"))
+        row.addWidget(b)
+        b = QPushButton(_tr("ui.rec.menu.import_history"))
+        b.clicked.connect(self._import_history_dialog)
+        row.addWidget(b)
+        b = QPushButton(_tr("ui.rec.menu.clear_recent"))
+        b.clicked.connect(self._clear_recent_records)
         row.addWidget(b)
         row.addStretch(1)
         v.addLayout(row)
@@ -1365,6 +1621,14 @@ class MainWindow(QMainWindow):
         v.setContentsMargins(8, 4, 8, 4)
         self.health_title = self._label(_tr("msg.de62d2da5d06"), "summary")
         v.addWidget(self.health_title)
+        hrow = QHBoxLayout()
+        self.health_board_btn = QPushButton(_tr("ui.board.health.view"))
+        self.health_board_btn.setObjectName("link")
+        self.health_board_btn.setToolTip(_tr("ui.board.context.view"))
+        self.health_board_btn.clicked.connect(self._view_current_board_intro)
+        hrow.addWidget(self.health_board_btn, 0, Qt.AlignLeft)
+        hrow.addStretch(1)
+        v.addLayout(hrow)
         self.health_body = self._label(_tr("msg.ba1403455672"), "")
         self.health_body.setWordWrap(True)
         self.health_body.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -1561,7 +1825,11 @@ class MainWindow(QMainWindow):
         for cid, seq in WB.SHORTCUT_COMMANDS:
             cmd = WB.COMMANDS.get(cid)
             if cmd is not None and cmd.callback is not None:
-                pairs.append((seq, lambda c=cmd: c.callback(self)))
+                if cid in ("view.font_increase", "view.font_decrease", "view.font_reset"):
+                    # ZH: 可编辑控件/模态框/输入法编辑中不抢字号快捷键。 EN: Never steal font shortcuts while an editable control, modal dialog or IME edit has focus.
+                    pairs.append((seq, lambda c=cmd: (None if (self._editable_focus() or self._shortcut_modal_blocked()) else c.callback(self))))
+                else:
+                    pairs.append((seq, lambda c=cmd: c.callback(self)))
         pairs.extend([
             ("Ctrl+Tab", lambda: self._mru_step(1)),
             ("Ctrl+Shift+Tab", lambda: self._mru_step(-1)),
@@ -1658,10 +1926,180 @@ class MainWindow(QMainWindow):
             return
         self.workspace.restore_last_closed()
 
+    def _refresh_font_scale_ui(self) -> None:
+        """ZH: 应用当前字号比例到固定高度、欢迎标题、侧栏上限、自绘控件与下拉留位；不改数据、量程、图表缩放或录制状态。 EN: Apply the current font scale to fixed heights, welcome title, sidebar ceiling, custom widgets and dropdown reservations without touching data, ranges, chart zoom or recording."""
+        pct = FS.normalize_percent(getattr(self, "font_scale", 100))
+        try:
+            QApplication.instance().setProperty("arFontScalePercent", pct)
+        except Exception:
+            pass
+        try:
+            if hasattr(self, "statusbar"):
+                self.statusbar.setFixedHeight(FS.scaled_px(24, pct))
+            if hasattr(self, "logbar"):
+                self.logbar.setFixedHeight(FS.scaled_px(26, pct))
+            if hasattr(self, "welcome_title"):
+                self.welcome_title.setStyleSheet(f"font-size:{22 * pct / 100:g}pt;font-weight:600;background:transparent;")
+            if hasattr(self, "side"):
+                self.side.setMaximumWidth(FS.scaled_px(360, pct))
+            if hasattr(self, "timeline") and hasattr(self.timeline, "apply_font_scale"):
+                self.timeline.apply_font_scale(pct)
+            if hasattr(self, "rate_editor"):
+                self.rate_editor.apply_font_scale(pct)
+            if getattr(self, "_wiring_dialog", None) is not None:
+                try:
+                    self._wiring_dialog.panel.apply_theme(self.colors, pct)
+                except Exception:
+                    pass
+            try:
+                from . import tooltip as _tt
+                ctrl = _tt.active_controller()
+                if ctrl is not None and hasattr(ctrl, "apply_font_scale"):
+                    ctrl.apply_font_scale(pct)
+            except Exception:
+                pass
+            if hasattr(self, "board_center_page"):
+                self.board_center_page.apply_theme(self.colors)
+        except Exception:
+            pass
+        try:
+            DD.refresh_dropdown_layouts(self, pct)
+        except Exception:
+            pass
+        try:
+            if hasattr(self, "workspace"):
+                self._arrange_rail()
+        except Exception:
+            pass
+
+    def _font_scale_can_step(self, delta: int) -> bool:
+        "ZH: 当前比例是否还能按预设增减。 EN: Whether the current scale can step within presets."
+        steps = 1 if int(delta) > 0 else (-1 if int(delta) < 0 else 0)
+        return FS.can_step(getattr(self, "font_scale", 100), steps)
+
+    def _set_font_scale(self, percent, *, persist: bool = True) -> int:
+        """ZH: 设置界面字号（始终从基准 QSS 重新计算，绝不累计乘算）；可选立即保存。 EN: Set the interface font scale (always recomputed from the base stylesheet, never multiplied cumulatively); optionally persists immediately."""
+        val = FS.normalize_percent(percent)
+        self.font_scale = val
+        try:
+            QApplication.instance().setProperty("arFontScalePercent", val)
+        except Exception:
+            pass
+        self._apply_theme(self.theme_id, persist=False)
+        if persist:
+            try:
+                self.settings.setValue(FS.SETTINGS_KEY, str(val))
+                self.settings.sync()
+                try:
+                    no_error = QSettings.NoError
+                except Exception:
+                    no_error = QSettings.Status.NoError
+                status = self.settings.status() if hasattr(self.settings, "status") else no_error
+                if status != no_error:
+                    self._log("WARN", _tr("ui.prefs.font"), "QSettings status: " + str(status))
+            except Exception as exc:
+                self._log("WARN", _tr("ui.prefs.font"), str(exc))
+        return val
+
+    def _font_scale_step(self, delta: int) -> int:
+        """ZH: 按预设档位增大/减小字号并立即保存；从当前比例经预设步进，不是逐次乘法。 EN: Increase/decrease the scale by preset steps and persist immediately; stepped from the current preset, never multiplicative."""
+        steps = 1 if int(delta) > 0 else (-1 if int(delta) < 0 else 0)
+        new = FS.step_percent(getattr(self, "font_scale", 100), steps)
+        if new == getattr(self, "font_scale", 100):
+            return int(self.font_scale)
+        return self._set_font_scale(new, persist=True)
+
+    def _font_scale_reset(self) -> int:
+        "ZH: 恢复默认 100% 界面字号并立即保存。 EN: Reset the interface font scale to 100% and persist immediately."
+        return self._set_font_scale(FS.DEFAULT_FONT_SCALE, persist=True)
+
     def _shortcut_in_textbox(self):
         fw = QApplication.focusWidget()
         return isinstance(fw, (QLineEdit, QPlainTextEdit, QTextBrowser)) or \
                (hasattr(fw, "parent") and fw is not None and isinstance(fw.parent(), (QLineEdit, QPlainTextEdit)))
+
+    def _write_theme_setting(self, key: str) -> tuple:
+        """ZH: 只写一次主题模式并同步，显式核对异常与 QSettings.status；失败返回 (False, 说明)。 EN: Write the theme mode once and sync, checking exceptions and QSettings.status; returns (False, reason) on failure."""
+        try:
+            self.settings.setValue("theme", str(key))
+            self.settings.sync()
+            try:
+                no_error = QSettings.NoError
+            except Exception:
+                no_error = QSettings.Status.NoError
+            status = self.settings.status() if hasattr(self.settings, "status") else no_error
+            if status != no_error:
+                return False, "QSettings status: " + str(status)
+        except Exception as exc:
+            return False, type(exc).__name__ + ": " + str(exc)
+        return True, ""
+
+    def _preview_theme_candidate(self, key: str, origin_key=None) -> dict:
+        """ZH: 在选择器中试色：只走不落盘的固定揭色；保留打开时的原始模式 O，取消时由协调器反向处理。 EN: Preview a theme from the picker through the non-persisting fixed reveal; the coordinator keeps original mode O for reverse cancel."""
+        key = str(key or "")
+        origin = str(origin_key or getattr(self, "_theme_picker_origin", None) or self.theme_id)
+        tr = getattr(self, "theme_transition", None)
+        try:
+            if tr is not None:
+                summary = tr.apply(key, persist=False, preview=True, origin_key=origin)
+                if not summary.get("applied", False) and not summary.get("reason", "").startswith("instant"):
+                    self._theme_preview_error = str(summary.get("error") or summary.get("reason") or "")
+                else:
+                    self._theme_preview_error = ""
+                return summary
+            old = self.theme_id
+            self._apply_theme(key, persist=False)
+            return {"animated": False, "reason": "preview:fallback", "old": old, "new": key,
+                    "persist": False, "duration_ms": 0, "applied": True, "error": "", "preview": True, "origin": origin}
+        except Exception as exc:
+            self._theme_preview_error = type(exc).__name__ + ": " + str(exc)
+            return {"animated": False, "reason": "failed:preview", "new": key, "applied": False,
+                    "error": self._theme_preview_error}
+
+    def _cancel_theme_preview(self, origin_key=None) -> dict:
+        """ZH: 取消试色并反向揭示回打开选择器时的原主题；没有预览时不动画、不写设置。 EN: Cancel a preview and reverse-reveal the original theme from picker open; without a preview no animation or settings write occurs."""
+        tr = getattr(self, "theme_transition", None)
+        origin = str(origin_key or getattr(self, "_theme_picker_origin", None) or self.theme_id)
+        try:
+            if tr is not None and hasattr(tr, "is_preview_active") and tr.is_preview_active():
+                return tr.cancel_preview(origin)
+            if tr is not None and tr.is_animating():
+                tr.finish()
+            if self.theme_id != origin:
+                self._apply_theme(origin, persist=False)
+        except Exception as exc:
+            try:
+                self._apply_theme(origin, persist=False)
+            except Exception:
+                pass
+            return {"animated": False, "reason": "failed:cancel", "new": origin, "applied": False,
+                    "error": type(exc).__name__ + ": " + str(exc)}
+        return {"animated": False, "reason": "cancel:none", "new": origin, "applied": True, "persist": False}
+
+    def _commit_theme_choice(self, key: str) -> tuple:
+        """ZH: 确认选择器展示的候选：若工作台尚未显示则先显示；设置只写一次；写入成功才结束试色会话并关闭选择器，失败保留可重试。 EN: Commit the candidate shown by the picker: display it first if needed, persist exactly once, and only finish the preview on success so failures stay retryable."""
+        key = str(key or "")
+        if not key or (key not in self.themes and key != "system"):
+            return False, "unknown theme"
+        tr = getattr(self, "theme_transition", None)
+        try:
+            if self.theme_id != key:
+                summary = self._preview_theme_candidate(key, origin_key=getattr(self, "_theme_picker_origin", None) or self.theme_id)
+                if not summary.get("applied", False):
+                    return False, str(summary.get("error") or summary.get("reason") or "apply failed")
+            ok, msg = self._write_theme_setting(key)
+            if not ok:
+                self._theme_save_error = msg
+                return False, msg
+            self._theme_save_error = ""
+            if tr is not None and hasattr(tr, "is_preview_active") and tr.is_preview_active():
+                tr.commit_preview(key)
+            self.theme_id = key
+            return True, ""
+        except Exception as exc:
+            msg = type(exc).__name__ + ": " + str(exc)
+            self._theme_save_error = msg
+            return False, msg
 
     def _apply_theme(self, key: str, persist: bool = True):
         tr = getattr(self, "theme_transition", None)
@@ -1679,7 +2117,7 @@ class MainWindow(QMainWindow):
         kind = str(data.get("kind", ""))
         qss_colors = dict(c)
         qss_colors["_kind"] = kind
-        base_qss = theme_qss(qss_colors)
+        base_qss = theme_qss(qss_colors, font_scale=getattr(self, "font_scale", 100))
         menu_qss = (
             "QMenuBar{background:transparent;color:%(text)s;border:0;padding:0;spacing:0;}"
             "QMenuBar::item{background:transparent;color:%(text)s;padding:3px 7px;border-radius:4px;}"
@@ -1699,6 +2137,7 @@ class MainWindow(QMainWindow):
              "weak": c.get("weak", "#777777"), "panel": c.get("panel", "#FFFFFF"), "border": c.get("border", "#CFCFCF"),
              "accent": c.get("accent", "#0078D4")}
         self.setStyleSheet(base_qss + "\n" + menu_qss)
+        self._refresh_font_scale_ui()
         for b in self.findChildren(QPushButton):
             ic = b.property("icon_name")
             if ic:
@@ -1740,10 +2179,22 @@ class MainWindow(QMainWindow):
                 self.timeline.apply_theme(c, kind)
         except Exception:
             pass
+        try:
+            if hasattr(self, "board_center_page"):
+                self.board_center_page.apply_theme(c)
+            if hasattr(self, "rate_editor"):
+                self.rate_editor.apply_theme(c)
+            if getattr(self, "_wiring_dialog", None) is not None:
+                try:
+                    self._wiring_dialog.panel.apply_theme(c, int(getattr(self, "font_scale", 100) or 100))
+                except Exception:
+                    pass
+        except Exception:
+            pass
         self.sb_theme.setText(_tr("msg.2c6616edbc70") + str(data.get("name_en", data.get("name", key)) if _i18n.current_language() == "en-US" else data.get("name", key)))
         if persist:
-            self.settings.setValue("theme", key)
-            self.settings.sync()
+            ok, msg = self._write_theme_setting(key)
+            self._theme_save_error = "" if ok else msg
         self._refresh_brand_art()
         self._report_brand_failures()
         self._tree_sig = None
@@ -1751,20 +2202,28 @@ class MainWindow(QMainWindow):
 
     def _open_theme_picker(self):
         old = self.theme_id
+        self._theme_picker_origin = old
         dlg = ThemePicker(self, self.theme_id)
-        dlg.exec()
-        requested_updates = bool(getattr(dlg, "update_requested", False))
-        choice = getattr(dlg, "choice", None)
-        dlg.deleteLater()
-        if choice:
-            # ZH: 用户确认后由固定揭色协调器应用一次并写设置；试色已应用同一主题时按同外观即时完成、不闪回。
-            # EN: On confirm the fixed reveal coordinator applies once and persists; if try-on already shows the same theme it completes instantly with no flash.
-            try:
-                self.theme_transition.apply(str(choice), persist=True)
-            except Exception:
-                self._apply_theme(str(choice), persist=True)
-        elif self.theme_id != old:
-            self._apply_theme(old, persist=False)
+        try:
+            dlg.exec()
+            requested_updates = bool(getattr(dlg, "update_requested", False))
+            choice = getattr(dlg, "choice", None)
+            window_committed = bool(getattr(dlg, "window_committed", False))
+            cancel_started = bool(getattr(dlg, "preview_cancel_requested", False))
+        finally:
+            dlg.deleteLater()
+            self._theme_picker_origin = None
+        tr = getattr(self, "theme_transition", None)
+        if choice and not window_committed:
+            ok, msg = self._commit_theme_choice(str(choice))
+            if not ok:
+                self._log("ERROR", _tr("ui.theme.save_failed", _0=msg), "theme")
+        elif not choice:
+            preview_alive = bool(tr is not None and hasattr(tr, "is_preview_active") and tr.is_preview_active())
+            if not cancel_started and preview_alive:
+                self._cancel_theme_preview(old)
+            elif not cancel_started and self.theme_id != old:
+                self._apply_theme(old, persist=False)
         if requested_updates:
             # ZH: 从设置/主题类对话框进入同一个软件更新流程；先关闭临时预览，不复制第二套对话框。
             # EN: Enter the same software-update flow from the settings/theme-style dialog after closing the temporary preview; never duplicate the dialog logic.
@@ -1844,6 +2303,47 @@ class MainWindow(QMainWindow):
             pass
         self._sync_language_buttons()
         try:
+            self._refresh_recent_records()
+        except Exception:
+            pass
+        try:
+            if hasattr(self, "sensor_library_panel"):
+                self.sensor_library_panel.retranslate_ui()
+        except Exception:
+            pass
+        try:
+            if hasattr(self, "rate_editor"):
+                self.rate_editor.retranslate()
+        except Exception:
+            pass
+        try:
+            if hasattr(self, "sensor_profile_panel"):
+                self.sensor_profile_panel.retranslate_ui()
+            if hasattr(self, "side_sensor_label"):
+                self.side_sensor_label.setText(_tr("ui.profile.title"))
+            if hasattr(self, "wiring_btn"):
+                self.wiring_btn.setText(_tr("ui.wiring.menu"))
+                self.wiring_btn.setToolTip(_tr("ui.wiring.menu.tip"))
+                self.wiring_btn.setAccessibleName(_tr("ui.wiring.menu"))
+            if hasattr(self, "wiring_gesture_btn"):
+                self.wiring_gesture_btn.setText(_tr("ui.wiring.sidebar.gesture"))
+                self.wiring_gesture_btn.setToolTip(_tr("ui.gesture.menu.tip"))
+                self.wiring_gesture_btn.setAccessibleName(_tr("ui.gesture.menu"))
+            if getattr(self, "_wiring_dialog", None) is not None:
+                try:
+                    self._wiring_dialog.retranslate_ui()
+                except Exception:
+                    pass
+            if getattr(self, "_gesture_dialog", None) is not None:
+                try:
+                    self._gesture_dialog.setWindowTitle(_tr("ui.gesture.title"))
+                except Exception:
+                    pass
+            self._wiring_status_sig = None
+            self._sync_wiring_sidebar()
+        except Exception:
+            pass
+        try:
             self._retranslate_extensions_static()
         except Exception:
             pass
@@ -1854,6 +2354,11 @@ class MainWindow(QMainWindow):
             pass
         try:
             self._arrange()
+        except Exception:
+            pass
+        try:
+            self._sync_rail_checks()
+            self._sync_rail_hints()
         except Exception:
             pass
 
@@ -1921,6 +2426,7 @@ class MainWindow(QMainWindow):
         self._side_override = None
         self._log_override = None
         self._inspect_override = None
+        self._side_last_width = 260
         self._unread_count = 0
         if hasattr(self, "log_unread"):
             self.log_unread.setText("")
@@ -1938,6 +2444,8 @@ class MainWindow(QMainWindow):
         if hasattr(self, "workspace"):
             self.workspace.refresh()
         self._arrange()
+        self._sync_rail_checks()
+        self._sync_rail_hints()
         self._save_workspace_state()
         self.refresh()
 
@@ -1957,9 +2465,112 @@ class MainWindow(QMainWindow):
             except Exception as exc:
                 self._log("ERROR", _tr("ui.palette.command_error"), "%s: %s" % (type(exc).__name__, exc))
 
+    def _rail_activate_page(self, page: int) -> bool:
+        "ZH: 活动栏页面入口统一行为：点当前页只收放侧栏；点其他页或空工作区则导航并在需要时展开侧栏；齿轮/更多只开菜单。 EN: Shared behavior for rail page entries: the current page toggles the sidebar only; another page or empty workspace navigates and expands a collapsed sidebar; gear/More only open menus."
+        if isinstance(page, bool) or not isinstance(page, int):
+            return False
+        if not (0 <= page < len(getattr(self, "_rail_page_buttons", []))):
+            return False
+        btn = self._rail_page_buttons[page]
+        if not btn.isEnabled():
+            return False
+        current = self.page if isinstance(self.page, int) else -1
+        side_visible = bool(self.side.isVisible())
+        if current >= 0 and page == current:
+            # ZH: 同页图标不重复激活页面/页签/最近访问，只切换侧栏可见性。 EN: Current-page icon never reactivates the page/tab/MRU; it only toggles sidebar visibility.
+            self._side_override = not side_visible
+            self._arrange()
+            self._sync_rail_checks()
+            self._sync_rail_hints()
+            return True
+        # ZH: 其他页或空工作区：复用统一导航入口；若侧栏已收起则一次点击展开。 EN: Other page or empty workspace: reuse the single navigation entry; a collapsed sidebar expands in the same click.
+        self._set_page(page)
+        if not side_visible:
+            self._side_override = True
+        self._arrange()
+        self._sync_rail_checks()
+        self._sync_rail_hints()
+        return True
+
+    def _sync_rail_checks(self):
+        "ZH: 以当前页面同步活动栏勾选，避免 checkable 按钮自行翻转留下错误选中态。 EN: Sync rail checks from the current page so a checkable button's own toggle never leaves a wrong checked state."
+        for k, b in enumerate(getattr(self, "rail_buttons", [])):
+            b.blockSignals(True); b.setChecked(k == self.page); b.blockSignals(False)
+        if hasattr(self, "rail_extensions"):
+            self.rail_extensions.blockSignals(True); self.rail_extensions.setChecked(self.page == PAGE_EXTENSIONS); self.rail_extensions.blockSignals(False)
+
+    def _sync_rail_hints(self):
+        "ZH: 当前页图标提示追加“再次点击收起/点击展开侧栏”，其他页保持基础提示；语言切换后也刷新。 EN: Current-page icon tooltip appends collapse/expand hints while other pages keep base tips; refreshed after language changes too."
+        side_visible = bool(getattr(self, "side", None) is not None and self.side.isVisible())
+        keys = list(getattr(self, "_rail_tip_keys", []))
+        for k, b in enumerate(getattr(self, "rail_buttons", [])):
+            base = _tr(keys[k]) if k < len(keys) else PAGE_TITLES[k]
+            tip = base
+            if self.page == k:
+                tip = base + " · " + _tr("ui.rail.current_collapse" if side_visible else "ui.rail.current_expand")
+            b.setToolTip(tip); b.setAccessibleName(tip)
+        if hasattr(self, "rail_extensions"):
+            base = _tr("ui.extensions.title")
+            tip = base + (" · " + _tr("ui.rail.current_collapse" if side_visible else "ui.rail.current_expand") if self.page == PAGE_EXTENSIONS else "")
+            self.rail_extensions.setToolTip(tip); self.rail_extensions.setAccessibleName(tip)
+        if hasattr(self, "side_drawer_close"):
+            self.side_drawer_close.setToolTip(_tr("ui.sidebar.close_drawer")); self.side_drawer_close.setAccessibleName(_tr("ui.sidebar.close_drawer"))
+
+    def _close_side_drawer(self):
+        "ZH: 关闭窄窗抽屉侧栏并保留当前页面；只关闭临时覆盖，宽屏时按原自适应策略恢复侧栏。 EN: Close the narrow drawer while keeping the current page; dismiss the temporary overlay only, and wide windows return to the adaptive sidebar policy."
+        self._side_override = None
+        self._arrange()
+        self._sync_rail_checks()
+        self._sync_rail_hints()
+
+    def _arrange_sidebar(self, small: bool):
+        "ZH: 侧栏显示/隐藏、宽度记忆与窄窗抽屉：手动展开后保持选择；宽度不足时用可关闭抽屉覆盖，不挤没数据区/停止控件。 EN: Sidebar visibility, width memory and narrow drawer: manual choice sticks; when horizontal space is short a closable drawer overlays the workspace instead of squeezing data/stop controls."
+        show_side = bool(self._side_override if self._side_override is not None else not small)
+        if self.side.isVisible() and self.side.parent() is self.hsplit and self.side.width() > 0:
+            self._side_last_width = max(215, min(420, int(self.side.width())))
+        drawer = bool(show_side and self.width() < 900)
+        was_drawer = bool(getattr(self, "_side_drawer_active", False))
+        prev_visible = bool(getattr(self, "_side_visible_last", False))
+        if drawer:
+            if not was_drawer:
+                if self.hsplit.indexOf(self.side) >= 0:
+                    self.side.setParent(self.split_host)
+                self._side_drawer_active = True
+            self.side.setVisible(True)
+            host_w = max(200, int(self.split_host.width()))
+            host_h = max(120, int(self.split_host.height()))
+            w = min(340, max(215, int(self._side_last_width)), max(200, host_w - 32))
+            self.side.setGeometry(0, 0, w, host_h)
+            self.side.raise_()
+            if hasattr(self, "side_drawer_close"):
+                self.side_drawer_close.setVisible(True)
+                self.side_drawer_close.setGeometry(max(4, w - 32), 6, 26, 26)
+                self.side_drawer_close.raise_()
+        else:
+            if was_drawer:
+                if hasattr(self, "side_drawer_close"):
+                    self.side_drawer_close.setVisible(False)
+                if self.hsplit.indexOf(self.side) < 0:
+                    self.hsplit.insertWidget(0, self.side)
+                self._side_drawer_active = False
+                self.side.show()
+            self.side.setVisible(bool(show_side))
+            if hasattr(self, "side_drawer_close"):
+                self.side_drawer_close.setVisible(False)
+            if show_side and (not prev_visible or was_drawer or self.side.width() <= 0):
+                total = int(self.hsplit.width())
+                if total > 0:
+                    w = max(215, min(360, int(self._side_last_width)))
+                    if total > w + 120:
+                        self.hsplit.setSizes([w, max(120, total - w)])
+        self._side_visible_last = bool(show_side)
+        self._sync_rail_hints()
+
     def _toggle_side(self):
         self._side_override = not self.side.isVisible()
         self._arrange()
+        self._sync_rail_checks()
+        self._sync_rail_hints()
 
     def _toggle_log(self):
         self._log_override = not self.logframe.isVisible()
@@ -1976,7 +2587,7 @@ class MainWindow(QMainWindow):
         # ZH: 按实际客户区选择完整/紧凑/抽屉布局；不覆盖用户拖动过的分隔条尺寸。
         # EN: Choose full/compact/drawer layout from the actual client area; never overwrite user-dragged splitter sizes.
         small = self.width() < 1050 or self.height() < 600
-        self.side.setVisible(self._side_override if self._side_override is not None else not small)
+        self._arrange_sidebar(small)
         if hasattr(self, "top_version"):
             try:
                 self.top_version.setVisible((not self.side.isVisible()) and self._current_board() is not None)
@@ -2382,7 +2993,7 @@ class MainWindow(QMainWindow):
                 act.setCheckable(True)
                 act.setChecked(bool(getattr(self, "page", -1) == page))
                 act.setToolTip(title)
-                act.triggered.connect(lambda checked=False, p=page: self._set_page(p))
+                act.triggered.connect(lambda checked=False, p=page: self._rail_activate_page(p))
         return menu
 
     def _show_rail_more(self):
@@ -2473,6 +3084,12 @@ class MainWindow(QMainWindow):
                 self._refresh_extensions(True)
             except Exception:
                 pass
+        if i == PAGE_BOARDS:
+            try:
+                self.board_center_page.refresh_state()
+            except Exception:
+                pass
+        self._sync_rail_hints()
         self.refresh()
 
     def _workspace_title(self, vid: str) -> str:
@@ -2509,6 +3126,7 @@ class MainWindow(QMainWindow):
         if hasattr(self, "rail_extensions"):
             self.rail_extensions.setChecked(False)
         self._mru_cycle = None
+        self._sync_rail_hints()
         self.refresh()
 
     def _update_empty_workspace(self, b=None):
@@ -2543,6 +3161,19 @@ class MainWindow(QMainWindow):
             self.side_restore_btn.setText(_tr("ui.sidebar.expand"))
             self.side_restore_btn.setToolTip(_tr("ui.sidebar.expand_tip"))
             self.side_restore_btn.setAccessibleName(_tr("ui.sidebar.expand"))
+        if hasattr(self, "btn_experience"):
+            self.btn_experience.setText(_tr("ui.board.welcome")); self.btn_experience.setToolTip(_tr("ui.board.welcome_tip"))
+        if hasattr(self, "btn_add_sim"):
+            self.btn_add_sim.setText(_tr("ui.board.sidebar_add")); self.btn_add_sim.setToolTip(_tr("ui.board.welcome_tip"))
+        if hasattr(self, "welcome_add_sim"):
+            self.welcome_add_sim.setText(_tr("ui.board.adv")); self.welcome_add_sim.setToolTip(_tr("ui.board.adv_menu.tip")); self.welcome_add_sim.setAccessibleName(_tr("ui.board.adv"))
+        if hasattr(self, "health_board_btn"):
+            self.health_board_btn.setText(_tr("ui.board.health.view")); self.health_board_btn.setToolTip(_tr("ui.board.context.view"))
+        if hasattr(self, "board_center_page"):
+            try:
+                self.board_center_page.retranslate()
+            except Exception:
+                pass
         if hasattr(self, "rail_more"):
             self._arrange_rail()
         try:
@@ -2645,6 +3276,16 @@ class MainWindow(QMainWindow):
             self._save_board_view_state(self.selected_key)
         self.selected_key = key
         self._controls_key = key
+        # ZH: 切到尚无帧的目标时立即清空热图并显示其正确尺寸的空矩阵；不闪现上一块的帧或沿用越界选点。 EN: Switching to a board without frames clears the heatmap immediately and shows an empty grid of its dimensions; never flashes the previous frame or keeps an out-of-range selection.
+        nb = self.engine.boards.get(key)
+        if nb is not None and getattr(nb, "latest_codes", None) is None:
+            self._heat_key = None
+            self._qcounts = [0] * 5
+            try:
+                self.heat.set_data(None, 0, 0)
+                self.heat.set_empty_grid(nb.rows, nb.cols, "")
+            except Exception:
+                pass
         self._load_capture_controls(key)
         self._restore_board_view_state(key)
 
@@ -2673,9 +3314,16 @@ class MainWindow(QMainWindow):
         heat.set_zoom(float(st.get("zoom", 1.0)))
         heat.sel_r = int(st.get("r", 0))
         heat.sel_c = int(st.get("c", 0))
-        if heat.rows and heat.cols:
-            heat.sel_r = min(max(0, heat.sel_r), heat.rows - 1)
-            heat.sel_c = min(max(0, heat.sel_c), heat.cols - 1)
+        b = self.engine.boards.get(key)
+        rows = int(getattr(b, "rows", 0) or 0) if b is not None else 0
+        cols = int(getattr(b, "cols", 0) or 0) if b is not None else 0
+        if not rows or not cols:
+            rows, cols = int(heat.rows or 0), int(heat.cols or 0)
+        if rows and cols:
+            heat.sel_r = min(max(0, heat.sel_r), rows - 1)
+            heat.sel_c = min(max(0, heat.sel_c), cols - 1)
+        else:
+            heat.sel_r = 0; heat.sel_c = 0
         if lock and st.get("lo") is not None and st.get("hi") is not None:
             heat.lo, heat.hi = st.get("lo"), st.get("hi")
         idx = self.hm_scale.findData(scale)
@@ -2688,38 +3336,225 @@ class MainWindow(QMainWindow):
         self.hm_lock.blockSignals(False)
         heat.update()
 
+    def _open_rate_budget(self):
+        "ZH: 09/08：从当前请求/确认帧率打开 CSV 导出估算入口（不启动采集/导出）。 EN: 09/08: open CSV export estimate entry seeded from the current requested/confirmed rate (starts nothing)."
+        try:
+            if hasattr(self, "_open_csv_export"):
+                return self._open_csv_export(source="current")
+        except Exception:
+            pass
+        self._log("INFO", _tr("ui.rate.label"), _tr("ui.csv.menu"))
+        return None
+
     def _save_capture_controls(self, key):
-        self.capture_settings[key] = (self.mode_combo.currentData(), self.rate_combo.currentData(),
+        try:
+            rate_mhz = self.rate_editor.current_mhz() or self.rate_editor.confirmed_mhz() or self.rate_editor.parsed_mhz() or 10000
+        except Exception:
+            rate_mhz = 10000
+        self.capture_settings[key] = (self.mode_combo.currentData(), int(rate_mhz),
                                       self.single_check.isChecked(), self.dir_combo.currentData())
 
+    def _rate_change_guard(self, key, board=None):
+        "ZH: 录制/草稿/回放/退出锁期间禁止换速；不发送任何命令。 EN: Block rate changes while recording/drafts/replay/exit lock; sends no command."
+        try:
+            if self._exit_new_work_locked():
+                return _tr("ui.rate.error.precondition")
+        except Exception:
+            pass
+        if getattr(self, "recording", None) is not None or getattr(self, "demo", None) is not None:
+            return _tr("ui.controls.rate.disabled.replay")
+        b = board if board is not None else self.engine.boards.get(key)
+        if getattr(b, "recorder", None) is not None or key in getattr(self, "_active_recording_drafts", {}):
+            return _tr("ui.rate.error.recording")
+        try:
+            for d in self._pending_draft_infos():
+                if str(getattr(d, "state", "")) in (RS.STATE_READY, RS.STATE_INTERRUPTED):
+                    if str((getattr(d, "board", {}) or {}).get("key") or "") == str(key):
+                        return _tr("ui.rate.error.recording")
+        except Exception:
+            pass
+        return ""
+
+    def _on_rate_confirmed(self, mhz):
+        "ZH: 用户确认了整帧率输入：仅更新界面/日志，不发送命令；开始采集时按当前已验证值发送。 EN: User confirmed the rate text: updates UI/log only, sends no command; START uses the validated value."
+        try:
+            self._log("INFO", _tr("ui.rate.label"), RC.format_mhz(int(mhz)) + " Hz")
+        except Exception:
+            pass
+
+    def _on_rate_change_requested(self, mhz):
+        "ZH: 采集中“调整帧率…”：明确确认后停止本板旧会话并以新会话重新开始；取消不发 STOP。 EN: Adjust rate during capture: after explicit confirmation stop this board's old session and restart with a new one; cancel sends no STOP."
+        b = self._current_board()
+        if b is None or self.demo is not None or self.recording is not None:
+            return
+        guard = self._rate_change_guard(b.key, b)
+        if guard:
+            self._log("WARN", _tr("ui.rate.label"), guard)
+            try:
+                self.sb_state.setText(guard)
+            except Exception:
+                pass
+            return
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Question)
+        box.setWindowTitle(_tr("ui.rate.confirm.title"))
+        try:
+            old_txt = RC.format_mhz(b.session.mhz_ack if b.session is not None else 0)
+        except Exception:
+            old_txt = "—"
+        box.setText(_tr("ui.rate.confirm.body", old=old_txt, new=RC.format_mhz(int(mhz))))
+        yes = box.addButton(_tr("ui.rate.confirm.ok"), QMessageBox.AcceptRole)
+        box.addButton(_tr("ui.rate.confirm.cancel"), QMessageBox.RejectRole)
+        box.exec()
+        if box.clickedButton() is not yes:
+            return
+        ok, msg = self.engine.request_rate_change(b.key, int(mhz))
+        if ok:
+            ok2, msg2 = self.engine.confirm_rate_change(b.key)
+            if not ok2 and msg2:
+                self._log("WARN", _tr("ui.rate.label"), msg2)
+        elif msg:
+            self._log("WARN", _tr("ui.rate.label"), msg)
+            try:
+                self.rec_msg.setText(msg)
+            except Exception:
+                pass
+        self.refresh()
+
+    def _sync_rate_editor(self, b=None):
+        "ZH: 将当前板/接口/模式/方向/门控会话同步到整帧率编辑器；不发送命令。 EN: Sync current board/interface/mode/direction/host gate/session to the rate editor without sending commands."
+        if not hasattr(self, "rate_editor"):
+            return
+        b = b if b is not None else self._current_board()
+        try:
+            mode = int(self.mode_combo.currentData() or 2)
+            direction = int(self.dir_combo.currentData() or 1)
+            single = bool(self.single_check.isChecked())
+            replay = self.demo is not None or self.recording is not None
+            state = getattr(b, "state", "") if b is not None else ""
+            exit_locked = bool(getattr(self, "_install_exit_in_progress", False) or self._exit_new_work_locked())
+            recording = bool(b is not None and (getattr(b, "recorder", None) is not None
+                                                or getattr(b, "key", None) in getattr(self, "_active_recording_drafts", {})))
+            board_ready = bool(b is not None and getattr(b, "info", None) is not None
+                               and getattr(b, "controllable", False)
+                               and not getattr(b, "readonly_reason", "") and not getattr(b, "conflict", ""))
+            enabled = bool(not replay and not exit_locked and not recording and board_ready
+                           and state not in ("starting", "stopping", "stop_unconfirmed"))
+            reason_key = ""
+            params = {}
+            if replay:
+                reason_key = "ui.rate.disabled.replay"
+            elif exit_locked:
+                reason_key = "ui.rate.disabled.locked"
+            elif recording:
+                reason_key = "ui.rate.error.recording"
+            elif state in ("starting", "stopping", "stop_unconfirmed"):
+                reason_key = "ui.rate.disabled.stopping"
+            elif b is None:
+                reason_key = "ui.rate.disabled.no_board"
+            elif getattr(b, "info", None) is None:
+                reason_key = "ui.rate.disabled.no_handshake"
+            elif getattr(b, "conflict", ""):
+                reason_key = "ui.rate.disabled.conflict"
+            elif getattr(b, "readonly_reason", ""):
+                reason_key = "ui.rate.disabled.readonly"
+                params = {"reason": str(getattr(b, "readonly_reason", ""))}
+            elif not getattr(b, "controllable", False):
+                reason_key = "ui.rate.disabled.not_controllable"
+            self.rate_editor.sync_from_engine(self.engine, (b.key if b is not None else None), mode=mode, direction=direction, single=single, enabled=enabled, reason_key=reason_key, reason_params=params, capturing=None)
+        except Exception:
+            try:
+                self.rate_editor._refresh_all()
+            except Exception:
+                pass
+
+    def _rate_editor_start_value(self):
+        "ZH: 开始前同步能力/当前值并返回 (ok, mHz, 错误文案)；单次模式返回 0 并保留连续值。 EN: Sync capability/current value before START and return (ok, mHz, error); single mode returns 0 while keeping the continuous value."
+        b = self._current_board()
+        if b is None or not hasattr(self, "rate_editor"):
+            return False, None, _tr("ui.rate.error.no_active")
+        self._sync_rate_editor(b)
+        try:
+            return self.rate_editor.start_value(single=bool(self.single_check.isChecked()))
+        except Exception as exc:
+            return False, None, type(exc).__name__ + ": " + str(exc)
+
+    def _refresh_rate_options(self, b, *, preferred_mhz=None):
+        "ZH: 09 兼容入口：刷新整帧率编辑器（不再使用固定档位表或 currentData 回退 500000）。 EN: 09 compatibility entry: refresh the rate editor (fixed preset table / currentData fallback to 500000 are gone)."
+        self._sync_rate_editor(b)
+
     def _load_capture_controls(self, key):
+        """ZH: 按目标板与有效控制口恢复/初始化参数；首次默认 P2、FWD、连续、10 Hz（受 INFO 限制），USB2 不继承 USB1 速率。 EN: Restore/initialise controls for the target board and effective control port; first use defaults to P2, FWD, continuous, 10 Hz within INFO limits, and USB2 never inherits a USB1 rate."""
         b = self.engine.boards.get(key)
         if b is None:
             return
         st = self.capture_settings.get(key)
         info = b.info
         if st is None:
-            # default: highest rate allowed by the first present role, at least 10 Hz | ZH: 默认值：第一个出现的角色允许的最高速率，至少 10 Hz
-            default_mhz = 500000
-            if info is not None:
-                if b.ports.get(1) is None and b.ports.get(2) is not None:
-                    default_mhz = min(10000, info.max_port or 10000)
-                else:
-                    default_mhz = min(500000, info.max_port or 500000)
-            st = (2, default_mhz, False, 1)
+            st = (2, 10000, False, 1)
         mode, mhz, single, direction = st
+        if not self._direction_supported(b, direction):
+            direction = 1
         di = self.dir_combo.findData(direction)
+        self.dir_combo.blockSignals(True)
         self.dir_combo.setCurrentIndex(di if di >= 0 else 0)
+        self.dir_combo.blockSignals(False)
+        self._mode_sig = None
         self._refresh_mode_options(b)
         idx = self.mode_combo.findData(mode)
         if idx >= 0 and self.mode_combo.model().item(idx).isEnabled():
             self.mode_combo.setCurrentIndex(idx)
-        idx = self.rate_combo.findData(mhz)
-        if idx < 0:
-            self.rate_combo.setCurrentIndex(3)
-        else:
-            self.rate_combo.setCurrentIndex(idx)
         self.single_check.setChecked(bool(single))
+        self._refresh_rate_options(b)
+
+    def _direction_supported(self, b, direction: int) -> bool:
+        "ZH: 方向是否由当前 INFO 声明；L1 固定 FWD，双向 SIM 按标志位判断。 EN: Whether the direction is declared by current INFO; L1 is FWD-only and a bidirectional SIM uses its capability flags."
+        if b is None or getattr(b, "info", None) is None:
+            return int(direction) == 1
+        info = b.info
+        if getattr(info, "bidir", None) is None:
+            return int(direction) == 1
+        try:
+            return bool(info.bidir.supports(int(direction)))
+        except Exception:
+            return int(direction) == 1
+
+    def _rate_limit_mhz(self, b, mode=None, direction=None):
+        "ZH: 按当前控制口、实际 INFO 的模式/方向上限取可用速率上限；缺少数据时返回 None（不臆造限制）。 EN: Allowed rate ceiling from the effective control port and actual INFO mode/direction limits; None when data is unavailable (no invented cap)."
+        if b is None:
+            return None
+        try:
+            port = self.engine._board_control_port(b)
+        except Exception:
+            port = None
+        info = getattr(port, "info", None) if port is not None else None
+        if info is None:
+            info = b.info
+        if info is None:
+            return None
+        md = int(mode if mode is not None else (self.mode_combo.currentData() or 2))
+        dr = int(direction if direction is not None else (self.dir_combo.currentData() or 1))
+        caps = []
+        for v in (getattr(info, "max_acq", 0), getattr(info, "max_port", 0)):
+            try:
+                if int(v) > 0:
+                    caps.append(int(v))
+            except Exception:
+                pass
+        if getattr(info, "bidir", None) is not None:
+            try:
+                lim = info.bidir.limit(md, dr)
+            except Exception:
+                lim = None
+            if not lim or int(lim) <= 0:
+                return 0
+            caps.append(int(lim))
+        elif getattr(info, "mode_table", ()):
+            lim = dict(info.mode_table).get(md, 0)
+            if not lim or int(lim) <= 0:
+                return 0
+            caps.append(int(lim))
+        return min(caps) if caps else None
 
     def _allowed_modes(self, b):
         "ZH: 当前接口（角色）实际通告当前方向的模式。\n\nEN: Modes the CURRENT interface (role) actually advertises for the current direction."
@@ -2781,6 +3616,10 @@ class MainWindow(QMainWindow):
             if idx >= 0:
                 self.mode_combo.setCurrentIndex(idx)
         self.mode_combo.blockSignals(False)
+        try:
+            self._refresh_rate_options(b)
+        except Exception:
+            pass
         if b is None:
             self.mode_combo.setToolTip(_tr("msg.9ea14bcae3fe"))
         else:
@@ -2809,11 +3648,15 @@ class MainWindow(QMainWindow):
         menu.addAction(_tr("msg.7213f5e85f60"), lambda: QGuiApplication.clipboard().setText(b.uid_hex))
         menu.addAction(_tr("msg.023cc368be53"), lambda: self.engine.request_info(key))
         menu.addAction(_tr("msg.aae3bfe02cd8"), lambda: self.engine.request_status(key))
+        menu.addAction(_tr("ui.board.context.view"), lambda: self._open_board_center(BC.profile_for_kind(BC.kind_for_board(b))))
         menu.addAction(_tr("msg.f5bbdeb58d5c"), lambda: self._device_help(b))
         menu.addAction(_tr("msg.f4e08d9207ff"), lambda: self._fw_for_board(b))
         if b.ports:
             menu.addSeparator()
-            menu.addAction(_tr("msg.2d96712d94ca"), lambda: self.engine.disconnect_board(key))
+            if getattr(b, "source", "") == "sim":
+                menu.addAction(_tr("ui.board.disconnect"), lambda k=key: self._boards_disconnect(k))
+            else:
+                menu.addAction(_tr("msg.2d96712d94ca"), lambda: self.engine.disconnect_board(key))
         menu.exec(self.tree.viewport().mapToGlobal(pos))
 
     def _device_help(self, b):
@@ -2861,10 +3704,305 @@ class MainWindow(QMainWindow):
         return made
 
     def _experience_offline(self):
-        self._add_sim_preset("l1_dual")
-        self._add_sim_preset("sim24")
+        """ZH: 进入板卡中心先选板；绝不自动添加任何模拟板。 EN: Open the board center to choose a board first; never adds simulators automatically."""
+        self._open_board_center()
+
+    def _open_board_center(self, profile_id=None):
+        """ZH: 唯一的选板入口：只打开/复用板卡中心页签，不创建设备、不切换目标、不发 START、不退出回放。 EN: Single board chooser entry: opens/reuses the Boards tab without creating devices, changing the target, sending START or leaving playback."""
+        if self._exit_new_work_locked():
+            return False
+        if isinstance(profile_id, str) and profile_id not in BC.BOARDS:
+            profile_id = None
+        self._boards_origin_page = self.page if self.page != PAGE_BOARDS else self._boards_origin_page
+        try:
+            self._set_page(PAGE_BOARDS)
+        except Exception:
+            return False
+        try:
+            self.board_center_page.select_profile(profile_id, show_detail=bool(profile_id))
+        except Exception:
+            pass
+        return True
+
+    def _view_current_board_intro(self):
+        """ZH: 从健康页等入口查看当前（或默认）板卡介绍；不切换目标、不创建设备。 EN: Open the current (or default) board introduction from Health and similar entries without changing the target or creating devices."""
+        b = self._current_board()
+        kind = BC.kind_for_board(b)
+        pid = BC.profile_for_kind(kind) if kind else None
+        self._open_board_center(pid)
+
+    def _boards_unique_uid(self) -> bytes:
+        """ZH: 新模拟实例使用新的 12 字节 UID，绝不复用工厂固定 UID 制造多份同型号实例。 EN: Every new simulator instance gets a fresh 12-byte UID; factory-fixed UIDs are never reused to create multiple same-model instances."""
+        used = {getattr(b, "uid_hex", "").upper() for b in self.engine.boards.values()}
+        for _ in range(16):
+            uid = uuid.uuid4().bytes[:12]
+            if uid.hex().upper() not in used:
+                return uid
+        return uuid.uuid4().bytes[:12]
+
+    def _boards_has_conflict(self) -> bool:
+        "ZH: 当前正在回放/演示或任一板卡有活动采集时，新连接不得悄悄覆盖目标或退出回放。 EN: With playback/demo open or any board actively capturing, a new connection must not silently replace the target or leave playback."
+        if self.demo is not None or self.recording is not None:
+            return True
+        for b in list(self.engine.boards.values()):
+            if getattr(b, "state", "") in ("capturing", "waiting_first", "starting", "stopping", "stop_unconfirmed"):
+                return True
+        return False
+
+    def _boards_cleanup_pending(self, pending: dict) -> None:
+        "ZH: 取消/失败时清理本次临时新增的板卡与端口（绝不触碰既有板卡）；停止轮询。 EN: Remove only the temporary board/ports created by this attempt on cancel/failure (never existing boards); stop polling."
+        if not pending:
+            return
+        timer = pending.get("timer")
+        if timer is not None:
+            try:
+                timer.stop(); timer.deleteLater()
+            except Exception:
+                pass
+        before_boards = pending.get("before_boards") or set()
+        before_ports = pending.get("before_ports") or set()
+        uid_hex = str(pending.get("uid_hex") or "").upper()
+        try:
+            for key in list(self.engine.boards.keys()):
+                if key not in before_boards and getattr(self.engine.boards.get(key), "uid_hex", "").upper() == uid_hex:
+                    try:
+                        self.engine.disconnect_board(key)
+                    except Exception:
+                        pass
+            for pid in list(self.engine.ports.keys()):
+                if pid in before_ports:
+                    continue
+                if len(pid) >= 2 and uid_hex and uid_hex[:8].lower() in str(pid).lower():
+                    try:
+                        self.engine.disconnect_port(pid)
+                    except Exception:
+                        pass
+            try:
+                sims = getattr(self.engine, "_sims", None)
+                if sims is not None and uid_hex:
+                    self.engine._sims = [vb for vb in sims if getattr(vb, "uid", b"").hex().upper() != uid_hex]
+            except Exception:
+                pass
+        finally:
+            self._boards_pending = None
+
+    def _boards_cancel_connect(self):
+        """ZH: 取消正在进行的模拟板握手并清理本次临时资源，不报错、不影响其他板。 EN: Cancel an in-flight simulator handshake, clean this attempt's temporary resources, and never disturb other boards."""
+        pending = self._boards_pending
+        if pending is None:
+            return False
+        self._boards_cleanup_pending(pending)
+        try:
+            self.board_center_page._last_error = ""
+            self.board_center_page.set_connecting(False)
+        except Exception:
+            pass
+        self.refresh()
+        return True
+
+    def _boards_end_pending(self, pending: dict) -> None:
+        "ZH: 握手成功后只停止轮询并释放本次请求，保留新实例。 EN: On handshake success stop polling and release this request while keeping the new instance."
+        if not pending:
+            return
+        timer = pending.get("timer")
+        if timer is not None:
+            try:
+                timer.stop(); timer.deleteLater()
+            except Exception:
+                pass
+        if self._boards_pending is pending:
+            self._boards_pending = None
+
+    def _boards_connect_from_center(self, kind: str, mode: str, *, force_new: bool = False) -> bool:
+        """ZH: 从板卡中心显式创建一款模拟板：唯一 UID、等待真实 INFO 握手、失败/超时清理；已完成连接默认定位，另建实例才新增。 EN: Explicitly create one simulator from Boards: fresh UID, real INFO handshake wait, cleanup on failure/timeout; existing connections are located unless another instance is explicitly requested."""
+        if self._exit_new_work_locked():
+            return False
+        if self._boards_pending is not None:
+            return False
+        pid = BC.profile_for_kind(kind)
+        if not pid:
+            return False
+        if not force_new:
+            existing = BC.matching_boards(self.engine, kind)
+            if existing:
+                self._boards_locate_from_center(kind, existing[0].key)
+                return True
+        conflict = self._boards_has_conflict()
+        before_boards = set(self.engine.boards.keys())
+        before_ports = set(self.engine.ports.keys())
+        uid = self._boards_unique_uid()
+        uid_hex = uid.hex().upper()
+        try:
+            if kind == "l1":
+                roles = {"usb1": (1,), "usb2": (2,), "dual": (1, 2)}.get(str(mode), (1,))
+                vb = simmod.make_l1(uid=uid, roles=roles)
+            elif kind == "sim32":
+                vb = simmod.make_bidir("32x32_interleaved", uid=uid)
+            else:
+                return False
+            self.engine.add_simulator(vb)
+        except Exception as exc:
+            try:
+                self.board_center_page.set_error(_tr("ui.board.error.generic", _0=str(exc)))
+            except Exception:
+                pass
+            self._log("ERROR", _tr("ui.board.title"), str(exc))
+            return False
+        timer = QTimer(self)
+        timer.setSingleShot(False)
+        timer.setInterval(40)
+        timer.timeout.connect(self._boards_poll_connect)
+        pending = {"kind": kind, "mode": str(mode), "uid": uid, "uid_hex": uid_hex,
+                   "before_boards": before_boards, "before_ports": before_ports, "conflict": conflict,
+                   "started": time.monotonic(), "timer": timer}
+        self._boards_pending = pending
+        timer.start()
+        try:
+            self.board_center_page._last_error = ""
+            self.board_center_page.set_connecting(True)
+        except Exception:
+            pass
+        return True
+
+    def _boards_poll_connect(self):
+        "ZH: 轮询本次新增实例的真实 INFO 握手；成功后才选中或给出切换选择，超时清理临时资源。 EN: Poll the real INFO handshake for the new instance; only select or ask after success; clean temporary resources on timeout."
+        pending = self._boards_pending
+        if pending is None:
+            return
+        found = None
+        for key, b in list(self.engine.boards.items()):
+            if key in pending["before_boards"]:
+                continue
+            if getattr(b, "uid_hex", "").upper() == pending["uid_hex"] and getattr(b, "info", None) is not None:
+                found = b
+                break
+        if found is None and time.monotonic() - pending["started"] > 6.0:
+            self._boards_cleanup_pending(pending)
+            try:
+                self.board_center_page.set_error(_tr("ui.board.error.timeout"))
+            except Exception:
+                pass
+            self.refresh()
+            self._log("WARN", _tr("ui.board.title"), _tr("ui.board.error.timeout"))
+            return
+        if found is None:
+            return
+        self._boards_end_pending(pending)
+        try:
+            self.board_center_page.set_connecting(False)
+        except Exception:
+            pass
+        self._boards_choice_key = None
+        self.refresh()
+        if pending.get("conflict"):
+            self._boards_choice_key = found.key
+            try:
+                self.board_center_page.show_switch_choice(found.key)
+            except Exception:
+                pass
+            self._log("INFO", _tr("ui.board.title"), _tr("ui.board.switch.prompt") + " " + self.engine.board_display(found))
+            return
+        self._boards_apply_target(found.key)
+
+    def _boards_disconnect(self, key: str) -> bool:
+        """ZH: 单独断开一块空闲模拟板并移除其临时记录；采集/录制/停止未确认中的板卡不得伪装已断开。 EN: Disconnect one idle simulator as a separate action and remove its temporary record; capturing/recording/stop-unconfirmed boards are never shown as disconnected."""
+        b = self.engine.boards.get(key)
+        if b is None or getattr(b, "source", "") != "sim":
+            return False
+        if getattr(b, "state", "") in ("capturing", "waiting_first", "starting", "stopping", "stop_unconfirmed"):
+            self._log("WARN", _tr("ui.board.disconnect"), _tr("ui.capture.stop_all_tip"))
+            return False
+        if getattr(b, "recorder", None) is not None:
+            return False
+        try:
+            self.engine.disconnect_board(key)
+        except Exception:
+            return False
+        if b.ports:
+            return False
+        try:
+            self.engine.boards.pop(key, None)
+            sims = getattr(self.engine, "_sims", None)
+            if sims is not None:
+                uh = getattr(b, "uid_hex", "").upper()
+                self.engine._sims = [vb for vb in sims if getattr(vb, "uid", b"").hex().upper() != uh]
+        except Exception:
+            pass
+        if self.selected_key == key:
+            rest = [k for k in self.engine.boards.keys() if k != key]
+            self.selected_key = rest[0] if rest else None
+            self._controls_key = self.selected_key
+            self._heat_key = None
+            self._qcounts = [0] * 5
+            try:
+                self.heat.set_data(None, 0, 0)
+            except Exception:
+                pass
+        self._tree_sig = None
+        try:
+            if self.board_center_page is not None:
+                self.board_center_page.refresh_state()
+        except Exception:
+            pass
+        self.refresh()
+        return True
+
+    def _boards_locate_from_center(self, kind: str, key: str) -> bool:
+        """ZH: 定位已连接实例：默认操作，不新建 UID。若当前在回放或有活动板，先明确询问切换/保留。 EN: Locate an already connected instance (default action, no new UID); when playback or an active board exists, ask before switching."""
+        if key not in self.engine.boards:
+            return False
+        if self._boards_has_conflict() and self.selected_key != key:
+            self._boards_choice_key = key
+            try:
+                self.board_center_page.show_switch_choice(key)
+            except Exception:
+                pass
+            return True
+        self._boards_apply_target(key)
+        return True
+
+    def _boards_choose_switch(self, key: str, switch: bool) -> None:
+        """ZH: 用户明确选择“切到新板”或“保留当前视图”；保留时不改目标、不退出回放。 EN: Explicit user choice of Switch or Keep; Keep changes neither target nor playback."""
+        self._boards_choice_key = None
+        if switch and key in self.engine.boards:
+            self._boards_apply_target(key)
+        else:
+            try:
+                self.board_center_page.refresh_state()
+            except Exception:
+                pass
+            self.refresh()
+
+    def _boards_apply_target(self, key: str):
+        """ZH: 选中新连接/已连接的模拟板，清空上一板热图派生显示，必要时展开侧栏并进入热图等待“开始仿真”；不自动发 START。 EN: Select the newly or already connected simulator, clear the previous board's derived heat state, expand the sidebar when space allows and open Heat waiting for Start; never sends START automatically."""
+        b = self.engine.boards.get(key)
+        if b is None:
+            return False
+        was_replay = self.demo is not None or self.recording is not None
+        if was_replay:
+            self._exit_replay()
+        # ZH: 先清空上一块板的显示，再切目标与页面，避免闪现旧帧或继承越界选点。 EN: Clear the previous board display before switching target/page so no old frame or out-of-range selection briefly appears.
+        self._heat_key = None
+        self._qcounts = [0] * 5
+        try:
+            self.heat.set_data(None, 0, 0)
+            self.heat.set_empty_grid(b.rows, b.cols, _tr("ui.board.waiting_start"))
+        except Exception:
+            pass
+        if self.selected_key != key:
+            self._select_board(key)
+        else:
+            self._controls_key = key
+            self._load_capture_controls(key)
+        if self.width() >= 900:
+            self._side_override = True
+            self._arrange()
+            self._sync_rail_checks()
+            self._sync_rail_hints()
         self._set_page(PAGE_HEAT)
-        self._log("INFO", _tr("msg.32486aa113e6"), _tr("msg.056a0e75b598"))
+        self.refresh()
+        self._log("INFO", _tr("ui.board.title"), f"{self.engine.board_display(b)} · {_tr('ui.board.connected_idle')} · {_tr('ui.board.waiting_start')}")
+        return True
 
     def open_demo_named(self, fn):
         path = resources.examples_dir() / fn
@@ -2908,8 +4046,18 @@ class MainWindow(QMainWindow):
                 self._board_view_state[key] = dict(st)
             self._restore_board_view_state(key)
 
+    def _close_recording_handle(self):
+        "ZH: 关闭旧记录视图持有的 frames.bin 句柄，避免切换/退出后文件仍被占用。 EN: Close the frames.bin handle held by the old recording view so files are not left locked after switching or exit."
+        rec = getattr(self, "recording", None)
+        if rec is not None and hasattr(rec, "close"):
+            try:
+                rec.close()
+            except Exception:
+                pass
+
     def _load_demo(self, d):
         self._snapshot_live_view_for_media()
+        self._close_recording_handle()
         self.recording = None
         self.demo = d
         self.demo_session_i = 0
@@ -2943,6 +4091,7 @@ class MainWindow(QMainWindow):
     def _exit_replay(self):
         had_media = self.demo is not None or self.recording is not None
         self.demo = None
+        self._close_recording_handle()
         self.recording = None
         self.replay_playing = False
         try:
@@ -3186,44 +4335,225 @@ class MainWindow(QMainWindow):
             self._log("WARN", _tr("msg.c3f8933d77a3"), _tr("msg.20f7c8b5779e"))
             return
         mode = int(self.mode_combo.currentData() or 2)
-        mhz = int(self.rate_combo.currentData() or 500000)
         single = self.single_check.isChecked()
         direction = int(self.dir_combo.currentData() or 1)
         res = self._resolve_device(b)
         if not res or not res.get("ok"):
             self._log("WARN", _tr("ui.update.title"), _tr("ui.update.readonly", _0=self._component_reason_text(self._component_reason_code(res))))
             return
+        rate_ok, mhz, rate_err = self._rate_editor_start_value()
+        if not rate_ok:
+            self._log("WARN", _tr("ui.rate.label"), rate_err or _tr("ui.rate.error.format"))
+            try:
+                self.sb_state.setText(rate_err or _tr("ui.rate.error.format"))
+            except Exception:
+                pass
+            return
         self._save_capture_controls(b.key)
-        ok, msg = self.engine.start_capture(b.key, mode=mode, single=single, mhz=mhz, direction=direction)
+        try:
+            self._geometry_for_b(b, prefer_applied=True)
+        except Exception as exc:
+            self._log("WARN", _tr("ui.wiring.title"), str(exc))
+            try:
+                self.sb_state.setText(str(exc))
+            except Exception:
+                pass
+            return
+        ok, msg = self.engine.start_capture(b.key, mode=mode, single=single, mhz=int(mhz or 0), direction=direction)
         if not ok:
             self._log("WARN", _tr("msg.c3f8933d77a3"), _tr("msg.fbe9f209d3f4") + msg)
 
     def _toggle_record(self):
+        """ZH: 任务07：开始录制只创建私有草稿；结束录制只停止写入并生成待保存草稿（继续采集），由保存面板决定正式位置。 EN: Task 07: Start recording creates only a private draft; ending recording stops writing and produces a pending draft (capture continues), letting the save panel decide the formal location."""
         if self._exit_new_work_locked():
             return
         b = self._current_board()
         if b is None:
             return
-        if b.recorder is not None:
-            ok, path = self.engine.stop_recording(b.key)
-            if ok:
-                self._log("INFO", _tr("msg.9058a1c2c59e"), _tr("msg.90d4441ba76d", _0=path))
+        if b.recorder is not None or b.key in self._active_recording_drafts:
+            if b.key not in self._active_recording_drafts:
+                # ZH: 兼容经 engine.start_recording(directory=...) 直接启动的旧/测试流程：只结束该写入器，不伪造库草稿。 EN: Legacy/test flows that started via engine.start_recording(directory=...) directly only close that writer; no fake draft is invented.
+                ok, path = self.engine.stop_recording(b.key)
+                if ok:
+                    self._log("INFO", _tr("msg.9058a1c2c59e"), _tr("msg.90d4441ba76d", _0=path))
+                return
+            self._finalize_active_recording(b.key, show_panel=True, reason=_tr("msg.c8bbdf43ddec"))
+            return
+        if b.session is None or not b.session.active:
+            self._log("WARN", _tr("msg.9058a1c2c59e"), _tr("msg.9a50cde521bd"))
+            return
+        res = self._resolve_device(b)
+        if not res or not res.get("ok"):
+            self._log("WARN", _tr("msg.9058a1c2c59e"), _tr("ui.update.readonly", _0=self._component_reason_text(self._component_reason_code(res))))
+            return
+        if self.recording_store is None:
+            self._log("ERROR", _tr("msg.9058a1c2c59e"), "recording store unavailable")
+            return
+        draft = None
+        try:
+            hint = RS.suggest_recording_name(b, b.session, rows=b.rows, cols=b.cols)
+            draft = self.recording_store.begin_draft(board=b, session=b.session, name_hint=hint, rows=b.rows, cols=b.cols)
+            ok, path = self.engine.start_recording(b.key, directory=draft.directory)
+            if not ok:
+                try:
+                    self.recording_store.discard_draft(draft.draft_id, confirm=True)
+                except Exception:
+                    pass
+                self._log("ERROR", _tr("msg.9058a1c2c59e"), str(path))
+                return
+            rw = b.recorder
+            try:
+                self.recording_store.bind_writer(draft.draft_id, rw)
+            except Exception:
+                pass
+            self._active_recording_drafts[b.key] = {"draft_id": draft.draft_id, "writer": rw, "board_key": b.key}
+            self._log("INFO", _tr("msg.9058a1c2c59e"), _tr("ui.rec.save.staging"))
+            self.rec_msg.setText(_tr("ui.rec.save.staging"))
+            self.refresh()
+        except Exception as exc:
+            if draft is not None:
+                try:
+                    self.recording_store.discard_draft(draft.draft_id, confirm=True)
+                except Exception:
+                    pass
+            self._log("ERROR", _tr("msg.9058a1c2c59e"), type(exc).__name__ + ": " + str(exc))
+            self.rec_msg.setText(type(exc).__name__ + ": " + str(exc))
+
+    def _finalize_active_recording(self, key: str, *, show_panel: bool = True, reason: str = "", abnormal: bool = False, wait_close: bool = True):
+        """ZH: 结束某板的写入并整理为待保存草稿；绝不在此时发布正式记录或加入最近列表。 EN: End one board's writing and organize a pending draft; never publishes a formal record or adds Recent here."""
+        entry = self._active_recording_drafts.pop(key, None)
+        if entry is None:
+            return None
+        b = self.engine.boards.get(key)
+        rw = entry.get("writer") or (b.recorder if b is not None else None)
+        draft_id = str(entry.get("draft_id") or "")
+        if b is not None and getattr(b, "recorder", None) is not None:
+            try:
+                self.engine.stop_recording(key)
+            except Exception:
+                pass
+        if rw is not None and not getattr(rw, "closed", False):
+            try:
+                rw.close(reason or _tr("msg.c8bbdf43ddec"))
+            except Exception:
+                pass
+        store = self.recording_store
+        if store is None or not draft_id:
+            return None
+        try:
+            if abnormal:
+                res = store.mark_interrupted(draft_id, writer=rw, reason=reason or "interrupted")
+            else:
+                res = store.finalize_draft(draft_id, writer=rw, reason=reason or _tr("msg.c8bbdf43ddec"))
+        except Exception as exc:
+            self._log("ERROR", _tr("msg.9058a1c2c59e"), "finalize draft: " + type(exc).__name__ + ": " + str(exc))
+            return None
+        state = str(getattr(res, "state", "") or "")
+        try:
+            if state == RS.STATE_EMPTY:
+                self.rec_msg.setText(_tr("ui.rec.save.empty"))
+                self._log("INFO", _tr("ui.rec.save.title"), _tr("ui.rec.save.empty"))
+                try:
+                    store.discard_draft(draft_id, confirm=True)
+                except Exception:
+                    pass
+            elif state in (RS.STATE_READY, RS.STATE_INTERRUPTED):
+                self.rec_msg.setText(_tr("ui.rec.save.title") + " · " + draft_id)
+                self._log("INFO", _tr("ui.rec.save.title"), draft_id)
+            else:
+                self._log("WARN", _tr("ui.rec.save.title"), state + " · " + str(getattr(res, "message", "") or ""))
+        except Exception:
+            pass
+        try:
+            self._refresh_recent_records()
+        except Exception:
+            pass
+        if show_panel and state in (RS.STATE_READY, RS.STATE_INTERRUPTED) and not getattr(self, "_closed", False) and not getattr(self, "_install_exit_in_progress", False):
+            QTimer.singleShot(0, lambda d=draft_id: self._show_save_panel(d))
+        return res
+
+    def _poll_recording_drafts(self) -> None:
+        """ZH: 轮询已结束/中断的活跃草稿并整理，等待用户决策；不在退出安装流程中弹保存面板。 EN: Poll active drafts whose writer ended or was interrupted and organize them for user decision; never opens a save panel during install exit."""
+        if getattr(self, "_recording_pending_poll", False):
+            return
+        active = getattr(self, "_active_recording_drafts", None)
+        if not active:
+            return
+        self._recording_pending_poll = True
+        try:
+            for key, entry in list(active.items()):
+                b = self.engine.boards.get(key)
+                rw = entry.get("writer")
+                ended = bool(b is None or getattr(b, "recorder", None) is None or getattr(rw, "closed", False))
+                if not ended:
+                    continue
+                abnormal = bool(b is None or getattr(b, "state", "") in ("disconnected", "lost") or getattr(rw, "error", None) or getattr(rw, "overflow", False))
+                self._finalize_active_recording(key, show_panel=not getattr(self, "_install_exit_in_progress", False), reason=(getattr(b, "last_stop_reason", "") if b is not None else "lost") or "interrupted", abnormal=abnormal)
+        finally:
+            self._recording_pending_poll = False
+
+    def _show_save_panel(self, draft_id: str):
+        """ZH: 打开/复用“保存本次录制？”轻量非模态面板；不会同时弹出第二个模态框。 EN: Open/reuse the lightweight non-modal Save this recording panel; never shows a second modal dialog."""
+        if self.recording_store is None or not draft_id:
+            return None
+        old = self._save_panels.get(draft_id)
+        try:
+            if old is not None and old.isVisible():
+                old.raise_(); old.activateWindow(); return old
+        except Exception:
+            pass
+        try:
+            panel = SaveRecordingPanel(self, self.recording_store, draft_id)
+            self._save_panels[draft_id] = panel
+            panel.show()
+            panel.raise_()
+            return panel
+        except Exception as exc:
+            self._log("ERROR", _tr("ui.rec.save.title"), type(exc).__name__ + ": " + str(exc))
+            return None
+
+    def _on_recording_saved(self, draft_id: str, res, remember: bool = True) -> None:
+        self._last_recording_save = res
+        try:
+            self.rec_msg.setText(_tr("ui.rec.save.saved", _0=res.target_path))
+        except Exception:
+            pass
+        if getattr(res, "status", "") == "saved_index_pending" or getattr(res, "index_pending", False):
+            self._log("WARN", _tr("ui.rec.save.title"), _tr("ui.rec.save.index_pending", _0=getattr(res, "index_error", "") or "?", _1=getattr(res, "target_path", "")))
         else:
-            if b.session is None or not b.session.active:
-                self._log("WARN", _tr("msg.9058a1c2c59e"), _tr("msg.9a50cde521bd"))
-                return
-            res = self._resolve_device(b)
-            if not res or not res.get("ok"):
-                self._log("WARN", _tr("msg.9058a1c2c59e"), _tr("ui.update.readonly", _0=self._component_reason_text(self._component_reason_code(res))))
-                return
-            ok, path = self.engine.start_recording(b.key)
-            if ok:
-                self._log("INFO", _tr("msg.9058a1c2c59e"), _tr("msg.041344254b0b", _0=path))
+            self._log("INFO", _tr("ui.rec.save.title"), _tr("ui.rec.save.saved", _0=getattr(res, "target_path", "")))
+        try:
+            settings = self.settings
+            remember_on = str(settings.value("record/remember_parent", "0")).lower() in ("1", "true", "yes")
+            if remember and remember_on and getattr(res, "target_path", ""):
+                settings.setValue("record/save_parent", str(Path(res.target_path).parent))
+                settings.sync()
+        except Exception:
+            pass
+        self._refresh_recent_records()
+
+    def _on_recording_discarded(self, draft_id: str, res) -> None:
+        self._log("INFO", _tr("ui.rec.save.title"), _tr("ui.rec.save.discard_ok"))
+        self.rec_msg.setText(_tr("ui.rec.save.discard_ok"))
+        self._refresh_recent_records()
+
+    def _on_recording_panel_closed(self, draft_id: str, outcome: str) -> None:
+        panel = self._save_panels.pop(draft_id, None)
+        if panel is not None:
+            try:
+                panel.deleteLater()
+            except Exception:
+                pass
+        self._refresh_recent_records()
 
     def _heat_cell_changed(self, r, c):
         b = self._current_board()
         if b is not None and b.latest_codes is not None:
-            b.selected_index = r * b.cols + c
+            try:
+                geo = self._geometry_for_b(b, view=self._replay_view())
+                b.selected_index = geo.board_flat_index(r + 1, c + 1) if geo is not None else r * b.cols + c
+            except Exception:
+                b.selected_index = r * b.cols + c
         self.refresh()
 
     def _request_status(self):
@@ -3369,8 +4699,18 @@ class MainWindow(QMainWindow):
         if curve.n > 8:
             lines.append("  …")
         self.cal_detail.setPlainText("\n".join(lines))
+        try:
+            if hasattr(self, "sensor_library_panel"):
+                self.sensor_library_panel.binding_card.refresh()
+        except Exception:
+            pass
 
     def _import_calibration_path(self, path):
+        b_cur = self._current_board()
+        if self.recording is not None or self.demo is not None or (b_cur is not None and getattr(b_cur, "recorder", None) is not None):
+            self.cal_msg.setText(_tr("ui.sensor_lib.lock_recording") if (b_cur is not None and getattr(b_cur, "recorder", None) is not None) else _tr("ui.sensor_lib.lock_replay"))
+            self._log("WARN", _tr("msg.a2ae3ee8e5d2"), self.cal_msg.text())
+            return False
         try:
             imp = calib.parse_calibration(path)
         except Exception as exc:
@@ -3392,6 +4732,10 @@ class MainWindow(QMainWindow):
         return True
 
     def _clear_curve(self):
+        b_cur = self._current_board()
+        if self.recording is not None or self.demo is not None or (b_cur is not None and getattr(b_cur, "recorder", None) is not None):
+            self.cal_msg.setText(_tr("ui.sensor_lib.lock_recording") if (b_cur is not None and getattr(b_cur, "recorder", None) is not None) else _tr("ui.sensor_lib.lock_replay"))
+            return
         if self.selected_key:
             self.engine.set_calibration(self.selected_key, None)
         self.curve = None
@@ -3401,7 +4745,11 @@ class MainWindow(QMainWindow):
 
     def _cal_method_changed(self, *a):
         # Changing the method updates only the selected board's live binding. | ZH: 更改方法只会更新所选板的实时绑定。
+        b_cur = self._current_board()
         if self.recording is not None or self.demo is not None or not self.selected_key:
+            return
+        if b_cur is not None and getattr(b_cur, "recorder", None) is not None:
+            self.cal_msg.setText(_tr("ui.sensor_lib.lock_recording"))
             return
         snap = self.engine.calibrations.get(self.selected_key)
         if snap:
@@ -3422,7 +4770,7 @@ class MainWindow(QMainWindow):
             calib.save_curve_csv(curve, p)
             self._log("INFO", _tr("msg.a2ae3ee8e5d2"), _tr("msg.cf7109acbec8", _0=p))
 
-    def _current_pressure(self, code, ohm):
+    def _current_pressure(self, code, ohm, point=None):
         snap = self._active_calibration_snapshot()
         if not snap:
             return _tr("msg.c2a8705381df")
@@ -3430,6 +4778,32 @@ class MainWindow(QMainWindow):
             return _tr("msg.dd5f168e096e")
         if code > r16.MAX_CODE:
             return _tr("msg.baebe35dcbf8")
+        # 12 临时调零：只对派生压力减偏移（逐点优先/全局兜底）；原始电阻、曲线、R₀ 不变，未启用时退回原曲线路径。
+        # 12 temporary tare: subtract offset from derived pressure only (per-point first, global fallback); raw R/curve/R0 unchanged; fall back when inactive.
+        try:
+            import arrayreader.sensor_profiles as SP
+            psnap = None
+            replay = False
+            if self.recording is not None:
+                psnap = (self.recording.manifest or {}).get("sensor_profile")
+                replay = True
+            elif self.demo is None and self.selected_key:
+                _bb = self.engine.boards.get(self.selected_key)
+                psnap = getattr(_bb, "sensor_profile_snapshot", None) if _bb is not None else None
+            if isinstance(psnap, dict) and psnap and psnap.get("curve"):
+                tare = psnap.get("tare") if isinstance(psnap.get("tare"), dict) else {}
+                if tare.get("active"):
+                    v, _reason = SP.snapshot_pressure(psnap, float(ohm), point=point, apply_tare=True)
+                    if v is not None:
+                        cmeta = psnap.get("curve") or {}
+                        prof = psnap.get("profile") or {}
+                        if replay:
+                            tag = _tr("msg.2f1b6529ec6b")
+                        else:
+                            tag = f"{prof.get('short_code') or cmeta.get('sensor_id', '?')} / {cmeta.get('version', '?')}"
+                        return _tr("msg.4558a1c7e110", _0=v, _1=cmeta.get("unit_p", "kPa"), _2=tag)
+        except Exception:
+            pass
         curve = self._curve_from_snapshot(snap)
         if curve is None:
             return _tr("msg.c2a8705381df")
@@ -3536,6 +4910,7 @@ class MainWindow(QMainWindow):
                     self.selected_key = boards[0].key if boards else None
             b = self.engine.boards.get(self.selected_key) if self.selected_key else None
             self._refresh_log()
+            self._poll_recording_drafts()
             self._sync_component_state()
             self._refresh_tree(boards)
             self._refresh_top(b)
@@ -3569,6 +4944,8 @@ class MainWindow(QMainWindow):
                 self._refresh_diag(b)
             elif self.page == PAGE_FW:
                 self._refresh_fw_view()
+            elif self.page == PAGE_BOARDS:
+                self.board_center_page.refresh_state()
             elif self.page == -1:
                 self._update_empty_workspace(b)
             self._refresh_statusbar(b)
@@ -3603,7 +4980,7 @@ class MainWindow(QMainWindow):
         for b in boards:
             vd = self._version_decision(b)
             cs = self.engine.calibrations.get(b.key) or {}
-            sig.append((b.key, b.info_serial, b.state, vd.text, len(b.ports), b.conflict,
+            sig.append((b.key, b.info_serial, b.state, b.source, vd.text, len(b.ports), b.conflict,
                         b.last_error, len(b.temps), tuple(sorted((r, t.effective_status(time.monotonic()))
                                                                   for r, t in b.temps.items())),
                         cs.get("sensor_id"), cs.get("version"), cs.get("method")))
@@ -3618,7 +4995,12 @@ class MainWindow(QMainWindow):
         for b in boards:
             vd = self._version_decision(b)
             info = b.info
-            line1 = f"{self.engine.board_display(b)} · {STATE_CN.get(b.state, b.state)}"
+            if getattr(b, "source", "") == "sim":
+                # ZH: 设备树实例分组明确显示“模拟 · 已连接 · 状态”。 EN: Simulator instance group explicitly shows “Simulated · Connected · state”.
+                st_txt = _tr("ui.board.state.idle") if b.state == "idle" else STATE_CN.get(b.state, b.state)
+                line1 = f"{self.engine.board_display(b)} · {_tr('ui.board.source.sim')} · {_tr('ui.board.tree.connected')} · {st_txt}"
+            else:
+                line1 = f"{self.engine.board_display(b)} · {STATE_CN.get(b.state, b.state)}"
             if b.conflict:
                 line1 += _tr("msg.e68472657ae0")
             line2 = vd.text
@@ -3705,6 +5087,14 @@ class MainWindow(QMainWindow):
         replay = self.demo is not None or self.recording is not None
         board_ready = (b is not None and b.info is not None and bool(getattr(b, "controllable", False))
                        and not b.readonly_reason and not b.conflict)
+        try:
+            self._sync_rate_editor(b)
+        except Exception:
+            pass
+        try:
+            self._sync_wiring_sidebar()
+        except Exception:
+            pass
         main_enabled = False
         if replay:
             if busy:
@@ -3748,7 +5138,11 @@ class MainWindow(QMainWindow):
                 why = b.readonly_reason or b.conflict or self._component_reason_text(self._component_reason_code(self._resolve_device(b)))
                 mtip = _tr("ui.controls.start.disabled.readonly", _0=why)
             else:
-                main_enabled = True; mtip = _tr("msg.3d1d2d6aefc5")
+                rate_state = self.rate_editor.state_snapshot() if hasattr(self, "rate_editor") else {}
+                if hasattr(self, "rate_editor") and not self.rate_editor.can_start():
+                    mtip = rate_state.get("error_text") or rate_state.get("state_text") or _tr("ui.rate.error.format")
+                else:
+                    main_enabled = True; mtip = _tr("msg.3d1d2d6aefc5")
         self.main_btn.setEnabled(bool(main_enabled and not self._install_exit_in_progress))
         self.main_btn.setToolTip(mtip)
         self.main_btn.setAccessibleName(mtip or self.main_btn.text())
@@ -3793,9 +5187,31 @@ class MainWindow(QMainWindow):
         self.dir_combo.setToolTip(dtip)
         self.dir_combo.setAccessibleName(dtip)
         settings_enabled = (not replay) and (not busy) and board_ready
+        try:
+            if hasattr(self, "capture_section_label"):
+                if b is None:
+                    ttl = _tr("msg.c67aa9f06d5c")
+                else:
+                    iface = ""
+                    try:
+                        iface = BC.connection_label(b) or ""
+                    except Exception:
+                        iface = ""
+                    if not iface or iface == "—":
+                        try:
+                            port = self.engine._board_control_port(b)
+                            iface = (getattr(port, "id", "") if port is not None else "") or "—"
+                        except Exception:
+                            iface = "—"
+                    ttl = _tr("ui.rate.settings_title", _0=self.engine.board_display(b),
+                              _1=_tr("ui.board.source.sim") if getattr(b, "source", "") == "sim" else _tr("ui.board.source.real"), _2=iface)
+                if self.capture_section_label.text() != ttl:
+                    self.capture_section_label.setText(ttl)
+                    self.capture_section_label.setToolTip(ttl)
+        except Exception:
+            pass
         self.single_check.setEnabled(settings_enabled)
         self.mode_combo.setEnabled(settings_enabled)
-        self.rate_combo.setEnabled(settings_enabled)
         if replay:
             stip = _tr("ui.controls.rate.disabled.replay")
         elif busy:
@@ -3810,7 +5226,9 @@ class MainWindow(QMainWindow):
         else:
             stip = ""
         self._refresh_mode_options(b)
-        for w in (self.single_check, self.mode_combo, self.rate_combo):
+        # 09：整帧率由 RateEditor 自己渲染原因/错误/上限；采集中仍可编辑待应用值（调整帧率…），因此不再按 busy 禁用。
+        self._sync_rate_editor(b)
+        for w in (self.single_check, self.mode_combo):
             w.setToolTip(stip)
             w.setAccessibleName(stip or w.currentText() if hasattr(w, "currentText") else stip or w.text())
 
@@ -3879,19 +5297,36 @@ class MainWindow(QMainWindow):
             s = b.session
             if s is not None and s.active:
                 self.sb_items["mode"].setText(f"{P.MODE_NAMES.get(s.mode, '—')} · "
-                                              f"{_tr("msg.6fe4ab9915ff") if s.single else str(round(s.mhz_ack / 1000, 1)) + ' Hz'}")
-                self.sb_items["request"].setText(_tr("msg.86a42d1ce900") + (_tr("msg.6fe4ab9915ff") if s.single else f"{s.mhz_req / 1000:g} Hz"))
-                self.sb_items["rate"].setText(_tr("msg.1cef5845c140") + (_tr("msg.6fe4ab9915ff") if s.single else f"{s.mhz_ack / 1000:g} Hz"))
+                                              f"{_tr("msg.6fe4ab9915ff") if s.single else RC.format_mhz(s.mhz_ack) + ' Hz'}")
+                self.sb_items["request"].setText(_tr("msg.86a42d1ce900") + (_tr("msg.6fe4ab9915ff") if s.single else RC.format_mhz(s.mhz_req) + " Hz"))
+                self.sb_items["rate"].setText(_tr("msg.1cef5845c140") + (_tr("msg.6fe4ab9915ff") if s.single else RC.format_mhz(s.mhz_ack) + " Hz"))
             else:
                 # Follow the current selection for the idle hint (never hard-code P2). | ZH: 遵循空闲提示的当前选择（切勿硬编码 P2）。
                 md = self.mode_combo.currentData()
                 self.sb_items["mode"].setText((P.MODE_NAMES.get(md, str(md)) if md is not None
                                                 else "—") + _tr("msg.b72f90a8e8a3"))
-                req_hz = int(self.rate_combo.currentData() or 0)
+                req_mhz = 0
+                try:
+                    req_mhz = self.rate_editor.current_mhz() or self.rate_editor.confirmed_mhz() or self.rate_editor.parsed_mhz() or 0
+                except Exception:
+                    req_mhz = 0
                 self.sb_items["request"].setText(_tr("msg.86a42d1ce900") + (_tr("msg.6fe4ab9915ff") if self.single_check.isChecked()
-                                                         else f"{req_hz / 1000:g} Hz"))
+                                                         else (RC.format_mhz(int(req_mhz)) + " Hz" if req_mhz else "—")))
                 self.sb_items["rate"].setText(_tr("msg.1d6913cbb1cc"))
-            self.sb_items["recv"].setText(_tr("msg.6072568db0b1", _0=len(b.rate_times)))
+            recv_text = _tr("msg.6072568db0b1", _0=len(b.rate_times))
+            try:
+                if s is not None and s.active and not s.single:
+                    rstats = self.engine.rate_stats(b.key)
+                    if rstats.get("low_rate"):
+                        if rstats.get("waiting_next_frame"):
+                            since_txt = RC.format_since(rstats.get("since_last_frame_s"))
+                            recv_text = _tr("ui.rate.stats.waiting_next", _0=since_txt) + " · " + _tr("msg.6072568db0b1", _0=len(b.rate_times))
+                        elif rstats.get("estimated_hz") is not None:
+                            recv_text = _tr("ui.rate.stats.estimated", _0=f"{float(rstats.get('estimated_hz')):.3f}",
+                                              _1=int(rstats.get("frame_intervals") or 0), _2=f"{float(rstats.get('spans_observed') or 0):.1f}") + " · " + _tr("msg.6072568db0b1", _0=len(b.rate_times))
+            except Exception:
+                pass
+            self.sb_items["recv"].setText(recv_text)
             self.sb_items["draw"].setText(_tr("msg.e7b1b87a9047", _0=self._draw_rate()))
             self.sb_items["gap"].setText(_tr("msg.b85f07554570", _0=b.gaps_total))
             self.sb_items["record"].setText((_tr("msg.6cbce4c95d34") + str(b.recorder.n)) if b.recorder is not None
@@ -3975,10 +5410,156 @@ class MainWindow(QMainWindow):
                     "label": _tr("msg.4f0637adba1f"), "info": None, "index": i}
         return None
 
+    # ------------------------------------------------------------------ wiring geometry (tasks 10/13) | ZH: 接线/小阵列几何（任务10/13）
+    def _geometry_for_b(self, b, *, view=None, prefer_applied=False):
+        "ZH: 当前显示/导出几何：回放只认记录快照；实时优先当前/上次会话冻结的 wiring_active，空闲无帧时可用已应用映射；无映射即板端恒等。 EN: Display/export geometry: replay uses the recorded snapshot only; live prefers the session-frozen wiring_active and may use applied mapping when idle without frames; no mapping means board identity."
+        if view is not None:
+            if view.get("kind") == "record" and self.recording is not None:
+                return AG.geometry_for_record(self.recording)
+            return AG.identity_geometry(int(view.get("rows") or 0), int(view.get("cols") or 0))
+        if b is None:
+            return None
+        info = getattr(b, "info", None)
+        active = getattr(b, "wiring_active", None)
+        applied_obj = getattr(b, "wiring_map_applied", None)
+        applied = None
+        try:
+            applied = applied_obj.snapshot() if applied_obj is not None and hasattr(applied_obj, "snapshot") else None
+        except Exception:
+            applied = None
+        mapping = active
+        has_frame = getattr(b, "latest_codes", None) is not None
+        sess_active = bool(getattr(getattr(b, "session", None), "active", False))
+        if mapping is None and (prefer_applied or applied is not None and (not has_frame and not sess_active)):
+            mapping = applied
+        # ZH: 显示/导出所用几何的样片尺寸由“当前生效映射自身”决定；没有映射时只以活动档案尺寸作为期望值（尺寸不同则要求先配置映射）。
+        # EN: The sensor size for display/export geometry follows the mapping actually in effect; without a mapping only the active profile size is expected (a different size requires mapping first).
+        sensor_pair = None
+        if isinstance(mapping, dict):
+            mr, mc = mapping.get("sensor_rows"), mapping.get("sensor_cols")
+            if mr and mc:
+                try:
+                    sensor_pair = (int(mr), int(mc))
+                except Exception:
+                    sensor_pair = None
+        if sensor_pair is None:
+            sensor_pair = self._profile_sensor_size_for_b(b)
+        if mapping is None and sensor_pair is not None and info is not None and sensor_pair != (int(info.rows), int(info.cols)):
+            return AG.geometry_for_sensor(info, sensor_pair[0], sensor_pair[1], None)
+        return AG.geometry_for_board(info, mapping, expected_sensor=sensor_pair)
+
+    def _record_geometry(self):
+        try:
+            return AG.geometry_for_record(self.recording) if self.recording is not None else None
+        except Exception:
+            return None
+
+    def _current_geometry_error(self, b=None, view=None):
+        try:
+            self._geometry_for_b(b, view=view)
+            return ""
+        except Exception as exc:
+            return str(exc)
+
+    def _csv_export_mapping_for(self, key=""):
+        "ZH: 提供当前板/当前帧的几何快照给 CSV 向导（不修改源）。 EN: Supply geometry snapshot of the current board/frame to the CSV wizard (read-only)."
+        try:
+            b = self.engine.boards.get(key) if key else self._current_board()
+            geo = self._geometry_for_b(b)
+            return geo.to_snapshot() if geo is not None else None
+        except Exception:
+            return None
+
+    def csv_export_current_frame_error(self, key=""):
+        "ZH: 当前帧 CSV 导出前的一致性核对（修复 P0）：末帧属于上一会话快照时，若当前样片/配置已变化（尺寸或同尺寸乱序映射）必须明确报错，禁止静默用错映射导出。 EN: Consistency check before current-frame CSV export (P0 repair): when the last frame belongs to a previous session snapshot and the configured profile/mapping has changed (size or same-size reordered mapping), return an explicit error instead of silently exporting with the wrong mapping."
+        try:
+            b = self.engine.boards.get(key) if key else self._current_board()
+            if b is None or getattr(b, "info", None) is None or getattr(b, "latest_codes", None) is None:
+                return ""
+            from .mainwindow_wiring_host import _mapping_from_board
+            from .. import array_geometry as AG
+            info = b.info
+            active = getattr(b, "wiring_active", None)
+            active = copy.deepcopy(active) if isinstance(active, dict) and active else None
+            ams = None
+            if active is not None:
+                ar, ac = active.get("sensor_rows"), active.get("sensor_cols")
+                if ar and ac:
+                    ams = (int(ar), int(ac))
+            active_geo = AG.geometry_for_board(info, active, expected_sensor=ams)
+            profile = getattr(b, "sensor_profile_snapshot", None)
+            profile = profile if isinstance(profile, dict) and profile else None
+            profile_size = self._profile_sensor_size_for_b(b) if profile is not None else None
+            obj = _mapping_from_board(b)
+            cfg_map = obj.snapshot() if obj is not None and hasattr(obj, "snapshot") else (obj if isinstance(obj, dict) else None)
+            if profile is not None and profile_size is not None:
+                if cfg_map is not None:
+                    cms = (cfg_map.get("sensor_rows"), cfg_map.get("sensor_cols"))
+                    cfg_geo = AG.geometry_for_board(info, cfg_map, expected_sensor=(profile_size or cms))
+                else:
+                    cfg_geo = AG.geometry_for_board(info, None, expected_sensor=profile_size)
+            else:
+                cms = None
+                if isinstance(cfg_map, dict):
+                    cr, cc = cfg_map.get("sensor_rows"), cfg_map.get("sensor_cols")
+                    if cr and cc:
+                        cms = (int(cr), int(cc))
+                cfg_geo = AG.geometry_for_board(info, cfg_map, expected_sensor=cms)
+            if getattr(active_geo, "fingerprint", None) != getattr(cfg_geo, "fingerprint", None):
+                a_desc = f"{active_geo.sensor_rows}×{active_geo.sensor_cols} ({getattr(active_geo, 'fingerprint', '')[:18]})"
+                c_desc = f"{cfg_geo.sensor_rows}×{cfg_geo.sensor_cols} ({getattr(cfg_geo, 'fingerprint', '')[:18]})"
+                return _tr("ui.wiring.error.export_stale_frame", _0=a_desc, _1=c_desc)
+            return ""
+        except Exception as exc:
+            return _tr("ui.wiring.error.export_conflict", _0=str(exc))
+
     def _refresh_heat(self, b):
+        # ZH: 模拟板状态行、可见开始入口、等待占位与停止末帧标注只读真实状态；不发 START、不显示假帧率。 EN: Simulator status line, visible Start entry, waiting placeholder and stopped-last-frame label read real state only; never send START or show a fake frame rate.
+        sim = b is not None and getattr(b, "source", "") == "sim"
+        replay_now = self.demo is not None or self.recording is not None
+        try:
+            ready = bool(sim and b.info is not None and getattr(b, "controllable", False) and not b.readonly_reason and not b.conflict)
+            self.hm_sim_start_btn.setVisible(bool(sim and not replay_now and getattr(b, "state", "") == "idle"))
+            self.hm_sim_start_btn.setEnabled(bool(sim and ready and getattr(b, "state", "") == "idle" and not self._install_exit_in_progress and not self._exit_new_work_locked()))
+            if sim and getattr(b, "state", "") != "idle":
+                self.hm_sim_start_btn.setToolTip(_tr("ui.controls.settings.disabled.capturing") if b.state in ("capturing", "waiting_first", "starting", "stopping", "stop_unconfirmed") else _tr("ui.board.start_tip"))
+            else:
+                self.hm_sim_start_btn.setToolTip(_tr("ui.board.start_tip") if ready else _tr("ui.controls.start.disabled.await_info"))
+            info_text = self._heat_sim_info_text(b, self._replay_view())
+            bg_sims = [x for x in list(self.engine.boards.values()) if getattr(x, "source", "") == "sim" and getattr(x, "state", "") in ("capturing", "waiting_first", "starting", "stopping", "stop_unconfirmed")]
+            self.hm_bg_stop_btn.setVisible(bool(bg_sims and not replay_now))
+            self.hm_bg_stop_btn.setEnabled(bool(bg_sims and not self._install_exit_in_progress))
+            if bg_sims:
+                self.hm_bg_stop_btn.setText(_tr("ui.capture.stop_all_sim", _0=len(bg_sims)))
+                self.hm_bg_stop_btn.setToolTip(_tr("ui.capture.stop_all_tip"))
+                self.hm_bg_stop_btn.setAccessibleName(_tr("ui.capture.stop_all_sim", _0=len(bg_sims)))
+        except Exception:
+            info_text = ""
+        try:
+            self.hm_sim_info.setText(info_text)
+            self.hm_sim_info.setToolTip(info_text)
+            self.hm_sim_info.setAccessibleName(info_text)
+            self.hm_sim_info.setVisible(bool(info_text))
+        except Exception:
+            pass
         view = self._replay_view()
+        geo = None
+        geo_err = ""
+        try:
+            geo = self._geometry_for_b(b, view=view)
+        except Exception as exc:
+            geo_err = str(exc)
         if view is not None:
             codes, rows, cols = view["codes"], view["rows"], view["cols"]
+            if geo is not None:
+                try:
+                    codes = geo.to_sensor(codes)
+                    rows, cols = geo.sensor_rows, geo.sensor_cols
+                except Exception as exc:
+                    geo_err = str(exc)
+                    codes, rows, cols = None, 0, 0
+            elif geo_err:
+                codes, rows, cols = None, 0, 0
             self.hm_mode_label.setVisible(True)
             self.hm_exit_btn.setVisible(True)
             if view["kind"] == "demo":
@@ -3990,12 +5571,16 @@ class MainWindow(QMainWindow):
             else:
                 self.hm_mode_label.setText(_tr("msg.bc3127040fba", _0=Path(self.recording.path).name, _1=self.replay_index))
                 self.hm_dir_btn.setVisible(False)
-            dkey = ("demo", self.demo.name, self.demo_session_i) if view["kind"] == "demo" else \
-                   ("record", id(self.recording), self.replay_index)
-            if getattr(self, "_heat_key", None) != dkey:
+            dkey = (("demo", self.demo.name, self.demo_session_i) if view["kind"] == "demo" else \
+                   ("record", id(self.recording), self.replay_index)) + (getattr(geo, "fingerprint", None),)
+            if codes is None:
+                self._heat_key = None
+                self.heat.set_data(None, 0, 0)
+                self._qcounts = [0] * 5
+            elif getattr(self, "_heat_key", None) != dkey:
                 self._heat_key = dkey
                 self.heat.set_data(codes, rows, cols)
-                qc = r16.quality_codes(np.asarray(codes, dtype=np.uint16))
+                qc = r16.quality_codes(np.asarray(codes, dtype=np.uint16).ravel())
                 self._qcounts = np.bincount(qc, minlength=5).tolist()
         else:
             self.hm_mode_label.setVisible(False)
@@ -4016,13 +5601,21 @@ class MainWindow(QMainWindow):
             if paused_view and b is not None and getattr(self, "_view_pause_codes", None) is not None:
                 live_codes = self._view_pause_codes
                 live_seq = (self._view_pause_meta or {}).get("seq")
-            if b is not None and live_codes is not None and b.rows > 0:
-                dkey = ("live", b.key, "paused" if paused_view else "live", live_seq, id(live_codes))
-                if getattr(self, "_heat_key", None) != dkey:
-                    self._heat_key = dkey
-                    self.heat.set_data(live_codes, b.rows, b.cols)
-                    qc = r16.quality_codes(live_codes)
-                    self._qcounts = np.bincount(qc, minlength=5).tolist()
+            if b is not None and live_codes is not None and b.rows > 0 and geo is not None:
+                try:
+                    logical_codes = geo.to_sensor(live_codes)
+                    lrows, lcols = geo.sensor_rows, geo.sensor_cols
+                    dkey = ("live", b.key, "paused" if paused_view else "live", live_seq, id(live_codes), geo.fingerprint)
+                    if getattr(self, "_heat_key", None) != dkey:
+                        self._heat_key = dkey
+                        self.heat.set_data(logical_codes, lrows, lcols)
+                        qc = r16.quality_codes(np.asarray(logical_codes, dtype=np.uint16).ravel())
+                        self._qcounts = np.bincount(qc, minlength=5).tolist()
+                except Exception as exc:
+                    geo_err = str(exc)
+                    self._heat_key = None
+                    self.heat.set_data(None, 0, 0)
+                    self._qcounts = [0] * 5
             elif getattr(self, "_heat_key", None) is not None:
                 self._heat_key = None
                 self.heat.set_data(None, 0, 0)
@@ -4031,8 +5624,28 @@ class MainWindow(QMainWindow):
             self.hm_caption.setToolTip("")
         rows, cols = self.heat.rows, self.heat.cols
         codes = self.heat.codes
+        if codes is not None:
+            try:
+                self.heat.set_empty_grid(0, 0)
+            except Exception:
+                pass
         if self.heat.codes is None:
-            self.hm_stats.setText(_tr("msg.a041fe6128e3"))
+            try:
+                if sim and b.rows > 0 and b.cols > 0 and getattr(b, "state", "") in ("idle", "starting", "waiting_first"):
+                    waiting = _tr("ui.board.waiting_start") if b.state == "idle" else _tr("ui.board.waiting_first_frame")
+                    if geo_err:
+                        try:
+                            waiting = _tr("ui.wiring.error.show_failed", _0=geo_err)
+                        except Exception:
+                            waiting = geo_err
+                    er, ec = (geo.sensor_rows, geo.sensor_cols) if geo is not None else (b.rows, b.cols)
+                    self.heat.set_empty_grid(er, ec, waiting)
+                    self.hm_stats.setText(waiting + (" · " + _tr("ui.board.waiting_hint") if b.state == "idle" else ""))
+                else:
+                    self.heat.set_empty_grid(0, 0)
+                    self.hm_stats.setText(_tr("msg.a041fe6128e3"))
+            except Exception:
+                self.hm_stats.setText(_tr("msg.a041fe6128e3"))
             self.hm_coord.setText("R— / C—")
             self.hm_value.setText("—")
             self.hm_meta.setText(_tr("msg.2f1b8df28ebc"))
@@ -4055,19 +5668,71 @@ class MainWindow(QMainWindow):
         self.hm_value.setText(r16.format_ohm(ohm) if good else "—")
         self.hm_meta.setText(_tr("msg.af9252681cb4", _0=code, _1=r16.QUALITY_LABEL[q]))
         self.hm_time.setText(self._heat_time_text(b, view))
-        self.hm_pressure.setText(self._current_pressure(code, ohm))
+        self.hm_pressure.setText(self._current_pressure(code, ohm, point=(r + 1, c + 1)))
         # port role from wiring information (never guessed from COM names) | ZH: 来自接线信息的端口角色（从未从 COM 名称中猜出）
         info = view["info"] if view is not None else (b.info if b is not None else None)
-        self.hm_ports.setText(self._port_text(info, r, c, view["direction"] if view else (b.session.direction if b and b.session else 1)))
+        self.hm_ports.setText(self._port_text(info, r, c, view["direction"] if view else (b.session.direction if b and b.session else 1), geo=geo))
         qc = self._qcounts
         self._refresh_heat_stats(b, view, codes, rows, cols, qc)
         # marker when invalid | ZH: 标记无效时
         cap = _tr("msg.6461ca0d710d", _0=rows, _1=cols, _2=_tr("msg.b63d8b5e42b9") if (view is None and b is not None and b.source == 'sim') or (view and view['kind']=='demo') else (_tr("msg.8669fc9247cd") if view is None else _tr("msg.be78b2058534")))
         if self.heat.zoom > 1.0001:
             cap += " · " + _tr("ui.workspace.zoom_label", _0=int(round(self.heat.zoom * 100)))
+        if view is None and sim and b is not None and getattr(b, "state", "") == "idle":
+            cap += " · " + _tr("ui.board.stopped_last")
+        try:
+            if geo is not None and (geo.sensor_rows, geo.sensor_cols) != (int(geo.board_rows), int(geo.board_cols)):
+                cap += " · " + _tr("ui.wiring.summary", _0=f"{geo.board_rows}×{geo.board_cols}", _1=f"{geo.sensor_rows}×{geo.sensor_cols}")
+            if geo_err:
+                cap += " · " + geo_err
+        except Exception:
+            pass
         self.hm_caption.setText(cap)
         self.hm_caption.setToolTip(cap)
         self._arrange_heat_footer()
+
+    def _heat_sim_info_text(self, b, view) -> str:
+        """ZH: 热图上方紧凑状态串：来源、板卡、接口、模式、方向、请求/确认/实收帧率；回放只标固定快照。 EN: Compact status above the heatmap: source, board, interface, mode, direction and requested/ACK/received rates; playback only names the fixed recorded snapshot."""
+        if view is not None:
+            kind = _tr("ui.board.view.demo") if view.get("kind") == "demo" else _tr("ui.board.view.replay")
+            name = self.demo.name if view.get("kind") == "demo" and self.demo is not None else (Path(self.recording.path).name if self.recording is not None else "")
+            return f"{kind} · {name} · {view.get('rows', 0)}x{view.get('cols', 0)} · {_tr('ui.board.replay_snapshot')}"
+        if b is None:
+            return ""
+        parts = [_tr("ui.board.source.sim") if getattr(b, "source", "") == "sim" else _tr("ui.board.source.real"), self.engine.board_display(b)]
+        iface = BC.connection_label(b)
+        if iface and iface != "—":
+            parts.append(iface)
+        s = getattr(b, "session", None)
+        if s is not None and getattr(s, "active", False):
+            parts.append(P.MODE_NAMES.get(s.mode, str(s.mode)))
+            parts.append("FWD" if int(s.direction) == 1 else "REV")
+            if getattr(s, "single", False):
+                parts.append(_tr("msg.6fe4ab9915ff"))
+            parts.append(_tr("ui.board.rate.request", _0=f"{s.mhz_req / 1000:g} Hz"))
+            parts.append(_tr("ui.board.rate.ack", _0=f"{s.mhz_ack / 1000:g} Hz"))
+            parts.append(_tr("ui.board.rate.recv", _0=len(b.rate_times)))
+        else:
+            last_sess = getattr(b, "session", None)
+            if last_sess is not None and getattr(b, "latest_codes", None) is not None:
+                md = getattr(last_sess, "mode", 2)
+                dr = int(getattr(last_sess, "direction", 1) or 1)
+            else:
+                md = self.mode_combo.currentData() if hasattr(self, "mode_combo") else 2
+                dr = int(self.dir_combo.currentData() or 1) if hasattr(self, "dir_combo") else 1
+            if md is not None:
+                parts.append(P.MODE_NAMES.get(int(md), str(md)))
+            parts.append("FWD" if dr == 1 else "REV")
+            state = getattr(b, "state", "idle")
+            if state == "idle":
+                parts.append(_tr("ui.board.connected_idle"))
+                if getattr(b, "latest_codes", None) is not None:
+                    parts.append(_tr("ui.board.stopped_last"))
+                else:
+                    parts.append(_tr("ui.board.waiting_start"))
+            else:
+                parts.append(STATE_CN.get(state, state))
+        return " · ".join(parts)
 
     def _refresh_heat_stats(self, b, view, codes, rows, cols, qc):
         valid = int(qc[0])
@@ -4104,12 +5769,15 @@ class MainWindow(QMainWindow):
         return "—"
 
     @staticmethod
-    def _port_text(info, r, c, direction):
+    def _port_text(info, r, c, direction, geo=None):
         if info is None:
             return "—"
         bd = getattr(info, "bidir", None)
         if bd is not None:
             try:
+                if geo is not None:
+                    br, bc = geo.sensor_to_board(int(r) + 1, int(c) + 1)
+                    r, c = br - 1, bc - 1
                 rp = bd.rows_pins[r]
                 cp = bd.cols_pins[c]
                 if direction == 2:
@@ -4153,7 +5821,11 @@ class MainWindow(QMainWindow):
             rec = self.recording
             i = self.replay_index
             lo = max(0, i - 400)
-            idx = r * rec.cols + c
+            try:
+                geo = AG.geometry_for_record(rec)
+                idx = geo.board_flat_index(r + 1, c + 1)
+            except Exception:
+                idx = r * rec.cols + c
             import struct
             xs = []
             ys = []
@@ -4171,7 +5843,11 @@ class MainWindow(QMainWindow):
                 self.tr_plot.set_series([], _tr("msg.d261a2c42b5c"), "Ω")
                 self.tr_info.setText(_tr("msg.3fbb0b80f465"))
             else:
-                idx = r * b.cols + c
+                try:
+                    geo = self._geometry_for_b(b, view=view)
+                    idx = geo.board_flat_index(r + 1, c + 1) if geo is not None else r * b.cols + c
+                except Exception:
+                    idx = r * b.cols + c
                 first = hist[0][0]
                 xs = [((u - first) & 0xFFFFFFFF) / 1e6 for u, _, _ in hist]
                 ys = []
@@ -4556,12 +6232,192 @@ class MainWindow(QMainWindow):
         self.fw_notes.setHtml(self._wiring_guidance(b))
 
     # ------------------------------------------------------------------ playback / records | ZH: ------------------------------------------------------------------ 回放/记录
+    # ------------------------------------------------------------------ exit drafts / save-as / crash recovery | ZH: 退出草稿/另存/崩溃恢复
+    def _recover_crashed_drafts_startup(self):
+        """ZH: 启动时只恢复自有草稿区中已死亡实例的草稿；不静默保存/删除，用非打断提示引导到记录页。 EN: On startup recover only dead-instance drafts in the own workspace; never silently saves/deletes and points to Records non-intrusively."""
+        if getattr(self, "_closed", False):
+            return
+        store = getattr(self, "recording_store", None)
+        if store is None:
+            return
+        try:
+            res = store.recover_crashed_drafts()
+        except Exception as exc:
+            self._log("WARN", _tr("ui.rec.save.title"), "recover: " + type(exc).__name__ + ": " + str(exc))
+            return
+        self._startup_recovery = res
+        try:
+            n = len(getattr(res, "recovered", []) or [])
+            if n:
+                msg = _tr("ui.rec.crash.recovered", _0=n)
+                self._log("WARN", _tr("ui.rec.save.title"), msg)
+                self.rec_msg.setText(msg)
+                try:
+                    self.statusbar.showMessage(msg, 10000)
+                except Exception:
+                    pass
+                self._refresh_recent_records()
+        except Exception:
+            pass
+
+    def _exit_draft_summary(self):
+        "ZH: 退出前汇总待保存/中断草稿与仍在录制的草稿（只读扫自有草稿区）。 EN: Summarize pending/interrupted and still-recording drafts before exit (read-only own workspace scan)."
+        infos = self._pending_draft_infos()
+        active_ids = set(getattr(self, "_active_recording_drafts", {}).keys())
+        pending = [d for d in infos if str(getattr(d, "state", "")) in (RS.STATE_READY, RS.STATE_INTERRUPTED) and getattr(d, "draft_id", "") not in active_ids]
+        active = [d for d in infos if getattr(d, "draft_id", "") in active_ids or str(getattr(d, "state", "")) in (RS.STATE_RECORDING, RS.STATE_ORGANIZING, RS.STATE_SAVING)]
+        return pending, active
+
+    def _ask_exit_drafts(self, pending, active):
+        "ZH: 四选一退出对话框；关闭/Esc 等同取消退出。 EN: Four-way exit dialog; close/Esc equals Cancel exit."
+        dlg = ExitDraftsDialog(self, pending, active)
+        try:
+            dlg.exec()
+            return str(getattr(dlg, "action", "cancel") or "cancel")
+        finally:
+            dlg.deleteLater()
+
+    def _handle_exit_draft_action(self, action: str) -> bool:
+        """ZH: 按用户选择处理退出草稿；返回 True 才继续退出。保存后退出逐份显式保存；任一份稍后/失败即取消退出并保留草稿。 EN: Handle drafts per user choice; exit only when True. Save-and-exit saves each explicitly; any Later/failure cancels exit and keeps drafts."""
+        store = getattr(self, "recording_store", None)
+        if store is None:
+            return True
+        action = str(action or "cancel")
+        if action == "cancel":
+            return False
+        if action not in ("save", "keep", "discard"):
+            return False
+        try:
+            for key in list(getattr(self, "_active_recording_drafts", {}).keys()):
+                b = self.engine.boards.get(key)
+                abnormal = bool(b is None or getattr(b, "state", "") in ("disconnected", "lost"))
+                self._finalize_active_recording(key, show_panel=False, reason="window_close", abnormal=abnormal)
+        except Exception as exc:
+            self.rec_msg.setText(_tr("ui.rec.exit.failed", _0=type(exc).__name__ + ": " + str(exc)))
+            return False
+        pending, _active = self._exit_draft_summary()
+        if action == "keep":
+            self._refresh_recent_records()
+            return True
+        if action == "discard":
+            for d in pending:
+                did = str(getattr(d, "draft_id", "") or "")
+                try:
+                    res = store.discard_draft(did, confirm=True)
+                except Exception as exc:
+                    res = None
+                    detail = type(exc).__name__ + ": " + str(exc)
+                else:
+                    detail = getattr(res, "message", "") or getattr(res, "code", "")
+                if res is None or not getattr(res, "ok", False):
+                    self.rec_msg.setText(_tr("ui.rec.exit.failed", _0=detail or did))
+                    self._log("ERROR", _tr("ui.rec.exit.title"), _tr("ui.rec.exit.failed", _0=detail or did))
+                    return False
+            self._refresh_recent_records()
+            return True
+        # save-and-exit: close existing non-modal panels, then save each draft explicitly
+        for p in list(getattr(self, "_save_panels", {}).values()):
+            try:
+                p._closed_done = True
+                p.hide()
+                p.deleteLater()
+            except Exception:
+                pass
+        self._save_panels = {}
+        for d in pending:
+            did = str(getattr(d, "draft_id", "") or "")
+            try:
+                panel = SaveRecordingPanel(self, store, did)
+                panel.setModal(True)
+                panel.exec()
+                result = getattr(panel, "result", None)
+                saved = bool(getattr(panel, "_saved", False) and getattr(result, "saved", False))
+                index_pending = bool(saved and (getattr(result, "status", "") == "saved_index_pending" or getattr(result, "index_pending", False)))
+                discarded = False
+                if not saved:
+                    try:
+                        discarded = store.load_draft(did).state == RS.STATE_DISCARDED
+                    except Exception:
+                        discarded = False
+                try:
+                    panel.deleteLater()
+                except Exception:
+                    pass
+                if not saved and not discarded:
+                    self.rec_msg.setText(_tr("ui.rec.exit.failed", _0=did))
+                    return False
+                if index_pending:
+                    msg = _tr("ui.rec.exit.saved_index_pending", _0=did)
+                    self._log("WARN", _tr("ui.rec.save.title"), msg)
+                    self.rec_msg.setText(msg)
+            except Exception as exc:
+                self.rec_msg.setText(_tr("ui.rec.exit.failed", _0=type(exc).__name__ + ": " + str(exc)))
+                return False
+        self._refresh_recent_records()
+        return True
+
+    def _resolve_save_as_source(self) -> str:
+        "ZH: 另存为源：当前回放记录，或记录页中用户明确选中的最近正式记录。 EN: Save-as source: the current replay record, or a formal recent item explicitly selected on the Records page."
+        try:
+            rec = getattr(self, "recording", None)
+            if rec is not None and getattr(rec, "path", None):
+                return str(rec.path)
+            if getattr(self, "page", None) == PAGE_REC and hasattr(self, "rec_list"):
+                it = self.rec_list.currentItem()
+                payload = it.data(Qt.UserRole) if it is not None else None
+                if isinstance(payload, (tuple, list)) and len(payload) == 2:
+                    kind, value = payload
+                    if kind == "recent":
+                        p = str(value)
+                        if p and Path(p).is_dir():
+                            return p
+                    elif kind == "draft" and getattr(self, "recording_store", None) is not None:
+                        dd = self.recording_store.load_draft(str(value))
+                        if str(getattr(dd, "state", "")) == RS.STATE_SAVED and getattr(dd, "saved_path", ""):
+                            return str(dd.saved_path)
+        except Exception:
+            pass
+        return ""
+
+    def _can_save_as_record(self) -> bool:
+        return bool(self._resolve_save_as_source())
+
+    def _save_as_record_command(self):
+        "ZH: 正式记录另存为命令（文件菜单/Ctrl+Shift+S/记录页）；复制到新位置，不改源记录。 EN: Save-as command for a formal record (File menu/Ctrl+Shift+S/Records page); copies to a new target without touching the source."
+        if self._exit_new_work_locked():
+            return False
+        store = getattr(self, "recording_store", None)
+        src = self._resolve_save_as_source()
+        if store is None or not src:
+            self.rec_msg.setText(_tr("ui.rec.save_as.none"))
+            self._log("INFO", _tr("ui.rec.save_as.title"), _tr("ui.rec.save_as.none"))
+            return False
+        dlg = SaveAsRecordDialog(self, store, src)
+        try:
+            dlg.exec()
+            res = getattr(dlg, "result", None)
+        finally:
+            dlg.deleteLater()
+        if res is not None and (getattr(res, "ok", False) or getattr(res, "saved", False)):
+            self.rec_msg.setText(_tr("ui.rec.save_as.done", _0=getattr(res, "target_path", "")))
+            self._refresh_recent_records()
+            return True
+        if res is not None:
+            self.rec_msg.setText(_tr("ui.rec.save.failed", _0=getattr(res, "message", "") or getattr(res, "code", "failed")))
+        return False
+
     def _open_record_dialog(self):
-        p = QFileDialog.getExistingDirectory(self, _tr("msg.3f59b9c141fc"), str(Path.home()))
+        """ZH: 打开已有正式记录；只有用户主动选择的有效记录才加入最近索引。 EN: Open an existing formal record; only a valid record explicitly chosen by the user is added to Recent."""
+        start = str(self.settings.value("record/open_last_parent", "") or Path.home())
+        p = QFileDialog.getExistingDirectory(self, _tr("ui.rec.open_existing"), start)
         if p:
+            try:
+                self.settings.setValue("record/open_last_parent", str(Path(p).parent)); self.settings.sync()
+            except Exception:
+                pass
             self._load_recording(p)
 
-    def _load_recording(self, path):
+    def _load_recording(self, path, *, add_recent: bool = True):
         try:
             rec = recmod.Recording(path)
             if rec.schema != recmod.SCHEMA:
@@ -4575,6 +6431,7 @@ class MainWindow(QMainWindow):
             self._log("ERROR", _tr("msg.9058a1c2c59e"), _tr("msg.2b05f4b464f3") + str(exc))
             return False
         self._snapshot_live_view_for_media()
+        self._close_recording_handle()
         self.demo = None
         self.recording = rec
         self.replay_t = 0.0
@@ -4595,6 +6452,18 @@ class MainWindow(QMainWindow):
             self.rec_msg.setText(_tr("msg.4e29771dadf2"))
         self._heat_key = None
         self._set_page(PAGE_HEAT)
+        # ZH: 用户主动打开的正式记录才进入最近索引；草稿目录永远不进入最近。 EN: Only a formal record opened by the user enters Recent; draft directories never do.
+        if add_recent and getattr(self, "recording_store", None) is not None:
+            try:
+                drafts_root = str(Path(self.recording_store.drafts_dir).resolve()).lower()
+                rp = str(Path(path).resolve()).lower()
+                if not (rp == drafts_root or rp.startswith(drafts_root + os.sep)):
+                    res = self.recording_store.add_recent(path, origin="opened")
+                    if not getattr(res, "ok", False):
+                        self.rec_msg.setText(_tr("ui.rec.save.index_pending", _0=getattr(res, "message", "") or getattr(res, "code", ""), _1=str(path)))
+                    self._refresh_recent_records()
+            except Exception:
+                pass
         self._log("INFO", _tr("msg.9058a1c2c59e"), _tr("msg.a4e941ec932c", _0=rec.path, _1=rec.n))
         return True
 
@@ -4707,44 +6576,997 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
 
+    def _pending_draft_infos(self):
+        "ZH: 读取未保存/待恢复/录制中草稿（只读扫描自有草稿区，不扫描用户主目录/旧记录目录）。 EN: Read unsaved/recoverable/recording drafts (read-only scan of the own workspace only; never scans home or old record folders)."
+        store = getattr(self, "recording_store", None)
+        if store is None:
+            return []
+        try:
+            ds = store.scan_drafts(include_saved=False, include_empty=False)
+        except Exception:
+            return []
+        out = []
+        for d in ds:
+            st = str(getattr(d, "state", "") or "")
+            if st in (RS.STATE_RECORDING, RS.STATE_ORGANIZING, RS.STATE_READY, RS.STATE_SAVING, RS.STATE_INTERRUPTED):
+                out.append(d)
+        return out
+
     def _refresh_recent_records(self):
+        """ZH: 记录页/欢迎页只显示“未保存草稿”和用户明确保存或打开过的最近索引；不扫描主目录或旧记录目录。 EN: Records/Welcome show only unsaved drafts plus the user-maintained Recent index of explicitly saved or opened records; never scans home or legacy folders."""
+        if not hasattr(self, "rec_list"):
+            return
+        store = getattr(self, "recording_store", None)
+        recent = []
+        if store is not None:
+            try:
+                snap = store.read_recent_index()
+                recent = [e for e in (snap.entries or []) if isinstance(e, dict) and e.get("path")]
+            except Exception as exc:
+                recent = []
+                try:
+                    self.rec_msg.setText(_tr("ui.rec.save.index_pending", _0=str(exc), _1=""))
+                except Exception:
+                    pass
+        pending = self._pending_draft_infos()
+        self.rec_list.blockSignals(True)
         self.rec_list.clear()
-        roots = [Path.home() / "ArrayReader_记录"]
-        rr = str(self.settings.value("record_root", "") or "")
-        if rr:
-            roots.insert(0, Path(rr))
-        found = []
-        for root in roots:
-            if not root.exists():
-                continue
-            for p in root.iterdir():
-                if p.is_dir() and (p / "manifest.json").exists():
-                    found.append(p)
-        found.sort(key=lambda p: (p / "manifest.json").stat().st_mtime, reverse=True)
-        for p in found[:30]:
-            it = QListWidgetItem(f"{p.name}  ·  {p.parent}")
-            it.setData(Qt.UserRole, str(p))
+        for d in pending:
+            st = str(getattr(d, "state", "") or "")
+            label = str(getattr(d, "label", "") or getattr(d, "name_hint", "") or getattr(d, "draft_id", "") or "")
+            if st == RS.STATE_INTERRUPTED or getattr(d, "incomplete", False):
+                text = _tr("ui.rec.pending_interrupted", _0=label, _1=int(getattr(d, "frames", 0) or 0))
+            elif st == RS.STATE_RECORDING:
+                text = _tr("ui.rec.pending_recording", _0=label)
+            else:
+                text = _tr("ui.rec.pending_item", _0=label, _1=int(getattr(d, "frames", 0) or 0))
+            it = QListWidgetItem(text)
+            it.setData(Qt.UserRole, ("draft", str(getattr(d, "draft_id", ""))))
+            it.setToolTip(str(getattr(d, "directory", "") or ""))
             self.rec_list.addItem(it)
-        if not found:
-            it = QListWidgetItem(_tr("msg.bd7171c8eb99"))
+        for e in recent[:30]:
+            src_txt = _tr("ui.rec.save.source_sim") if str(e.get("source", "")) == "sim" else _tr("ui.rec.save.source_real")
+            label = str(e.get("name") or Path(str(e.get("path", ""))).name)
+            text = _tr("ui.rec.recent_item", _0=label, _1=src_txt, _2=int(e.get("frames", 0) or 0), _3=str(e.get("created_utc") or e.get("saved_utc") or ""))
+            it = QListWidgetItem(text)
+            it.setData(Qt.UserRole, ("recent", str(e.get("path", ""))))
+            it.setToolTip(str(e.get("path", "")))
+            self.rec_list.addItem(it)
+        if self.rec_list.count() == 0:
+            it = QListWidgetItem(_tr("ui.rec.recent_empty"))
             it.setFlags(it.flags() & ~Qt.ItemIsSelectable)
             self.rec_list.addItem(it)
+        self.rec_list.blockSignals(False)
+        try:
+            self.rec_info.setText(_tr("ui.rec.pending_title") + f": {len(pending)} · " + _tr("ui.welcome.recent") + f": {len(recent)}")
+        except Exception:
+            pass
         if hasattr(self, "welcome_recent"):
             self.welcome_recent.clear()
-            for p in found[:12]:
-                it = QListWidgetItem(f"{p.name}  ·  {p.parent}")
-                it.setData(Qt.UserRole, str(p))
-                it.setToolTip(str(p))
+            for e in recent[:12]:
+                src_txt = _tr("ui.rec.save.source_sim") if str(e.get("source", "")) == "sim" else _tr("ui.rec.save.source_real")
+                label = str(e.get("name") or Path(str(e.get("path", ""))).name)
+                it = QListWidgetItem(f"{label} · {src_txt} · {int(e.get('frames', 0) or 0)} · {str(e.get('created_utc') or e.get('saved_utc') or '')}")
+                it.setData(Qt.UserRole, ("recent", str(e.get("path", ""))))
+                it.setToolTip(str(e.get("path", "")))
                 self.welcome_recent.addItem(it)
-            if not found:
-                it = QListWidgetItem(_tr("ui.welcome.recent_empty"))
+            if not recent:
+                it = QListWidgetItem(_tr("ui.rec.recent_empty"))
                 it.setFlags(it.flags() & ~Qt.ItemIsSelectable)
                 self.welcome_recent.addItem(it)
 
     def _recent_record_activated(self, item):
-        p = item.data(Qt.UserRole)
-        if p:
-            self._load_recording(p)
+        payload = item.data(Qt.UserRole) if item is not None else None
+        if isinstance(payload, (tuple, list)) and len(payload) == 2:
+            kind, value = payload
+            if kind == "draft":
+                self._show_save_panel(str(value))
+            elif kind == "recent":
+                self._load_recording(str(value), add_recent=False)
+            return
+        if payload:
+            self._load_recording(str(payload))
+
+    def _clear_recent_records(self):
+        "ZH: 只清空最近索引，不删除磁盘上的任何记录文件。 EN: Clear only the Recent index; never delete any recording files on disk."
+        store = getattr(self, "recording_store", None)
+        if store is not None:
+            try:
+                store.clear_recent()
+            except Exception as exc:
+                self.rec_msg.setText(_tr("ui.rec.save.failed", _0=str(exc)))
+                return False
+        self.rec_msg.setText(_tr("ui.rec.clear_recent_done"))
+        self._refresh_recent_records()
+        return True
+
+    def _import_history_dialog(self):
+        "ZH: 用户显式选择旧目录并勾选记录后才导入最近列表；不自动导入、不改写旧文件。 EN: Import only after the user explicitly chooses a legacy folder and checks records; no automatic import and no changes to old files."
+        start = str(self.settings.value("record/open_last_parent", "") or Path.home())
+        root = QFileDialog.getExistingDirectory(self, _tr("ui.rec.menu.import_history"), start)
+        if not root:
+            return False
+        dlg = HistoryImportDialog(self, self.recording_store, root)
+        try:
+            dlg.exec()
+            res = dlg.result
+        finally:
+            dlg.deleteLater()
+        self._refresh_recent_records()
+        if res is not None:
+            self.rec_msg.setText(_tr("ui.rec.recent_item", _0=str(root), _1="", _2=0, _3="") if False else str(getattr(res, "message", "") or ""))
+            return True
+        return False
+
+    def _save_recording_command(self):
+        """ZH: 文件→保存记录…/Ctrl+S：优先保存当前板已结束草稿；仍在录制时明确询问“结束本次录制并保存”（取消不停止）；无草稿给出原因。 EN: File→Save Recording/Ctrl+S: prefer the current board’s ended draft; while recording ask explicitly to end-and-save (Cancel keeps recording); no draft reports a reason."""
+        if getattr(self, "_exit_new_work_locked", lambda: False)():
+            return False
+        store = getattr(self, "recording_store", None)
+        if store is None:
+            self.rec_msg.setText(_tr("ui.rec.save_reason.none"))
+            return False
+        active = [b for b in list(self.engine.boards.values()) if getattr(b, "recorder", None) is not None or b.key in getattr(self, "_active_recording_drafts", {})]
+        cur = self._current_board()
+        target = None
+        if cur is not None and cur in active:
+            target = cur
+        elif active:
+            target = active[0]
+        if target is not None:
+            box = QMessageBox(self)
+            box.setWindowTitle(_tr("ui.rec.save_prompt_recording"))
+            box.setText(_tr("ui.rec.save_prompt_recording_body"))
+            yes = box.addButton(_tr("ui.rec.save_end_and_save"), QMessageBox.AcceptRole)
+            box.addButton(_tr("ui.rec.save.later"), QMessageBox.RejectRole)
+            box.exec()
+            if box.clickedButton() is not yes:
+                return False
+            self._finalize_active_recording(target.key, show_panel=True, reason="save_command")
+            return True
+        pending = [d for d in self._pending_draft_infos() if str(getattr(d, "state", "")) in (RS.STATE_READY, RS.STATE_INTERRUPTED)]
+        if not pending:
+            self.rec_msg.setText(_tr("ui.rec.save_reason.none"))
+            self._log("INFO", _tr("ui.rec.save.title"), _tr("ui.rec.save_reason.none"))
+            return False
+        chosen = None
+        if cur is not None:
+            for d in pending:
+                if str((d.board or {}).get("key") or "") == str(cur.key):
+                    chosen = d; break
+        if chosen is None and len(pending) == 1:
+            chosen = pending[0]
+        if chosen is None:
+            labels = [f"{getattr(d, "label", "") or d.draft_id} · {getattr(d, "frames", 0)} 帧" for d in pending]
+            pick, ok = QInputDialog.getItem(self, _tr("ui.rec.save.title"), _tr("ui.rec.pending_title"), labels, 0, False)
+            if not ok:
+                return False
+            chosen = pending[labels.index(pick)] if pick in labels else pending[0]
+        self._show_save_panel(chosen.draft_id)
+        return True
+
+    # ------------------------------------------------------------------ CSV export (task 08) | ZH: CSV 导出（任务08）
+    def _csv_export_available(self) -> bool:
+        try:
+            return bool(csv_export_available(self)[0])
+        except Exception:
+            return False
+
+    def _csv_export_reason(self) -> str:
+        try:
+            return csv_export_available(self)[1] or _tr("ui.csv.reason.no_source")
+        except Exception:
+            return _tr("ui.csv.reason.no_source")
+
+    def _csv_prefill(self, kind: str = "default") -> dict:
+        "ZH: 热图/趋势/记录页/当前帧入口的统一预填（选中点、当前帧或整段；绝不改源）。 EN: Shared prefill for heat/trend/records/current-frame entries (selected point, current frame or full range; never mutates the source)."
+        pre = {}
+        rec = getattr(self, "recording", None)
+        rec_key = f"record:{Path(rec.path)}" if rec is not None else None
+        heat = getattr(self, "heat", None)
+        sel_txt = ""
+        if heat is not None:
+            try:
+                sel_txt = f"R{int(heat.sel_r) + 1:02d}C{int(heat.sel_c) + 1:02d}"
+            except Exception:
+                sel_txt = ""
+        if kind == "frame":
+            if rec_key:
+                pre.update({"source_key": rec_key, "content": "frame", "frame_index": int(getattr(self, "replay_index", 0) or 0)})
+            else:
+                pre.update({"source_key": "current_frame", "content": "frame"})
+        elif kind == "points":
+            if rec_key:
+                pre["source_key"] = rec_key
+            pre.update({"content": "points", "points_text": sel_txt})
+        elif kind == "full":
+            if rec_key:
+                pre["source_key"] = rec_key
+            pre.update({"content": "full_array", "layout": "wide"})
+        elif kind == "range":
+            if rec_key:
+                pre["source_key"] = rec_key
+            pre.update({"content": "range"})
+        return pre
+
+    def _open_csv_export(self, source=None, prefill=None, **kwargs):
+        "ZH: 打开独立 CSV 导出向导（非模态、不发布草稿、不加最近记录）；文件菜单/命令面板/记录页/热图/趋势/帧率预算均走这里。 EN: Open the standalone CSV export wizard (modeless, never publishes drafts or adds Recent); shared by File menu/palette/Records/Heat/Trend/rate budget."
+        try:
+            if self._exit_new_work_locked():
+                return None
+        except Exception:
+            pass
+        ok, why = self._csv_export_available(), self._csv_export_reason()
+        if not ok:
+            try:
+                self.rec_msg.setText(why)
+                self._log("INFO", _tr("ui.csv.title"), why)
+            except Exception:
+                pass
+            return None
+        pre = self._csv_prefill(str(source or "default"))
+        if isinstance(prefill, dict):
+            pre.update({k: v for k, v in prefill.items() if v is not None})
+        pre.update({k: v for k, v in kwargs.items() if v is not None})
+        try:
+            return open_csv_export_dialog(self, self, prefill=pre or None)
+        except Exception as exc:
+            try:
+                self.rec_msg.setText(_tr("ui.csv.result.failed", _0=type(exc).__name__ + ": " + str(exc)))
+                self._log("ERROR", _tr("ui.csv.title"), type(exc).__name__ + ": " + str(exc))
+            except Exception:
+                pass
+            return None
+
+    def _on_csv_dialog_finished(self, dlg) -> None:
+        try:
+            self._csv_export_dialogs = [d for d in getattr(self, "_csv_export_dialogs", []) if d is not dlg and d is not None]
+        except Exception:
+            pass
+        try:
+            dlg.deleteLater()
+        except Exception:
+            pass
+
+    def on_csv_exported(self, res) -> None:
+        "ZH: 导出完成回调：只记录结果路径/状态；不发布草稿、不改最近记录、不停止采集。 EN: Export-finished callback: reports path/result only; never publishes drafts, changes Recent or stops capture."
+        try:
+            if getattr(res, "ok", False):
+                paths = list(getattr(res, "csv_paths", []) or [])
+                if getattr(res, "mode", "") == "directory" and paths:
+                    loc = str(Path(paths[0]).parent)
+                else:
+                    loc = paths[0] if paths else str(getattr(res, "target_dir", ""))
+                elapsed = float(getattr(res, "elapsed_s", 0.0) or 0.0)
+                msg = _tr("ui.csv.result.ok", _0=int(getattr(res, "frames_exported", 0) or 0),
+                          _1=int(getattr(res, "data_rows", 0) or 0), _2=int(getattr(res, "files_count", 0) or 0),
+                          _3=f"{elapsed:.2f} s", _4=loc)
+                self.rec_msg.setText(msg)
+                self._log("INFO", _tr("ui.csv.title"), msg)
+            else:
+                msg = str(getattr(res, "message", "") or getattr(res, "code", "") or "")
+                self.rec_msg.setText(_tr("ui.csv.result.failed", _0=msg))
+                self._log("WARN", _tr("ui.csv.title"), _tr("ui.csv.result.failed", _0=msg))
+        except Exception:
+            pass
+
+    def _open_csv_export_heat(self, kind: str = "frame"):
+        return self._open_csv_export(kind)
+
+    def _open_board_raw_dialog(self):
+        "ZH: 只读板端原始 12x12 诊断页（13；未接灰显）；不改映射、不发命令。 EN: Read-only raw board 12x12 diagnostic dialog (13; unused greyed); never changes mapping or sends commands."
+        try:
+            from .board_raw_dialog import open_board_raw_dialog
+        except Exception as exc:
+            self._log("WARN", _tr("ui.board_raw.title") if False else "board_raw", str(exc))
+            return None
+        try:
+            b = self._current_board()
+            view = self._replay_view()
+            geo = None
+            raw = None
+            board_label = ""
+            try:
+                geo = self._geometry_for_b(b, view=view, prefer_applied=True)
+            except Exception as exc:
+                geo_err = str(exc)
+            else:
+                geo_err = ""
+            if view is not None:
+                raw = view.get("codes")
+                if view.get("kind") == "record" and self.recording is not None:
+                    board_label = Path(self.recording.path).name + " · " + _tr("ui.board.view.replay")
+                else:
+                    board_label = _tr("ui.board.view.demo")
+            elif b is not None:
+                raw = getattr(b, "latest_codes", None)
+                board_label = self.engine.board_display(b)
+            if geo is None:
+                try:
+                    geo = AG.identity_geometry(int(getattr(b, "rows", 12) or 12), int(getattr(b, "cols", 12) or 12))
+                except Exception:
+                    geo = AG.identity_geometry(12, 12)
+            if geo_err:
+                self._log("WARN", _tr("ui.board_raw.title"), geo_err)
+            sensor_label = ""
+            if (geo.sensor_rows, geo.sensor_cols) != (geo.board_rows, geo.board_cols):
+                sensor_label = f"{geo.sensor_rows}×{geo.sensor_cols}"
+            dlg = open_board_raw_dialog(self, geo, raw, board_label=board_label or _tr("ui.board_raw.title"),
+                                        sensor_label=sensor_label, theme_colors=self.colors, show=True)
+            self._board_raw_dialog = dlg
+            return dlg
+        except Exception as exc:
+            self._log("WARN", _tr("ui.board_raw.title"), type(exc).__name__ + ": " + str(exc))
+            return None
+
+    # ------------------------------------------------------------------ wiring / profile / gesture integration (10 / 10B / 12 / 13)
+    def _wiring_preset_list(self):
+        try:
+            return self._wiring_store().list()
+        except Exception:
+            return []
+
+    def _wiring_store(self):
+        store = getattr(self, "wiring_preset_store", None)
+        if store is None:
+            store = WM.WiringPresetStore()
+            self.wiring_preset_store = store
+        return store
+
+    def _profile_sensor_size_for_b(self, b):
+        "ZH: 仅来自活动传感器档案的样片尺寸（不含待生效映射），用于应用映射时核对目标样片。 EN: Sensor size from the active sensor profile only (not a pending mapping), used to verify the target sensor when applying a mapping."
+        if b is None:
+            return None
+        snap = getattr(b, "sensor_profile_snapshot", None)
+        prof = snap.get("profile") if isinstance(snap, dict) else None
+        for src in (prof, snap):
+            if isinstance(src, dict):
+                sr, sc = src.get("sensor_rows"), src.get("sensor_cols")
+                if not (sr and sc):
+                    sr, sc = src.get("rows"), src.get("cols")
+                if sr and sc:
+                    try:
+                        return int(sr), int(sc)
+                    except Exception:
+                        pass
+        return None
+
+    def _sensor_size_for_b(self, b):
+        "ZH: 当前板关联的样片尺寸（档案/活动映射/几何）；未选样片或恒等时返回 None/板端尺寸。 EN: Sensor sample size associated with the board (profile/active mapping/geometry); None when unknown/identity."
+        if b is None:
+            return None
+        ps = self._profile_sensor_size_for_b(b)
+        if ps is not None:
+            return ps
+        # P0: 只表示“下一次 START 的配置尺寸”，绝不回落到上一会话的 wiring_active / sensor_wiring 旧快照。
+        obj = getattr(b, "wiring_map_applied", None)
+        if obj is not None and hasattr(obj, "sensor_rows"):
+            try:
+                return int(obj.sensor_rows), int(obj.sensor_cols)
+            except Exception:
+                pass
+        s = getattr(b, "wiring_applied_snapshot", None)
+        if isinstance(s, dict) and s.get("sensor_rows") and s.get("sensor_cols"):
+            try:
+                return int(s["sensor_rows"]), int(s["sensor_cols"])
+            except Exception:
+                pass
+        pend = getattr(b, "wiring_pending", None)
+        if isinstance(pend, dict) and pend and not (str(pend.get("schema") or "") == "arrayreader.wiring.pending/1" and str(pend.get("kind") or "") == "identity"):
+            if pend.get("sensor_rows") and pend.get("sensor_cols"):
+                try:
+                    return int(pend["sensor_rows"]), int(pend["sensor_cols"])
+                except Exception:
+                    pass
+        sz = getattr(b, "sensor_size", None)
+        try:
+            if isinstance(sz, dict):
+                r, c = sz.get("rows"), sz.get("cols")
+            elif isinstance(sz, (tuple, list)) and len(sz) >= 2:
+                r, c = sz[0], sz[1]
+            else:
+                r = c = None
+            if r and c:
+                return int(r), int(c)
+        except Exception:
+            pass
+        return None
+
+    def _wiring_lock_reason(self, b):
+        "ZH: 当前不能应用/修改接线的原因（录制、回放、忙、安装退出保护等）。 EN: Why wiring cannot be applied now (recording, replay, busy, installer exit lock, ...)."
+        if b is None:
+            return str(_tr("ui.wiring.host.no_target"))
+        if getattr(b, "recorder", None) is not None or getattr(b, "key", None) in getattr(self, "_active_recording_drafts", {}):
+            return str(_tr("ui.wiring.host.recording_locked"))
+        if getattr(self, "demo", None) is not None or getattr(self, "recording", None) is not None:
+            return str(_tr("ui.wiring.host.replay_locked"))
+        if getattr(b, "state", "idle") in ("starting", "stopping", "stop_unconfirmed") or getattr(b, "rate_change", None) is not None:
+            return str(_tr("ui.wiring.host.busy_locked"))
+        if getattr(self, "_install_exit_in_progress", False):
+            return str(_tr("ui.wiring.host.exit_locked"))
+        if getattr(b, "conflict", "") or getattr(b, "readonly_reason", ""):
+            return str(getattr(b, "conflict", "") or getattr(b, "readonly_reason", ""))
+        return ""
+
+    def _sync_wiring_sidebar(self):
+        try:
+            if not hasattr(self, "wiring_status"):
+                return
+            from .mainwindow_wiring_host import _mapping_from_board
+            b = self._current_board()
+            text = _tr("ui.wiring.sidebar.none")
+            sig = ("none",)
+            if b is not None:
+                applied = _mapping_from_board(b)
+                sensor = self._sensor_size_for_b(b)
+                pending = bool(applied is not None
+                               and getattr(b, "wiring_active", None) is not getattr(b, "wiring_applied_snapshot", object())
+                               and getattr(b, "state", "idle") in ("capturing", "waiting_first"))
+                if applied is not None:
+                    nm = str(getattr(applied, "name", "") or getattr(applied, "mapping_id", "") or "")
+                    if nm:
+                        text = _tr("ui.wiring.sidebar.applied", _0=nm)
+                    else:
+                        text = _tr("ui.wiring.sidebar.applied_unnamed")
+                    if pending:
+                        text += " · " + _tr("ui.wiring.sidebar.pending")
+                if sensor is not None and sensor != (int(getattr(b, "rows", 0) or 0), int(getattr(b, "cols", 0) or 0)):
+                    text += f" · {sensor[0]}×{sensor[1]}"
+                sig = (b.key, id(applied), str(getattr(applied, "name", "") if applied is not None else ""),
+                       str(getattr(applied, "mapping_id", "") if applied is not None else ""),
+                       int(getattr(applied, "mapping_version", 0) or 0) if applied is not None else 0,
+                       sensor, pending, str(getattr(b, "state", "")), str(getattr(b, "uid_hex", "")))
+            if sig != getattr(self, "_wiring_status_sig", None):
+                self._wiring_status_sig = sig
+                self.wiring_status.setText(text)
+                self.wiring_status.setToolTip(text)
+        except Exception:
+            pass
+
+    def _open_wiring_editor(self, *, board_key=None, mode: str = "manual"):
+        "ZH: 打开端口接线映射编辑器（非模态；只读当前数据，应用必须用户确认）。 EN: Open the port wiring editor (modeless; reads current data; apply requires explicit user confirmation)."
+        try:
+            if board_key and board_key in self.engine.boards and board_key != self.selected_key:
+                self._select_board(board_key)
+            existing = getattr(self, "_wiring_dialog", None)
+            if existing is not None:
+                try:
+                    if existing.isVisible():
+                        existing.raise_()
+                        existing.activateWindow()
+                        return existing
+                except Exception:
+                    pass
+            from .mainwindow_wiring_host import MainWindowWiringHost
+            from .wiring_editor import WiringEditorDialog
+            host = MainWindowWiringHost(self)
+            dlg = WiringEditorDialog(host, self)
+            dlg.setWindowModality(Qt.NonModal)
+            dlg.setAttribute(Qt.WA_DeleteOnClose, False)
+            try:
+                dlg.panel.apply_theme(self.colors, int(getattr(self, "font_scale", 100) or 100))
+            except Exception:
+                pass
+            try:
+                dlg.panel.applied.connect(self._on_wiring_applied)
+                dlg.finished.connect(lambda _r=0, d=dlg: self._on_wiring_dialog_finished(d))
+            except Exception:
+                pass
+            self._wiring_dialog = dlg
+            dlg.show()
+            dlg.raise_()
+            dlg.activateWindow()
+            return dlg
+        except Exception as exc:
+            self._log("ERROR", _tr("ui.wiring.title"), type(exc).__name__ + ": " + str(exc))
+            return None
+
+    def _open_wiring_from_profile(self, board_key, mode: str = "manual", *, sensor_rows=None, sensor_cols=None):
+        """ZH: 12 新建样片流程的嵌套“选择接线”入口（修复 P1）：模态打开独立草稿编辑器（目标 = 新样片尺寸），
+        仅当用户显式点击“使用这份接线”、草稿校验通过且（swipe 模式）候选已通过核对并确认时返回自包含引用；
+        取消/Esc/X/关闭/未点击/无候选一律返回 None。嵌套宿主绝不调用 apply_mapping，本板活动配置/记录/预设保持不变。
+        EN: Nested wiring pick entry for the 12 new-profile flow (P1 repair): opens the editor modally on an independent
+        draft (target = new sample size).  Returns a self-contained ref only after the explicit “Use this wiring” click on
+        a valid draft (and, for swipe, a verified + user-confirmed candidate); cancel/Esc/X/close/no click/no candidate
+        returns None.  The nested host never calls apply_mapping, so board config/records/presets stay untouched."""
+        try:
+            if board_key in self.engine.boards and board_key != self.selected_key:
+                self._select_board(board_key)
+            b = self.engine.boards.get(board_key)
+            if b is None:
+                return None
+            from .mainwindow_wiring_host import NestedProfileWiringHost
+            from .wiring_editor import WiringEditorDialog
+            sr = int(sensor_rows) if sensor_rows else None
+            sc = int(sensor_cols) if sensor_cols else None
+            if not (sr and sc):
+                try:
+                    sz = self._sensor_size_for_b(b)
+                except Exception:
+                    sz = None
+                if sz:
+                    sr = int(sr or sz[0])
+                    sc = int(sc or sz[1])
+            host = NestedProfileWiringHost(self, sensor_rows=sr, sensor_cols=sc)
+            target = host._target_for(board_key)
+            if target is None:
+                return None
+            draft = None
+            try:
+                facts = target.facts()
+                br = int(getattr(facts, "rows", 0) or getattr(target, "rows", 12) or 12)
+                bc = int(getattr(facts, "cols", 0) or getattr(target, "cols", 12) or 12)
+                tsr = int(sr or target.sensor_rows or br)
+                tsc = int(sc or target.sensor_cols or bc)
+                # ZH: 嵌套选择从独立草稿开始，不读取本板已应用映射/上一会话快照；9×9 用逻辑前 9 路，12×12 用恒等。
+                # EN: Nested pick starts from an independent draft, never the board's applied map/previous session;
+                # 9x9 uses logical first-9 and 12x12 full identity.
+                if (tsr, tsc) == (br, bc):
+                    base = WM.WiringMap.identity(board=facts, source="profile_pick")
+                else:
+                    base = WM.WiringMap.logical_first(facts, tsr, tsc, source="profile_pick")
+                draft = WM.MappingDraft(facts, base=base, board_revision=target.revision)
+            except Exception:
+                draft = None
+            pick_mode = "swipe" if str(mode) == "swipe" else "manual"
+            # P1: swipe 路线在编辑器显示后立即打开向导；用构造前登记的 0ms 单次定时器，避免编辑器构建耗时
+            # 把准备页打开推迟到父窗口/脚本的取消计时之后（导致准备页从未真正出现）。
+            # EN: For the swipe route open the wizard as soon as the editor is shown; a 0ms single-shot
+            # registered before construction prevents editor build time from delaying it past the parent's cancel timer.
+            holder = {}
+            if pick_mode == "swipe":
+                try:
+                    from PySide6.QtCore import QTimer as _QT
+
+                    def _open_gesture_when_ready(_tries=0):
+                        d = holder.get("dlg")
+                        if d is None:
+                            if _tries < 300:
+                                _QT.singleShot(10, lambda: _open_gesture_when_ready(_tries + 1))
+                            return
+                        try:
+                            d.panel.open_gesture()
+                        except Exception:
+                            pass
+
+                    _QT.singleShot(0, _open_gesture_when_ready)
+                except Exception:
+                    pass
+            dlg = WiringEditorDialog(host, self, draft=draft, profile_pick=True, pick_mode=pick_mode)
+            holder["dlg"] = dlg
+            dlg.setWindowModality(Qt.ApplicationModal)
+            try:
+                dlg.panel.apply_theme(self.colors, int(getattr(self, "font_scale", 100) or 100))
+            except Exception:
+                pass
+            self._wiring_dialog = dlg
+            try:
+                dlg.exec()
+            finally:
+                self._wiring_dialog = None
+                self._heat_key = None
+                self._wiring_status_sig = None
+                try:
+                    self._sync_wiring_sidebar()
+                    self.refresh()
+                except Exception:
+                    pass
+            # ZH: 只有用户显式“使用这份接线”才会置 result_confirmed；取消/Esc/X/关闭/未点击/无候选都返回 None。
+            # EN: Only the explicit Use action sets result_confirmed; cancel/Esc/X/close/no click/no candidate -> None.
+            if not bool(getattr(dlg, "result_confirmed", False)):
+                return None
+            snap = None
+            try:
+                snap = dlg.result_snapshot()
+            except Exception:
+                snap = None
+            if not isinstance(snap, dict) or not snap:
+                return None
+            src = str(getattr(dlg, "result_source", "") or pick_mode)
+            if src not in ("manual", "swipe"):
+                src = pick_mode
+            import arrayreader.sensor_profiles as SP
+            return SP.build_wiring_ref(
+                snap, preset_id=str(snap.get("mapping_id", "") or ""),
+                preset_version=(snap.get("mapping_version", 1) or 1),
+                name=str(snap.get("name", "") or ""),
+                source=src, adapter="",
+                verified_utc=WM.now_utc(), geometry=None, confirmed=True)
+        except Exception as exc:
+            self._log("ERROR", _tr("ui.wiring.title"), type(exc).__name__ + ": " + str(exc))
+            return None
+
+    def _on_wiring_dialog_finished(self, dlg):
+        if getattr(self, "_wiring_dialog", None) is dlg:
+            self._wiring_dialog = None
+        try:
+            self._heat_key = None
+            self._wiring_status_sig = None
+            self._sync_wiring_sidebar()
+            if hasattr(self, "sensor_profile_panel"):
+                try:
+                    self.sensor_profile_panel.sync()
+                except Exception:
+                    pass
+            self.refresh()
+        except Exception:
+            pass
+
+    def _on_wiring_applied(self, mapping):
+        try:
+            self._heat_key = None
+            self._wiring_status_sig = None
+            self._sync_wiring_sidebar()
+            self.refresh()
+        except Exception:
+            pass
+
+    def _apply_wiring_mapping(self, target, mapping, snapshot):
+        """ZH: 原子应用接线映射：校验目标连接代次/锁定条件；录制/回放/忙时拒绝；采集中只登记下次手动开始生效，
+        绝不隐式 STOP；空闲且无旧帧时立即按新映射显示；有旧帧时保留旧帧映射直到下次开始；绝不改记录。"""
+        if target is None:
+            return False, _tr("ui.wiring.host.no_target")
+        key = str(getattr(target, "key", "") or "")
+        b = self.engine.boards.get(key)
+        if b is None:
+            return False, _tr("ui.wiring.host.target_changed")
+        if getattr(target, "uid_hex", "") and getattr(b, "uid_hex", "") and target.uid_hex != b.uid_hex:
+            return False, _tr("ui.wiring.host.target_changed")
+        info = getattr(b, "info", None)
+        if info is None:
+            return False, _tr("ui.wiring.host.no_info")
+        if getattr(target, "boot", None) is not None and getattr(info, "boot", None) != getattr(target, "boot", None):
+            return False, _tr("ui.wiring.host.target_changed")
+        s_now = getattr(b, "session", None)
+        sid_now = int(s_now.sid) if (s_now is not None and getattr(s_now, "active", False)) else None
+        sid_was = getattr(target, "session_sid", None)
+        if sid_was is not None and sid_now is not None and int(sid_was) != sid_now:
+            return False, _tr("ui.wiring.host.target_changed")
+        lock = self._wiring_lock_reason(b)
+        if lock:
+            return False, lock
+        profile_sensor = self._profile_sensor_size_for_b(b)
+        map_sensor = (int(mapping.sensor_rows), int(mapping.sensor_cols))
+        try:
+            if profile_sensor is not None and map_sensor != tuple(profile_sensor):
+                return False, _tr("ui.wiring.host.sensor_mismatch", _0=f"{profile_sensor[0]}×{profile_sensor[1]}",
+                                  _1=f"{map_sensor[0]}×{map_sensor[1]}")
+            snap = dict(snapshot) if isinstance(snapshot, dict) else mapping.snapshot()
+            geo = AG.geometry_for_board(info, snap, expected_sensor=(profile_sensor or map_sensor))
+        except Exception as exc:
+            return False, _tr("ui.wiring.host.invalid", _0=str(exc))
+        state = str(getattr(b, "state", "idle") or "idle")
+        active = state in ("capturing", "waiting_first")
+        try:
+            b.wiring_map_applied = mapping
+            b.wiring_applied_snapshot = snap
+            b.wiring_applied_name = str(getattr(mapping, "name", "") or "")
+            b.wiring_applied_preset_id = str(getattr(mapping, "mapping_id", "") or "")
+            b.wiring_applied_preset_version = int(getattr(mapping, "mapping_version", 1) or 1)
+            b.wiring_pending = None
+            if not active and getattr(b, "latest_codes", None) is None:
+                # ZH: 空闲且没有旧帧：立即按新映射显示/导出；下一次 START 时再冻结同一快照。 EN: Idle with no old frames: display/export the new mapping immediately; the same snapshot is frozen at the next START.
+                b.wiring_active = snap
+            # 采集中或有旧帧：wiring_active 保留旧会话快照；下一次手动 START 时由引擎冻结 pending。
+            self._heat_key = None
+            self._wiring_status_sig = None
+            self._sync_wiring_sidebar()
+            self.refresh()
+        except Exception as exc:
+            return False, _tr("ui.wiring.host.apply_failed") + "：" + str(exc)
+        name = str(getattr(mapping, "name", "") or getattr(mapping, "mapping_id", "") or f"{geo.sensor_rows}×{geo.sensor_cols}")
+        tname = f"{getattr(target, 'label', key)} · {name}"
+        if active:
+            msg = _tr("ui.wiring.host.applied_next_start") + " · " + tname
+        elif getattr(b, "latest_codes", None) is not None:
+            msg = _tr("ui.wiring.host.applied_old_frames", _0=tname)
+        else:
+            msg = _tr("ui.wiring.host.applied_idle", target=tname)
+        self._log("INFO", _tr("ui.wiring.title"), msg)
+        return True, msg
+
+    def _gesture_recommended_rate(self, b):
+        info = getattr(b, "info", None)
+        rows = int(getattr(info, "rows", 0) or getattr(b, "rows", 12) or 12) if info is not None else 12
+        cols = int(getattr(info, "cols", 0) or getattr(b, "cols", 12) or 12) if info is not None else 12
+        rate = 10.0 if rows * cols >= 32 * 32 else 100.0
+        try:
+            cap = self.engine.rate_capability(b.key, int(self.mode_combo.currentData() or 2), int(self.dir_combo.currentData() or 1))
+            lim = float(cap.limit_mhz) / 1000.0 if getattr(cap, "limit_mhz", 0) else None
+            if lim and lim >= 1.0 and rate > lim:
+                rate = float(int(lim))
+        except Exception:
+            pass
+        return max(1.0, float(rate))
+
+    def _gesture_target_config_for_editor(self, editor, host_target=None):
+        """ZH: 从接线编辑器当前草稿推导划线向导的预填目标（修复 P1）：实际样片尺寸 + 已知活动通道集合；
+        草稿里确实未定的线（UNDETERMINED）绝不静默假定为“前 N 路”，而以未知集合模式交给向导检测并请用户确认。
+        EN: Derive the swipe-wizard prefill from the wiring editor's current draft (P1 repair): actual sample size plus
+        known active channel sets.  Truly undetermined lines (UNDETERMINED) are never silently assumed to be the
+        first N; the wizard receives unknown-set mode and must detect and have the user confirm them."""
+        out = {}
+        panel = editor
+        if panel is not None and not hasattr(panel, "draft") and hasattr(panel, "panel"):
+            panel = panel.panel
+        draft = getattr(panel, "draft", None)
+        facts = None
+        try:
+            facts = getattr(draft, "board", None) or (host_target.facts() if host_target is not None else None)
+        except Exception:
+            facts = None
+        br = int(getattr(facts, "rows", 0) or getattr(host_target, "rows", 0) or 12)
+        bc = int(getattr(facts, "cols", 0) or getattr(host_target, "cols", 0) or 12)
+        tr = int(getattr(draft, "sensor_rows", 0) or 0) if draft is not None else 0
+        tc = int(getattr(draft, "sensor_cols", 0) or 0) if draft is not None else 0
+        if not tr or not tc:
+            tr = int(getattr(host_target, "sensor_rows", 0) or br)
+            tc = int(getattr(host_target, "sensor_cols", 0) or bc)
+        out.update({"target_rows": tr, "target_cols": tc})
+        if (tr, tc) == (br, bc):
+            # ZH: 全尺寸板：沿用向导全尺寸行为（已知集合不参与）。
+            # EN: Full-size board: keep the wizard's full-size behaviour (known sets do not apply).
+            return out
+        rows_t = list(getattr(draft, "row_targets", []) or []) if draft is not None else []
+        cols_t = list(getattr(draft, "col_targets", []) or []) if draft is not None else []
+        undet = getattr(WM, "UNDETERMINED", "undetermined")
+
+        def _split(targets, dim):
+            known = []
+            unknown = False
+            for i in range(dim):
+                v = targets[i] if i < len(targets) else undet
+                if v == undet:
+                    unknown = True
+                elif v is not None:
+                    known.append(i + 1)
+            return known, unknown
+
+        kr, ur = _split(rows_t, br)
+        kc, uc = _split(cols_t, bc)
+        if ur or uc:
+            # ZH: 任一组存在未定通道 → 向导进入“未知活动集合”模式，不假定前 N 路；由检测/用户确认补齐。
+            # EN: Any undetermined line -> unknown active-set mode; first-N is never assumed, detection/user confirmation is required.
+            out["active_mode"] = "unknown"
+            out["known_rows"] = None if ur else kr
+            out["known_cols"] = None if uc else kc
+        else:
+            out["active_mode"] = "known"
+            out["known_rows"] = kr
+            out["known_cols"] = kc
+        return out
+
+    def _open_gesture_wizard(self, *, target=None, editor=None):
+        "ZH: 打开 10B 划线识别向导；临时会话由向导自己启动并在结束/取消时停止，不录制、不改旧帧。 EN: Open the 10B swipe recognition wizard; the temporary session is owned/stopped by the wizard and never recorded or applied to old frames."
+        try:
+            from .mainwindow_wiring_host import MainWindowWiringHost
+            from .wiring_gesture_wizard import EngineGestureHost, open_gesture_wizard
+            key = str(getattr(target, "key", "") or "") if target is not None else str(self.selected_key or "")
+            b = self.engine.boards.get(key)
+            if b is None or getattr(b, "info", None) is None:
+                self._log("WARN", _tr("ui.gesture.title"), _tr("ui.gesture.reason.no_board"))
+                return None
+            existing = getattr(self, "_gesture_dialog", None)
+            if existing is not None:
+                try:
+                    if existing.isVisible():
+                        existing.raise_()
+                        existing.activateWindow()
+                        return existing
+                except Exception:
+                    pass
+            host_target = target if target is not None else MainWindowWiringHost(self)._target_for(key)
+            if host_target is None:
+                return None
+            ge = self._current_geometry_error(b)
+            if ge:
+                self._log("WARN", _tr("ui.gesture.title"), ge)
+                return None
+            rate = self._gesture_recommended_rate(b)
+            mode = int(self.mode_combo.currentData() or 2)
+            direction = int(self.dir_combo.currentData() or 1)
+            facts = host_target.facts()
+
+            def _candidate_ready(cand):
+                if not bool(getattr(cand, "check_passed", False)):
+                    return _tr("ui.gesture.block.check_required")
+                if bool(getattr(cand, "size_provisional", False)):
+                    return _tr("ui.gesture.block.size_provisional")
+                if bool(getattr(cand, "has_conflict", False)):
+                    return _tr("ui.gesture.block.conflict")
+                if not bool(getattr(cand, "mapping_complete", False)):
+                    return _tr("ui.gesture.block.incomplete")
+                if bool(getattr(cand, "axis_swap", False)) and not bool(getattr(cand, "axis_swap_confirmed", False)):
+                    return _tr("ui.gesture.block.axis_swap_unconfirmed")
+                if bool(getattr(cand, "unused_required", False)) and not bool(getattr(cand, "unused_confirmed", False)):
+                    return _tr("ui.gesture.block.unused_unconfirmed")
+                return ""
+
+            def apply_handler(cand):
+                if editor is not None:
+                    panel = editor if hasattr(editor, "load_gesture_candidate") else getattr(editor, "panel", editor)
+                    # ZH: 只有通过独立核对且用户显式确认（向导 apply）的候选才进入草稿并标记 swipe 来源；
+                    # 直接调用宿主/未核对候选不会生成 confirmed 结果。
+                    # EN: Only a candidate that passed the independent check and was explicitly confirmed by the user
+                    # (wizard apply) enters the draft and is marked swipe; raw host calls/unverified candidates never do.
+                    block = _candidate_ready(cand)
+                    if block:
+                        return False, _tr("ui.gesture.error.apply_blocked", reason=block)
+                    try:
+                        ok = panel.load_gesture_candidate(cand, confirmed=True)
+                    except Exception as exc:
+                        return False, str(exc)
+                    if ok:
+                        return True, _tr("ui.gesture.host.loaded_draft")
+                    return False, getattr(panel, "last_error", "") or _tr("ui.gesture.error.apply_failed")
+                try:
+                    m = WM.mapping_from_gesture_candidate(cand, board=facts, confirm_unused=None)
+                except Exception as exc:
+                    return False, str(exc)
+                t2 = MainWindowWiringHost(self)._target_for(key) or host_target
+                return self._apply_wiring_mapping(t2, m, m.snapshot())
+
+            def preset_handler(cand, name):
+                try:
+                    m = WM.mapping_from_gesture_candidate(cand, board=facts, confirm_unused=None)
+                    pr = self._wiring_store().create(name, m, tags=("gesture",),
+                                                     recommendation=(dict(host_target.recommendation or {}) or None))
+                    return True, _tr("ui.gesture.info.preset_saved", name=pr.name)
+                except Exception as exc:
+                    return False, str(exc)
+
+            host = EngineGestureHost(self.engine, key, label=host_target.label, mode=mode, direction=direction,
+                                     rate_hz=rate, recommended_rate_hz=rate,
+                                     apply_handler=apply_handler, preset_handler=preset_handler)
+            panel_kwargs = {}
+            try:
+                if editor is not None:
+                    panel_kwargs = dict(self._gesture_target_config_for_editor(editor, host_target) or {})
+            except Exception:
+                panel_kwargs = {}
+            # ZH: 预填实际目标尺寸/已知通道集合（P1）：9×9 不再显示 12×12；未知通道保留为未知。
+            # EN: Prefill the actual target size/known channel sets (P1): 9x9 no longer shows 12x12; unknown lines stay unknown.
+            dlg = open_gesture_wizard(host, parent=self, modal=True, **panel_kwargs)
+            try:
+                dlg.finished.connect(lambda _r=0, d=dlg: self._on_gesture_dialog_finished(d))
+            except Exception:
+                pass
+            self._gesture_dialog = dlg
+            dlg.show()
+            dlg.raise_()
+            dlg.activateWindow()
+            return dlg
+        except Exception as exc:
+            self._log("ERROR", _tr("ui.gesture.title"), type(exc).__name__ + ": " + str(exc))
+            return None
+
+    def _on_gesture_dialog_finished(self, dlg):
+        if getattr(self, "_gesture_dialog", None) is dlg:
+            self._gesture_dialog = None
+        try:
+            self._heat_key = None
+            self._wiring_status_sig = None
+            self._sync_wiring_sidebar()
+            self._sync_rate_editor()
+            self.refresh()
+        except Exception:
+            pass
+
+    # ------------------------------------------------------------------ profile (12) hooks
+    def _on_profile_message(self, level, text):
+        try:
+            self._log({"error": "ERROR", "warn": "WARN", "ok": "INFO"}.get(str(level), "INFO"),
+                      _tr("ui.profile.title"), str(text))
+        except Exception:
+            pass
+
+    def _after_profile_applied(self):
+        try:
+            self._heat_key = None
+            self._wiring_status_sig = None
+            self._sync_wiring_sidebar()
+            self.refresh()
+        except Exception:
+            pass
+
+    def _sensor_context_for_recording(self, b):
+        "ZH: 录制/CSV 冻结上下文：活动几何映射 + 当前传感器档案完整快照 + 路径/补偿/曲线/速率；只读、不触发调零或写板。 EN: Frozen recording/CSV context: active geometry mapping + complete sensor profile snapshot + path/compensation/curve/rate; read-only, never tares or writes the board."
+        ctx = {}
+        try:
+            geo = None
+            try:
+                geo = self._geometry_for_b(b, prefer_applied=True)
+            except Exception:
+                geo = None
+            eff = geo.to_snapshot() if geo is not None else None
+            if eff is not None:
+                ctx["mapping"] = eff
+            snap = None
+            prov = getattr(self, "sensor_profile_recording_provider", None)
+            if callable(prov):
+                try:
+                    got = prov(b) or {}
+                    if isinstance(got, dict):
+                        snap = got.get("sensor_profile")
+                except Exception:
+                    snap = None
+            if not isinstance(snap, dict) or not snap:
+                snap = getattr(b, "sensor_profile_snapshot", None)
+            if isinstance(snap, dict) and snap:
+                # P0: 冻结的档案/接线/几何必须与实际生效映射完全一致（覆盖旧快照/同尺寸乱序/恒等），录制与 CSV 元数据才可复现。
+                snap = copy.deepcopy(snap)
+                ref = copy.deepcopy(snap.get("wiring") if isinstance(snap.get("wiring"), dict) else {})
+                applied = getattr(b, "wiring_map_applied", None) is not None
+                ref["snapshot"] = copy.deepcopy(eff)
+                ref["geometry"] = copy.deepcopy(eff) if eff is not None else {}
+                ref["confirmed"] = True
+                ref["coordinate_system"] = str(ref.get("coordinate_system") or "sensor")
+                if eff is not None:
+                    ref["source"] = "manual" if applied else str(ref.get("source") or "manual")
+                    if eff.get("mapping_id"):
+                        ref["preset_id"] = str(eff.get("mapping_id") or "")
+                    if eff.get("mapping_version"):
+                        ref["preset_version"] = eff.get("mapping_version")
+                    if eff.get("name"):
+                        ref["name"] = str(eff.get("name") or "")
+                else:
+                    ref["source"] = str(ref.get("source") or "default")
+                snap["wiring"] = ref
+                snap["geometry"] = copy.deepcopy(eff) if eff is not None else {}
+                ctx["sensor_profile"] = snap
+                for k in ("profile", "curve", "path", "compensation", "wiring", "zero_load",
+                          "line_resistances", "derived", "semantics", "sensor_rows", "sensor_cols",
+                          "resistance_basis", "coordinate_system"):
+                    if k in snap:
+                        ctx[k] = snap[k]
+                prof = snap.get("profile") or {}
+                if isinstance(prof, dict) and prof:
+                    ctx["sensor"] = {
+                        "id": prof.get("device_id"), "short_id": prof.get("short_code"),
+                        "label": prof.get("name"), "rows": prof.get("rows"), "cols": prof.get("cols"),
+                        "model": prof.get("model"), "batch": prof.get("batch"),
+                        "profile_version": prof.get("profile_version"),
+                    }
+            if "wiring" not in ctx:
+                if eff is not None:
+                    ctx["wiring"] = {"source": "manual", "snapshot": eff, "geometry": eff,
+                                     "confirmed": True, "coordinate_system": "sensor"}
+            s = getattr(b, "session", None)
+            if s is not None and getattr(s, "active", False):
+                ctx["rate"] = {"requested_mhz": int(getattr(s, "mhz_req", 0) or 0),
+                               "confirmed_mhz": int(getattr(s, "mhz_ack", 0) or 0),
+                               "requested_hz": RC.format_mhz(int(getattr(s, "mhz_req", 0) or 0)),
+                               "confirmed_hz": RC.format_mhz(int(getattr(s, "mhz_ack", 0) or 0)),
+                               "single": bool(getattr(s, "single", False))}
+        except Exception:
+            pass
+        return ctx
+
+    def _csv_sensor_context_for_export(self, key=""):
+        try:
+            if self.csv_export_current_frame_error(key):
+                return None
+            b = self.engine.boards.get(key) if key else self._current_board()
+            return self._sensor_context_for_recording(b) if b is not None else None
+        except Exception:
+            return None
+
+    # ------------------------------------------------------------------ tutorial (11) locator
+    def _tutorial_locator(self, host, target_id):
+        "ZH: 教程定位：接线/划线目标按需打开对应窗口，其余目标交回教程默认定位（只切页/展开侧栏/滚动，不发命令、不改实验）。 EN: Tutorial locate: wiring/swipe targets open their windows on demand; all other targets delegate to the default tutorial locator (page/sidebar/scroll only; never commands or experiments)."
+        try:
+            from .tutorial import locate_target, TARGET_SELECTORS
+            if target_id in ("wiring.panel", "wiring.batch", "wiring.preview", "wiring.apply", "wiring.unused"):
+                if getattr(self, "_wiring_dialog", None) is None:
+                    self._open_wiring_editor()
+            elif target_id == "wiring.gesture":
+                if getattr(self, "_wiring_dialog", None) is None:
+                    self._open_wiring_editor()
+                if getattr(self, "_gesture_dialog", None) is None:
+                    self._open_gesture_wizard()
+            return locate_target(host, target_id, TARGET_SELECTORS)
+        except Exception as exc:
+            return {"ok": False, "target": target_id, "error": type(exc).__name__ + ": " + str(exc)}
 
     def _export_guard(self):
         if self.recording is None:
@@ -4759,9 +7581,11 @@ class MainWindow(QMainWindow):
         p, _ = QFileDialog.getSaveFileName(self, _tr("msg.c16e1978cc6f"),
                                            str(Path.home() / f"point_R{r + 1}C{c + 1}.csv"), "CSV (*.csv)")
         if p:
+            old_path = self.recording.path
             recmod.export_point_csv(self.recording, r, c, p)
             self.rec_msg.setText(_tr("msg.cd98284b3471", _0=p))
-            self.recording = recmod.Recording(self.recording.path)
+            self._close_recording_handle()
+            self.recording = recmod.Recording(old_path)
 
     def _export_matrix_dialog(self):
         if not self._export_guard():
@@ -4769,9 +7593,11 @@ class MainWindow(QMainWindow):
         p, _ = QFileDialog.getSaveFileName(self, _tr("msg.a66965d195b1"),
                                            str(Path.home() / f"matrix_frame{self.replay_index}.csv"), "CSV (*.csv)")
         if p:
+            old_path = self.recording.path
             recmod.export_matrix_csv(self.recording, self.replay_index, p)
             self.rec_msg.setText(_tr("msg.4557ac7a1d6b", _0=p))
-            self.recording = recmod.Recording(self.recording.path)
+            self._close_recording_handle()
+            self.recording = recmod.Recording(old_path)
 
     def _export_temp_dialog(self):
         if not self._export_guard():
@@ -4898,7 +7724,7 @@ class MainWindow(QMainWindow):
             p = self.page if page is None else page
             ctx = {PAGE_WELCOME: "software", PAGE_HEAT: "heatmap", PAGE_TREND: "trend",
                    PAGE_CAL: "calibration", PAGE_REC: "records", PAGE_HEALTH: "temperature",
-                   PAGE_DIAG: "errors", PAGE_FW: "firmware", PAGE_HELP: "software"}.get(p, "software")
+                   PAGE_DIAG: "errors", PAGE_FW: "firmware", PAGE_HELP: "software", PAGE_BOARDS: "boards"}.get(p, "software")
         if self.page != PAGE_HELP:
             self._set_page(PAGE_HELP)
         for i, e in enumerate(self._help_entries):
@@ -5488,14 +8314,37 @@ class MainWindow(QMainWindow):
         if self._closed or self._software_auto_checked:
             return
         self._software_auto_checked = True
+        policy = getattr(self, "update_policy", None)
+        if policy is not None:
+            try:
+                boot = getattr(self, "_update_boot", None)
+                if boot is not None and getattr(boot, "suppress_auto_network", False):
+                    return
+                decision = policy.claim_startup_check()
+                if not (getattr(decision, "allowed", False) and getattr(decision, "should_check", False)):
+                    return
+            except Exception:
+                return
+        accepted = False
         try:
             # ZH: GUI 正常冷启动显式标记 startup：每次启动检查一次，不受上次启动 24h 冷却抑制；未授权/无源/无信任仍由服务门禁拦截，同进程并发合并保持不变。
             # EN: Normal GUI cold start passes startup explicitly: each launch checks once regardless of the previous launch's 24h throttle; consent/source/trust gates still apply and in-process coalescing stays intact.
-            self.software.check_async(manual=False, startup=True)
+            accepted = self.software.check_async(manual=False, startup=True)
         except TypeError:
             # ZH: 兼容尚未提供 startup 参数的服务替身；正式服务始终支持 startup。
             # EN: Compatibility with service doubles lacking startup; the real service always supports it.
-            self.software.check_async(manual=False)
+            try:
+                accepted = self.software.check_async(manual=False)
+            except Exception:
+                accepted = False
+        except Exception:
+            accepted = False
+        # ZH: 通知后台协调器这次启动检查（最多生效一次）；检查完成后若策略为 download_ask 且已授权/空闲，将自动后台下载并在底栏非打断提示。
+        # EN: Tell the background coordinator about this startup check (at most once); once it completes, under download_ask + authorized/idle it auto-downloads in the background and shows a non-interrupting strip.
+        try:
+            bg = getattr(self, "update_background", None)
+            if bg is not None:
+                bg.note_startup_check_started(accepted=accepted)
         except Exception:
             pass
 
@@ -6073,6 +8922,11 @@ class MainWindow(QMainWindow):
         still_ok, why, why_detail = self._external_close_guard()
         if not still_ok:
             return "request_invalid", why
+        try:
+            if any_csv_export_running():
+                return "save_failed", _tr("ui.csv.status.close_blocked")
+        except Exception:
+            pass
         valid, detail = self._exit_targets_valid(frozen, "post")
         if not valid:
             return "target_changed", detail
@@ -6091,6 +8945,16 @@ class MainWindow(QMainWindow):
                 bad.append(str(key))
         if bad:
             return "save_failed", ", ".join(bad)
+        # ZH: 录制/待保存草稿存在时，安装/更新退出不得替用户保存、放弃或绕过确认。 EN: Active or pending recording drafts block install/update exit; it never saves, discards or bypasses the user's choice.
+        try:
+            pend = self._pending_draft_infos()
+            if getattr(self, "_active_recording_drafts", None) or pend:
+                names = [str(getattr(d, "label", "") or getattr(d, "draft_id", "")) for d in pend]
+                if self._active_recording_drafts:
+                    names.append(_tr("ui.rec.save.staging"))
+                return "save_failed", ", ".join([n for n in names if n]) or _tr("ui.rec.pending_title")
+        except Exception:
+            pass
         return "ok", ""
 
     def _stop_and_wait_targets(self, frozen, *, deadline=None):
@@ -8035,13 +10899,89 @@ class MainWindow(QMainWindow):
         return ok
 
     def closeEvent(self, e):
+        # ZH: 08：后台 CSV 导出仍在进行时先明确询问；确认取消导出并等待清理后再继续退出，避免半份文件。 EN: 08: ask explicitly when a background CSV export is running; only after confirmed cancel+wait cleanup do we continue exiting (never leave partial files).
+        if (not getattr(self, "_closed", False) and not getattr(self, "_exit_confirm_in_progress", False)
+                and not getattr(self, "_install_exit_active", False) and not getattr(self, "_update_close_prompting", False)):
+            try:
+                _csv_running = any_csv_export_running()
+            except Exception:
+                _csv_running = False
+            if _csv_running:
+                _box = QMessageBox(self)
+                _box.setIcon(QMessageBox.Warning)
+                _box.setWindowTitle(_tr("ui.csv.exit.title"))
+                _box.setText(_tr("ui.csv.exit.body"))
+                _cancel = _box.addButton(_tr("ui.csv.exit.cancel_export_quit"), QMessageBox.AcceptRole)
+                _box.addButton(_tr("ui.csv.exit.stay"), QMessageBox.RejectRole)
+                _box.exec()
+                if _box.clickedButton() is not _cancel:
+                    e.ignore()
+                    return
+                try:
+                    cancel_all_csv_exports(5.0)
+                except Exception:
+                    pass
+        # ZH: 正常退出时若有未保存/录制中草稿，先四选一；取消退出不停止采集/录制，也不发送 STOP。 EN: On normal exit with unsaved/recording drafts, ask the four-way choice first; cancelling never stops capture/recording or sends STOP.
+        if (not getattr(self, "_closed", False)
+                and not getattr(self, "_exit_confirm_in_progress", False)
+                and not getattr(self, "_install_exit_active", False)
+                and not getattr(self, "_install_exit_in_progress", False)
+                and not getattr(self, "_update_close_prompting", False)):
+            try:
+                pending, active = self._exit_draft_summary()
+            except Exception:
+                pending, active = [], []
+            if pending or active:
+                self._exit_confirm_in_progress = True
+                try:
+                    action = self._ask_exit_drafts(pending, active)
+                    handled = self._handle_exit_draft_action(action) if action != "cancel" else False
+                    if not handled:
+                        try:
+                            self.refresh()
+                        except Exception:
+                            pass
+                        e.ignore()
+                        return
+                finally:
+                    self._exit_confirm_in_progress = False
         try:
             self.timer.stop()
         except Exception:
             pass
         try:
+            if getattr(self, "update_background", None) is not None:
+                self.update_background.shutdown()
+        except Exception:
+            pass
+        try:
             if self._update_close_timer is not None:
                 self._update_close_timer.stop()
+        except Exception:
+            pass
+        # ZH: 10/10B/12：关闭时停止档案面板轮询并关闭只读子窗口；不发送 STOP、不改记录。 EN: stop profile-panel polling and close read-only child dialogs on exit; never send STOP or rewrite records.
+        try:
+            if hasattr(self, "sensor_profile_panel"):
+                t = getattr(self.sensor_profile_panel, "_timer", None)
+                if t is not None:
+                    t.stop()
+        except Exception:
+            pass
+        for _attr in ("_wiring_dialog", "_gesture_dialog", "_board_raw_dialog"):
+            try:
+                _d = getattr(self, _attr, None)
+                if _d is not None:
+                    _d.close()
+            except Exception:
+                pass
+        try:
+            if getattr(self, "_tutorial_hooks", None) is not None:
+                ctrl = getattr(self._tutorial_hooks, "controller", None)
+                if ctrl is not None:
+                    try:
+                        ctrl.force_close("exit")
+                    except Exception:
+                        pass
         except Exception:
             pass
         self._closed = True
@@ -8066,11 +11006,22 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
         try:
+            self._close_recording_handle()
+        except Exception:
+            pass
+        # ZH: 关窗绝不发布/丢弃草稿：先把仍在录制的草稿完整收尾为待保存/中断，重启后可继续保存。 EN: Closing never publishes or discards drafts: finalize any active recording as pending/interrupted so it can still be saved after restart.
+        try:
+            for _k in list(getattr(self, "_active_recording_drafts", {}).keys()):
+                _b = self.engine.boards.get(_k)
+                _abn = bool(_b is None or getattr(_b, "state", "") in ("disconnected", "lost"))
+                self._finalize_active_recording(_k, show_panel=False, reason="window_close", abnormal=_abn)
+        except Exception:
+            pass
+        try:
             self.engine.shutdown()
         except Exception:
             pass
         super().closeEvent(e)
-
     # ------------------------------------------------------------------ serial device dialog | ZH: ------------------------------------------------------------------ 串行设备对话框
     def _open_device_dialog(self):
         if self._exit_new_work_locked():
@@ -8177,7 +11128,7 @@ class CommandPalette(QDialog):
             (_tr("msg.583686f8a947"), w._restore_default_layout),
             (_tr("ui.workspace.restore_closed"), w._reopen_closed_view),
             (_tr("ui.workspace.restore_session"), w._restore_last_session_workspace),
-            (_tr("msg.2ec2c8ab677d"), w._experience_offline),
+            (_tr("ui.board.welcome"), w._experience_offline),
             (_tr("msg.109b17c9b017"), lambda: w._add_sim_preset("l1_usb1")),
             (_tr("msg.98f6675fc1d3"), lambda: w._add_sim_preset("l1_usb2")),
             (_tr("msg.72a3b0e648ac"), lambda: w._add_sim_preset("l1_dual")),
@@ -8190,6 +11141,8 @@ class CommandPalette(QDialog):
             (_tr("msg.cc14857e7e65"), lambda: w.open_demo_named("dialogue.bin")),
             (_tr("msg.9312929bda75"), lambda: w.open_demo_named("sim_2x3_both.bin")),
             (_tr("msg.2bccd63f1d3f"), lambda: w.open_demo_named("sim_24x40_both.bin")),
+            (_tr("ui.rec.menu.save"), w._save_recording_command),
+            (_tr("ui.csv.menu"), w._open_csv_export),
             (_tr("msg.9bbbf8a2d0ae"), w._open_device_dialog),
             (_tr("msg.f828193e2b12"), w._open_record_dialog),
             (_tr("msg.6efefaeb50ec"), lambda: w._set_page(PAGE_FW)),
@@ -8495,6 +11448,23 @@ class SoftwareUpdatesDialog(QDialog):
         self.instructions.setWordWrap(True)
         self.instructions.setToolTip(_tr("ui.update.instructions"))
         lay.addWidget(self.instructions)
+        # ZH: 任务05：四档更新方式与总开关的唯一策略视图；修改立即撤销旧计划/任务并刷新服务。 EN: Task 05: single policy view for the four modes and master switch; changes revoke old plans/tasks and refresh the service immediately.
+        prow = QHBoxLayout()
+        prow.setContentsMargins(0, 0, 0, 0)
+        prow.setSpacing(6)
+        self.lbl_policy_mode = QLabel(_tr("ui.update.policy.mode"))
+        prow.addWidget(self.lbl_policy_mode)
+        self.update_mode = QComboBox()
+        for _mid in UP.MODES:
+            self.update_mode.addItem(_tr("ui.update.mode." + _mid), _mid)
+        self.update_mode.setAccessibleName(_tr("ui.update.policy.mode"))
+        self.update_mode.setToolTip(_tr("ui.update.policy.mode"))
+        prow.addWidget(self.update_mode, 1)
+        lay.addLayout(prow)
+        self.policy_info = QLabel("")
+        self.policy_info.setWordWrap(True)
+        self.policy_info.setObjectName("small")
+        lay.addWidget(self.policy_info)
         self._dec = {}
         self._downloaded_path = None
         self._download = {"running": False, "cancel": threading.Event(), "progress": 0, "received": 0, "total": 0,
@@ -8503,6 +11473,7 @@ class SoftwareUpdatesDialog(QDialog):
         self._display_text_cache = {}
         self.channel.currentIndexChanged.connect(self._settings_changed)
         self.allow_net.toggled.connect(self._settings_changed)
+        self.update_mode.currentIndexChanged.connect(self._policy_mode_changed)
         self.source.editingFinished.connect(self._source_edited)
         self.btn_official.clicked.connect(self._restore_official)
         self._current_source_channel = self.svc.channel
@@ -8554,7 +11525,14 @@ class SoftwareUpdatesDialog(QDialog):
             self.channel.setCurrentIndex(0 if self.svc.channel == "stable" else 1)
             self.channel.blockSignals(False)
             self.allow_net.blockSignals(True)
-            self.allow_net.setChecked(bool(self.svc.allow_network))
+            _pol = getattr(self.win, "update_policy", None)
+            if _pol is not None:
+                try:
+                    self.allow_net.setChecked(bool(_pol.effective().allow_network))
+                except Exception:
+                    self.allow_net.setChecked(bool(self.svc.allow_network))
+            else:
+                self.allow_net.setChecked(bool(self.svc.allow_network))
             self.allow_net.blockSignals(False)
             self.source.setText(self.svc.source or (self.svc.custom_source if self.svc.source_mode == "custom" else ""))
             self.source.setCursorPosition(0)
@@ -8564,6 +11542,85 @@ class SoftwareUpdatesDialog(QDialog):
                 self.source.setPlaceholderText(_tr("ui.update.source.placeholder"))
         finally:
             self._updating = False
+        self._sync_policy_ui()
+
+    def _sync_policy_ui(self) -> None:
+        """ZH: 显示策略唯一权威状态与降级原因；第 4 档在能力不可用时明确标注不可用。 EN: Show the single authoritative policy state and fallback reasons; mode 4 is clearly marked unavailable when capability is absent."""
+        policy = getattr(self.win, "update_policy", None)
+        if policy is None:
+            self.update_mode.setEnabled(False)
+            self.policy_info.setText(getattr(self.win, "_update_policy_notice", "") or getattr(self.win, "_update_policy_error", ""))
+            return
+        try:
+            eff = policy.effective(); summ = policy.summary()
+            self._updating = True
+            try:
+                idx = self.update_mode.findData(eff.mode)
+                if idx >= 0:
+                    self.update_mode.setCurrentIndex(idx)
+                cap = eff.exit_auto_capability
+                allowed4 = bool(getattr(cap, "allowed", getattr(cap, "available", False)))
+                i4 = self.update_mode.findData(UP.MODE_UPDATE_ON_EXIT)
+                if i4 >= 0:
+                    item = self.update_mode.model().item(i4)
+                    if item is not None:
+                        item.setEnabled(bool(allowed4))
+                    # 第四档退出自动安装仍按能力禁用；第三档后台自动下载已接入，不再显示“尚未接入”旧提示。
+                    # Mode 4 exit auto-install stays disabled by capability; mode 3 background auto-download is wired, so the old “not wired” copy is removed.
+                    self.update_mode.setItemData(i4, _tr("ui.update.policy.exit_unavailable"), Qt.ToolTipRole)
+                i3 = self.update_mode.findData(UP.MODE_DOWNLOAD_ASK)
+                if i3 >= 0:
+                    self.update_mode.setItemData(i3, "", Qt.ToolTipRole)
+            finally:
+                self._updating = False
+            lang_en = _i18n.current_language() == "en-US"
+            mode_name = (summ.mode_en if lang_en else summ.mode_zh) or eff.mode
+            net = _tr("ui.update.policy.network_on") if eff.allow_network else _tr("ui.update.policy.network_off")
+            reason = (summ.reason_en if lang_en else summ.reason_zh) or ""
+            lines = [_tr("ui.update.policy.effective", _0=mode_name, _1=net, _2=reason)]
+            if eff.fallback_from:
+                lines.append(_tr("ui.update.policy.fallback", _0=eff.fallback_from, _1=mode_name))
+            if eff.mode == UP.MODE_DOWNLOAD_ASK and not bool(getattr(eff, "auto_download", False)):
+                # ZH: 仅在策略确实不允许自动下载时才提示能力限制；第三档已接入后台自动下载，第四档降级由 fallback 行说明退出自动安装未启用。
+                # EN: Only claim the capability limit when the policy truly disallows auto-download; mode 3 is wired and mode-4 fallback is explained by the fallback line.
+                lines.append(_tr("ui.update.policy.capability_not_enabled"))
+            notice = getattr(self.win, "_update_policy_notice", "") or getattr(self.win, "_update_policy_error", "")
+            if notice:
+                lines.insert(0, notice)
+            self.policy_info.setText("\n".join(lines))
+        except Exception as exc:
+            self.policy_info.setText(type(exc).__name__ + ": " + str(exc))
+
+    def _apply_policy_result_to_service(self, res) -> None:
+        """ZH: 策略变化后把生效联网授权/模式同步到更新服务并撤销旧下载/安装提示。 EN: Push the effective consent/mode to the update service after a policy change and drop stale download/install prompts."""
+        try:
+            allow = bool(res.allow_network)
+            channel = self.channel.currentData()
+            if self.svc.source_mode == "custom":
+                self.svc.configure(channel=channel, allow_network=allow, source=self._swap_source_for_channel(self.source.text().strip(), channel))
+            else:
+                self.svc.configure(channel=channel, allow_network=allow)
+        except Exception:
+            pass
+        self._verified_plan = None; self.verified_plan = None
+        self._auto_prompt_pending = False
+        self._reset_download_state()
+
+    def _policy_mode_changed(self, *a) -> None:
+        """ZH: 用户修改更新方式：自动档即授权联网；第 4 档能力不足时由策略降为下载后确认，绝不伪装自动安装。 EN: User changes the update mode: automatic modes imply consent; mode 4 falls back to download-then-confirm when unavailable, never pretending unattended install works."""
+        if getattr(self, "_updating", False):
+            return
+        policy = getattr(self.win, "update_policy", None)
+        if policy is None:
+            return
+        mode = self.update_mode.currentData()
+        try:
+            res = policy.apply_policy(str(mode), bool(self.allow_net.isChecked()))
+        except Exception as exc:
+            self.policy_info.setText(type(exc).__name__ + ": " + str(exc))
+            return
+        self._apply_policy_result_to_service(res)
+        self._sync_form(); self._update_source_caption(); self._update_trust_label(); self._refresh_state()
 
     def _swap_source_for_channel(self, src, channel):
         "ZH: 仅标准目录布局下的自定义源随 Stable/Beta 切换文件名；其他自定义地址保持原样。\n\nEN: Swap stable.json/beta.json only for custom sources in the standard layout; other custom addresses stay unchanged."
@@ -8584,6 +11641,13 @@ class SoftwareUpdatesDialog(QDialog):
         if self.svc.source_mode == "custom" and text == self.svc.custom_source:
             return
         self.svc.configure(channel=self.channel.currentData(), allow_network=self.allow_net.isChecked(), source=text)
+        _pol = getattr(self.win, "update_policy", None)
+        if _pol is not None:
+            try:
+                _pol.note_source_changed()
+            except Exception:
+                pass
+        self._verified_plan = None; self.verified_plan = None; self._auto_prompt_pending = False
         self._sync_form()
         self._update_source_caption()
         self._update_trust_label()
@@ -8595,11 +11659,27 @@ class SoftwareUpdatesDialog(QDialog):
             return
         channel = self.channel.currentData()
         allow = self.allow_net.isChecked()
+        old_channel = self.svc.channel
+        _pol = getattr(self.win, "update_policy", None)
+        if _pol is not None:
+            try:
+                if bool(_pol.effective().allow_network) != bool(allow):
+                    _res = _pol.set_network(bool(allow))
+                    allow = bool(_res.allow_network)
+            except Exception:
+                pass
         if self.svc.source_mode == "custom":
             src = self._swap_source_for_channel(self.source.text().strip(), channel)
             self.svc.configure(channel=channel, allow_network=allow, source=src)
         else:
             self.svc.configure(channel=channel, allow_network=allow)
+        if _pol is not None and channel != old_channel:
+            try:
+                _pol.note_channel_changed()
+            except Exception:
+                pass
+        if _pol is not None:
+            self._verified_plan = None; self.verified_plan = None; self._auto_prompt_pending = False
         self._sync_form()
         self._update_source_caption()
         self._update_trust_label()
@@ -8608,6 +11688,13 @@ class SoftwareUpdatesDialog(QDialog):
     def _restore_official(self):
         "ZH: 恢复官方源只选择当前通道的官方配置，不改变联网授权、不清除跳过记录，也不自动请求。\n\nEN: Restoring the official source only selects the current channel official config; consent, skipped versions and network requests stay untouched."
         self.svc.configure(channel=self.channel.currentData(), allow_network=self.allow_net.isChecked(), source_mode="official")
+        _pol = getattr(self.win, "update_policy", None)
+        if _pol is not None:
+            try:
+                _pol.note_source_changed()
+            except Exception:
+                pass
+        self._verified_plan = None; self.verified_plan = None; self._auto_prompt_pending = False
         self._sync_form()
         self._update_source_caption()
         self._update_trust_label()
@@ -8622,10 +11709,23 @@ class SoftwareUpdatesDialog(QDialog):
 
     def _restore_skipped(self):
         self.svc.restore_skipped()
+        _pol = getattr(self.win, "update_policy", None)
+        if _pol is not None:
+            try:
+                _pol.note_setting_changed("restore_skipped")
+            except Exception:
+                pass
         self._refresh_state()
 
     def _skip(self):
+        ver = str((self._dec.get("target") or {}).get("version") or "")
         self.svc.skip_current()
+        _pol = getattr(self.win, "update_policy", None)
+        if _pol is not None:
+            try:
+                _pol.note_version_skipped(ver)
+            except Exception:
+                pass
         self._refresh_state()
 
     def _state_text(self, dec):

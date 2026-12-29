@@ -61,7 +61,7 @@ Copy-Item -LiteralPath (Join-Path $root '10_用户手册\03_更新接线与现�
 
 $exe = Join-Path $stage 'ArrayReader.exe'
 $manifest = [ordered]@{
-    product = 'ArrayReader'; version = $Version; batch = '1.3.0实测反馈01 修复（复修01/02）'
+    product = 'ArrayReader'; version = $Version; batch = '1.3.0实测反馈01 修复（复修01/02）+ 工作台01 主验收复修'
     built_utc = [DateTime]::UtcNow.ToString('o')
     python = (& python -c "import platform;print(platform.python_version())").Trim()
     qt = '6.12.0'; pyside = '6.12.0'; numpy = '2.5.3'; pyserial = '3.5'
@@ -74,7 +74,7 @@ $manifest = [ordered]@{
 $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $stage '版本清单.json') -Encoding utf8
 
 $quick = @"
-ArrayReader $Version（1.3.0 实测反馈01 修复 · 正式版）· Windows x64
+ArrayReader $Version（1.3.0 实测反馈01 修复 · 工作台01 主验收复修 · 正式版）· Windows x64
 
 1. 请先完整解压本 ZIP（保留 ArrayReader.exe 同级的 _internal 目录）。
 2. 双击 ArrayReader.exe。首次启动有 离线体验 / 连接设备 / 打开记录 / 帮助；可在欢迎页切换 简体中文 / English。

@@ -63,7 +63,7 @@ class _ViewOrder:
 
 
 VIEW_ORDER = _ViewOrder(("welcome", "heatmap", "trend", "calibration", "records", "health",
-                         "diagnostics", "firmware", "help", "extensions"))
+                         "diagnostics", "firmware", "help", "extensions", "boards"))
 VIEW_PAGE = {vid: i for i, vid in enumerate(VIEW_ORDER)}
 
 
@@ -71,7 +71,7 @@ def view_icon(vid: str) -> str:
     "ZH: 返回稳定视图 ID 对应的线性图标名（字面量放在函数内，避免成为可重译模块变量）。 EN: Return the line icon name for a stable view ID (literal kept inside the function so it is never a retranslatable module variable)."
     return {"welcome": "logo", "heatmap": "map", "trend": "wave", "calibration": "calib",
             "records": "records", "health": "temp", "diagnostics": "log", "firmware": "shield",
-            "help": "help", "extensions": "extensions"}.get(vid, "logo")
+            "help": "help", "extensions": "extensions", "boards": "chip"}.get(vid, "logo")
 
 
 class RailButton(QPushButton):
@@ -137,6 +137,15 @@ class RailButton(QPushButton):
         self._hovered = False
         self.update()
         super().leaveEvent(event)
+
+    def keyPressEvent(self, event):
+        "ZH: 活动栏按钮由 Space 或 Enter 触发一次且不进自动重复，和鼠标点击同源。 EN: Rail buttons activate once on Space or Enter (auto-repeat ignored), through the same click path as the mouse."
+        if event.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
+            if not event.isAutoRepeat():
+                self.click()
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def paintEvent(self, event):
         "ZH: 绘制局部圆角底、图标与选中竖线；不使用整行 QSS 色块。 EN: Paint the local rounded background, icon and selected bar; never a full-row QSS colour block."

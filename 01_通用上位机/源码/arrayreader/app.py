@@ -88,6 +88,13 @@ def main(argv=None) -> int:
     settings = QSettings(str(cfg / 'settings.ini'), QSettings.IniFormat)
     win = MainWindow(settings, language=_forced_lang, auto_update_check=True)
     win.show()
+    # ZH: 11：主窗口显示后挂载教程入口（欢迎页/帮助菜单/帮助页/命令面板/首次非打断提示）；定位器仅打开接线视图，不自动应用/采集。
+    # EN: 11: mount tutorial entries after the window is shown (welcome/help menu/help page/command palette/first-run hint); the locator only opens wiring views and never auto-applies/starts capture.
+    try:
+        from .ui.tutorial import install_entry_hooks
+        win._tutorial_hooks = install_entry_hooks(win, locator=getattr(win, "_tutorial_locator", None))
+    except Exception:
+        pass
     if "--demo" in argv:
         i = argv.index("--demo")
         if i + 1 < len(argv):

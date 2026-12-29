@@ -284,8 +284,11 @@ def retranslate_module_globals(old_lang: str) -> None:
             return {k: conv(x) for k, x in v.items()}
         return v
 
+    # ZH: 只重译明确持有界面显示词表的模块，避免把主题颜色键/协议常量等非界面数据（如 "ok"）当文案翻译而破坏校验。
+    # EN: Only retranslate modules that own UI display tables; never treat non-UI constants (theme colour keys, protocol codes such as "ok") as messages.
+    allowed = {"arrayreader.protocol", "arrayreader.r16", "arrayreader.ui.mainwindow", "arrayreader.version"}
     for name, mod in list(sys.modules.items()):
-        if not (name == "arrayreader" or name.startswith("arrayreader.")):
+        if name not in allowed and not getattr(mod, "__RETRANSLATE_GLOBALS__", False):
             continue
         if name == __name__:
             continue

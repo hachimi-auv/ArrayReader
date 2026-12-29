@@ -129,14 +129,29 @@ class TooltipBubble(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground, False)
         self.setFocusPolicy(Qt.NoFocus)
         self.setMouseTracking(False)
-        font = QFont(QApplication.font())
-        font.setPixelSize(TOOLTIP_FONT_PX)
-        self.setFont(font)
+        self._tooltip_font_scale = 100
+        self.apply_font_scale()
         self._text = ""
         self._palette = _fallback_palette()
         self._anchor = QPoint(0, 0)
         self._max_width = TOOLTIP_MAX_WIDTH
         self._screen = QRect(0, 0, 800, 600)
+
+    def apply_font_scale(self, percent=None) -> None:
+        """ZH: 按应用当前字号比例重设提示气泡字体（基准 13 px）；不改正文、位置与配色。 EN: Reset the tooltip bubble font from the active app scale (base 13 px) without changing text, position or palette."""
+        try:
+            from . import font_scale as _fs
+            if percent is None:
+                app = QApplication.instance()
+                percent = app.property("arFontScalePercent") if app is not None else 100
+            pct = _fs.normalize_percent(percent if percent is not None else 100)
+            self._tooltip_font_scale = pct
+            font = QFont(QApplication.font())
+            font.setPixelSize(_fs.scaled_px(TOOLTIP_FONT_PX, pct))
+            self.setFont(font)
+            self.adjustSize()
+        except Exception:
+            pass
 
     def palette_colors(self) -> dict:
         """ZH: 当前提示配色（只读副本）。 EN: Current tooltip colours (read-only copy)."""
@@ -412,6 +427,15 @@ class TooltipController(QObject):
                 self._host = None
         return dict(self._current_colors), self._current_kind
 
+    def apply_font_scale(self, percent: int) -> None:
+        """ZH: 切换界面字号时同步提示气泡字体。 EN: Keep the tooltip bubble font in sync when the interface scale changes."""
+        self._font_scale = percent
+        try:
+            if self._bubble is not None:
+                self._bubble.apply_font_scale(percent)
+        except Exception:
+            pass
+
     def _ensure_bubble(self):
         """ZH: 惰性创建唯一自绘提示窗口。 EN: Lazily create the single painted bubble window."""
         if self._bubble is None or not _alive(self._bubble):
@@ -506,6 +530,10 @@ class TooltipController(QObject):
             colors, kind = self.colors_now()
             palette = _derive_palette(colors, kind)
             bubble = self._ensure_bubble()
+            try:
+                bubble.apply_font_scale()
+            except Exception:
+                pass
             anchor = pending.get("anchor")
             if anchor is None:
                 anchor = QCursor.pos() + QPoint(12, 20)

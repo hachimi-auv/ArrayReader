@@ -6,6 +6,7 @@ EN: Key order: pure folder probe (welcome no longer probes) -> tasks page re-eva
 """
 from __future__ import annotations
 import json
+import os
 import math
 import uuid
 from dataclasses import dataclass
@@ -336,11 +337,15 @@ class InstallerFlow:
             raise RuntimeError("WizardDirValue called before InitializeWizard")
         return normalize_destination(self.app_dir)
 
-    def visible_pages(self, silent=None):
+    def visible_pages(self, silent=None, *, include_update_page=False):
         """ZH: 向导页顺序：语言选择 + 始终显示的欢迎页 + 目录/任务/准备/安装/完成；静默无交互页。不探测目录。 EN: Wizard page order: language dialog + always-shown welcome + directory/tasks/ready/installing/finished; silent has no interactive pages. Never probes the folder."""
         if self.silent if silent is None else silent:
             return []
-        return ["language", "welcome", "select_dir", "select_tasks", "ready", "installing", "finished"]
+        pages = ["language", "welcome", "select_dir", "select_tasks"]
+        if include_update_page:
+            pages.append("update_policy")
+        pages.extend(["ready", "installing", "finished"])
+        return pages
 
     def welcome_page_enabled(self) -> bool:
         """ZH: 欢迎页始终启用（无反 Skip 探测）；文案对新装/升级均成立。 EN: Welcome is always enabled (no skip probe); its copy is valid for fresh installs and updates."""
@@ -925,3 +930,346 @@ class InstallerFlow:
             self._event("language_handoff", writes=0)
         if self.copied:
             self.completed = True
+
+
+# ---------------------------------------------------------------------------
+# Workbench-05 software update preference page and one-shot handoff model
+# ZH: 工作台05 软件更新偏好页与一次性交接状态模型（不执行安装）
+# ---------------------------------------------------------------------------
+UPDATE_MODES = ("manual", "check_startup", "download_ask", "update_on_exit")
+UPDATE_HANDOFF_NAME = "update_preference_handoff.json"
+UPDATE_HANDOFF_KIND = "arrayreader.update.preference_handoff"
+UPDATE_HANDOFF_SCHEMA = 1
+UPDATE_HANDOFF_KEYS = ("schema", "kind", "mode", "allow_network", "explicit", "one_shot", "created_utc")
+UPDATE_PAGE_DESIGN_WIDTH = 417
+UPDATE_PAGE_DESIGN_HEIGHT = 237
+UPDATE_DEFAULT_MODE = "manual"
+UPDATE_DEFAULT_NETWORK = False
+
+
+class UpdatePreferenceFlow:
+    """ZH: 镜像 ArrayReader.iss 的软件更新页：四档原生单选、手动联网、升级保留/更改、ssInstall 冻结、ssPostInstall 一次性交接、静默/取消/失败不写；不执行安装、不写 settings.ini。
+    EN: Mirror of the ArrayReader.iss software update page: four native radios, manual network, upgrade keep/change, ssInstall freezing, ssPostInstall one-shot handoff, and silent/cancel/failure no-write; never installs and never writes settings.ini."""
+
+    MODES = UPDATE_MODES
+    HANDOFF_NAME = UPDATE_HANDOFF_NAME
+    HANDOFF_KIND = UPDATE_HANDOFF_KIND
+    HANDOFF_SCHEMA = UPDATE_HANDOFF_SCHEMA
+
+    def __init__(self, data_dir, *, existing=False, silent=False, exit_auto_available=False, now_fn=None):
+        """ZH: existing 表示初始目录是否已有安装；页面进入时按实际目录重算。 EN: existing is the initial upgrade identity; entering the page re-evaluates the real folder."""
+        self.data_dir = Path(data_dir)
+        self.existing_input = bool(existing)
+        self.silent = bool(silent)
+        self.exit_auto_available = bool(exit_auto_available)
+        self.now_fn = now_fn or (lambda: datetime.now(timezone.utc).timestamp())
+        self.mode = UPDATE_DEFAULT_MODE
+        self.manual_net = UPDATE_DEFAULT_NETWORK
+        self.change_choice = False
+        self.page_initialized = False
+        self.last_dest = ""
+        self.existing_at_page = self.existing_input
+        self.events = []
+        self.probe_events = []
+        self.warnings = []
+        self.writes = []
+        self.settings_writes = []
+        self.frozen = None
+        self.cancelled = False
+        self.copied = False
+        self.completed = False
+        self.handoff_doc = None
+        self.handoff_created_utc = ""
+
+    # ---- page state -------------------------------------------------------
+    def visible_pages(self):
+        """ZH: 交互向导页序；静默无交互页。 EN: Interactive page order; silent has no interactive pages."""
+        if self.silent:
+            return []
+        return ["language", "welcome", "select_dir", "select_tasks", "update_policy", "ready", "installing", "finished"]
+
+    @property
+    def group_enabled(self):
+        """ZH: 新装始终可选；升级只有勾选“更改更新方式”后才可选。 EN: Always selectable on fresh installs; on upgrades only after Change update settings is checked."""
+        return (not self.existing_at_page) or self.change_choice
+
+    @property
+    def allow_network(self):
+        """ZH: 自动三档隐含联网；手动档仅由独立复选框授权。 EN: Automatic modes imply network; manual is authorised only by the separate checkbox."""
+        return bool((self.mode != "manual") or self.manual_net)
+
+    def enter_page(self, dest, existing=None):
+        """ZH: 镜像 CurPageChanged(更新页)：按当前目录重算升级身份；改目录或新装/升级身份变化时回到该身份默认值。 EN: Mirror CurPageChanged(update page): re-evaluate upgrade identity from the current folder; a folder or fresh/upgrade change resets to that identity's default."""
+        if self.silent:
+            raise RuntimeError("silent install has no interactive update page")
+        ex = directory_has_installation(dest) if existing is None else bool(existing)
+        norm = normalize_destination(dest)
+        dest_changed = bool(self.last_dest) and norm.casefold() != self.last_dest.casefold()
+        if (not self.page_initialized) or dest_changed or ex != self.existing_at_page:
+            self.mode = UPDATE_DEFAULT_MODE
+            self.manual_net = UPDATE_DEFAULT_NETWORK
+            self.change_choice = False
+        self.last_dest = norm
+        self.existing_at_page = ex
+        self.page_initialized = True
+        self.probe_events.append(("update_page", norm))
+        snap = self.page_snapshot()
+        self.events.append(("update_page", {"upgrade": ex, "change": self.change_choice, "mode": self.mode, "network": self.allow_network}))
+        return snap
+
+    def _require_page(self):
+        if self.silent or not self.page_initialized:
+            raise RuntimeError("update page is not interactive/initialized")
+
+    def select_mode(self, mode):
+        """ZH: 原生单选点击；模式4仅测试构建可用；升级未勾选“更改更新方式”时不可选。 EN: Native radio click; mode 4 is available only in test builds, and upgrades cannot select until Change update settings is checked."""
+        self._require_page()
+        if mode not in UPDATE_MODES:
+            raise ValueError("unknown update mode: " + str(mode))
+        if mode == "update_on_exit" and not self.exit_auto_available:
+            raise ValueError("update_on_exit is not enabled in this build")
+        if not self.group_enabled:
+            raise RuntimeError("update mode group is disabled until Change update settings is checked")
+        self.mode = mode
+        self.events.append(("select_mode", {"mode": mode, "network": self.allow_network}))
+        return self.page_snapshot()
+
+    def set_manual_net(self, checked):
+        """ZH: 手动档“仅点击检查时联网”复选框；自动档/禁用组不可见不可操作。 EN: Manual-mode Check-now network checkbox; hidden/disabled for automatic modes and disabled groups."""
+        self._require_page()
+        if not (self.group_enabled and self.mode == "manual"):
+            raise RuntimeError("manual network checkbox is not interactive")
+        self.manual_net = bool(checked)
+        self.events.append(("manual_net", {"checked": self.manual_net, "network": self.allow_network}))
+        return self.page_snapshot()
+
+    def set_change_choice(self, checked):
+        """ZH: 升级页“更改更新方式”；仅已有安装目录可用；勾选后保留默认手动档供用户再选。 EN: Upgrade Change update settings checkbox; only meaningful for an existing install and defaults to manual when checked."""
+        self._require_page()
+        if not self.existing_at_page:
+            self.change_choice = False
+            self.events.append(("change_update", {"checked": False, "blocked": True}))
+            return self.page_snapshot()
+        self.change_choice = bool(checked)
+        self.events.append(("change_update", {"checked": self.change_choice}))
+        return self.page_snapshot()
+
+    def page_snapshot(self):
+        """ZH: 原生控件与摘要共享的单一状态快照。 EN: Single state snapshot shared by native controls and the ready summary."""
+        return {
+            "existing": bool(self.existing_at_page),
+            "change_choice": bool(self.change_choice),
+            "group_enabled": self.group_enabled,
+            "mode": self.mode,
+            "mode4_enabled": bool(self.group_enabled and self.exit_auto_available),
+            "manual_net": bool(self.manual_net),
+            "allow_network": self.allow_network,
+            "manual_net_visible": bool(self.group_enabled and self.mode == "manual"),
+            "keep_note_visible": bool(self.existing_at_page and not self.change_choice),
+            "hint_visible": bool(self.group_enabled),
+            "summary_key": self.summary_key(),
+            "summary_message_key": self.summary_message_key(),
+        }
+
+    def summary_key(self):
+        """ZH: 摘要/交接的最终语义键。 EN: Final semantic key for summary/handoff."""
+        if self.existing_at_page and not self.change_choice:
+            return "keep"
+        mode = self.mode
+        if mode == "update_on_exit" and not self.exit_auto_available:
+            mode = "download_ask"
+        if mode == "manual":
+            return "manual_online" if self.manual_net else "manual_offline"
+        return mode
+
+    def summary_message_key(self):
+        """ZH: 摘要在 .iss 中使用的 CustomMessage 键。 EN: CustomMessage key used by the .iss ready summary."""
+        return {
+            "keep": "SummaryUpdateKeep",
+            "manual_offline": "SummaryUpdateManualOffline",
+            "manual_online": "SummaryUpdateManualOnline",
+            "check_startup": "SummaryUpdateCheckStartup",
+            "download_ask": "SummaryUpdateDownloadAsk",
+            "update_on_exit": "SummaryUpdateUpdateOnExit",
+        }[self.summary_key()]
+
+    # ---- ssInstall / ssPostInstall ---------------------------------------
+    def freeze(self):
+        """ZH: 镜像 FreezeUpdatePolicySelection：静默/升级未勾选/新装默认手动离线均不写；其余冻结明确选择。 EN: Mirror FreezeUpdatePolicySelection: silent/unchanged upgrade/fresh manual-offline default never write; all other explicit choices are frozen."""
+        mode = self.mode
+        allow = bool((mode != "manual") or self.manual_net)
+        if mode == "update_on_exit" and not self.exit_auto_available:
+            mode = "download_ask"
+            allow = True
+        write = False
+        explicit = False
+        if not self.silent:
+            if self.existing_at_page:
+                if self.change_choice:
+                    write = True
+                    explicit = True
+            else:
+                if (mode != "manual") or self.manual_net:
+                    write = True
+                    explicit = True
+        self.frozen = {"mode": mode, "allow_network": allow, "write": write, "explicit": explicit,
+                       "upgrade": bool(self.existing_at_page), "silent": self.silent}
+        self.events.append(("freeze", dict(self.frozen)))
+        return dict(self.frozen)
+
+    def build_handoff_doc(self, created_utc=None):
+        """ZH: 由冻结选择构造白名单文档；无需写入时返回 None。 EN: Build the whitelisted document from the frozen choice; None when nothing must be written."""
+        if not self.frozen or not self.frozen.get("write"):
+            return None
+        created = created_utc or _model_utc_text(self.now_fn())
+        return {
+            "schema": UPDATE_HANDOFF_SCHEMA,
+            "kind": UPDATE_HANDOFF_KIND,
+            "mode": self.frozen["mode"],
+            "allow_network": bool(self.frozen["allow_network"]),
+            "explicit": True,
+            "one_shot": True,
+            "created_utc": created,
+        }
+
+    def post_install(self, *, cancelled=False, copied=True, write_fail=False):
+        """ZH: 镜像 ssPostInstall 的更新交接：仅在成功复制后且冻结 write=True 时原子写入；失败/取消/静默/无改动不写；写盘失败只警告不抛错、不留半写与临时文件。 EN: Mirror ssPostInstall handoff: atomically write only after a successful copy and frozen write=True; failure/cancel/silent/no-change never write; a write failure only warns (no throw, no partial/temp files)."""
+        self.cancelled = bool(cancelled)
+        self.copied = bool(copied)
+        if self.cancelled or not self.copied:
+            self.completed = False
+            self.events.append(("post_install", {"written": False, "reason": "cancelled" if self.cancelled else "not_copied"}))
+            return None
+        if self.frozen is None:
+            raise RuntimeError("ssInstall did not freeze the update policy before ssPostInstall")
+        self.completed = True
+        if not self.frozen.get("write"):
+            self.events.append(("post_install", {"written": False, "reason": "no_explicit_change"}))
+            return None
+        doc = self.build_handoff_doc()
+        self.handoff_created_utc = doc["created_utc"]
+        path = self.data_dir / UPDATE_HANDOFF_NAME
+        if write_fail:
+            self._warn_write("injected write failure")
+            return None
+        tmp = path.with_name(path.name + ".tmp")
+        try:
+            self.data_dir.mkdir(parents=True, exist_ok=True)
+            text = json.dumps(doc, ensure_ascii=True, separators=(",", ":"))
+            tmp.write_bytes(text.encode("ascii"))
+            os.replace(tmp, path)
+            if not path.is_file() or path.read_text(encoding="utf-8") != text:
+                raise OSError("handoff verify failed")
+            self.handoff_doc = dict(doc)
+            self.writes.append(UPDATE_HANDOFF_NAME)
+            self.events.append(("update_handoff", {"written": True, "mode": doc["mode"], "network": doc["allow_network"]}))
+            return dict(doc)
+        except OSError as exc:
+            self._warn_write(str(exc))
+            return None
+        finally:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    def _warn_write(self, detail):
+        self.warnings.append(UPDATE_HANDOFF_NAME + ": " + str(detail))
+        self.events.append(("update_handoff", {"written": False, "failed": True}))
+
+    # ---- layout model -----------------------------------------------------
+    def update_page_layout(self, msgs, *, font_scale=1.0, compact=False):
+        """ZH: 按 417×237 设计单位与 DPI 缩放估算更新页矩形；说明用自动换行行数×14，验证不重叠、不越界、单选/复选标题单行完整。 EN: Estimate update-page rectangles in 417×237 design units scaled by DPI; notes use wrapped line count × 14 to verify no overlap/overflow and single-line radio/checkbox captions."""
+        scale = max(0.5, float(font_scale))
+
+        def px(value):
+            """ZH: 设计单位按 DPI 取整到像素。 EN: Scale a design unit to pixels for DPI."""
+            return int(round(float(value) * scale))
+
+        width = px(UPDATE_PAGE_DESIGN_WIDTH)
+        height = px(UPDATE_PAGE_DESIGN_HEIGHT)
+        safe = px(4)
+        cw = width - safe * 2
+        check_h = px(17)
+        gap = px(2 if compact else 4)
+        text_gap = px(4 if compact else 6)
+        line_h = px(14)
+
+        def note_h(text):
+            """ZH: 自动换行后的说明高度。 EN: Height of a wrapped note."""
+            return max(line_h, _wrapped_line_count(text, UPDATE_PAGE_DESIGN_WIDTH - 8, 1.0) * line_h)
+
+        snap = self.page_snapshot()
+        change_visible = snap["existing"]
+        keep_visible = snap["keep_note_visible"]
+        manual_net_visible = snap["manual_net_visible"]
+        hint_visible = snap["hint_visible"]
+        mode = snap["mode"]
+        if mode == "check_startup":
+            hint_key = "UpdateModeHintCheckStartup"
+        elif mode == "download_ask":
+            hint_key = "UpdateModeHintDownloadAsk"
+        elif mode == "update_on_exit":
+            hint_key = "UpdateModeHintUpdateOnExit" if self.exit_auto_available else "UpdateModeHintDownloadAsk"
+        else:
+            hint_key = "UpdateModeHintManualOnline" if self.manual_net else "UpdateModeHintManualOffline"
+        caption4_key = "UpdateModeUpdateOnExit" if self.exit_auto_available else "UpdateModeUpdateOnExitUnavailable"
+        radio_captions = [msgs["UpdateModeManual"], msgs["UpdateModeCheckStartup"], msgs["UpdateModeDownloadAsk"], msgs[caption4_key]]
+        caption_lines = {
+            "change": _wrapped_line_count(msgs["UpdateChangeCheck"], 389, 1.0),
+            "manual_net": _wrapped_line_count(msgs["UpdateManualNetCheck"], 389, 1.0),
+            "radio_manual": _wrapped_line_count(radio_captions[0], 389, 1.0),
+            "radio_check_startup": _wrapped_line_count(radio_captions[1], 389, 1.0),
+            "radio_download_ask": _wrapped_line_count(radio_captions[2], 389, 1.0),
+            "radio_update_on_exit": _wrapped_line_count(radio_captions[3], 389, 1.0),
+        }
+        rects = {}
+        y = 0
+        if change_visible:
+            rects["change"] = {"x": safe, "y": y, "w": cw, "h": check_h}
+            y += check_h + gap
+            if keep_visible:
+                h = note_h(msgs["UpdateKeepNote"])
+                rects["keep_note"] = {"x": safe, "y": y, "w": cw, "h": h}
+                y += h + text_gap
+        scope_h = note_h(msgs["UpdateScopeNote"])
+        rects["scope_note"] = {"x": safe, "y": y, "w": cw, "h": scope_h}
+        y += scope_h + text_gap
+        for idx, key in enumerate(("manual", "check_startup", "download_ask", "update_on_exit")):
+            rects["radio_" + key] = {"x": safe, "y": y, "w": cw, "h": check_h}
+            y += check_h + (gap if idx < 3 else 0)
+        if manual_net_visible:
+            y += gap
+            rects["manual_net"] = {"x": safe, "y": y, "w": cw, "h": check_h}
+            y += check_h
+        if hint_visible:
+            y += text_gap
+            h = note_h(msgs[hint_key])
+            rects["hint"] = {"x": safe, "y": y, "w": cw, "h": h}
+            y += h
+        bottom = height - y
+        # ZH: 顺序内联布局不会重叠；显式断言非负高度与最小底部安全边距。 EN: Sequential inline layout cannot overlap; explicitly check non-negative rect heights and minimum bottom safe margin.
+        overlaps = False
+        ordered = sorted(rects.items(), key=lambda kv: kv[1]["y"])
+        for i in range(1, len(ordered)):
+            a = ordered[i - 1][1]
+            b = ordered[i][1]
+            if a["y"] + a["h"] > b["y"]:
+                overlaps = True
+        return {
+            "parent_width": width, "parent_height": height, "left_margin": safe, "right_margin": safe,
+            "bottom_margin": bottom, "checkbox_height": check_h, "rects": rects, "note_lines": {
+                "scope": _wrapped_line_count(msgs["UpdateScopeNote"], UPDATE_PAGE_DESIGN_WIDTH - 8, 1.0),
+                "keep": _wrapped_line_count(msgs["UpdateKeepNote"], UPDATE_PAGE_DESIGN_WIDTH - 8, 1.0) if keep_visible else 0,
+                "hint": _wrapped_line_count(msgs[hint_key], UPDATE_PAGE_DESIGN_WIDTH - 8, 1.0) if hint_visible else 0,
+            },
+            "caption_lines": caption_lines,
+            "captions_fit_single_line": all(v == 1 for v in caption_lines.values()),
+            "font_scale": scale, "compact_used": bool(compact), "overflow": bool(overlaps or bottom < px(8)),
+            "hint_key": hint_key if hint_visible else "",
+        }
+
+
+def _model_utc_text(ts):
+    """ZH: 模型用 UTC 秒级 Z 时间戳。 EN: Model UTC second-precision Z timestamp."""
+    return datetime.fromtimestamp(float(ts), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

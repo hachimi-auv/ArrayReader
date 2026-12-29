@@ -127,7 +127,9 @@ def test_software_dialog_chip_and_download():
         try:
             pump(timeout=0.3)
             assert calls == [], "auto-check without network consent made requests: " + str(calls)
-            assert svc.error == "no_network", svc.error
+            # 任务05：新装/未授权默认“仅手动”，不发起启动检查；服务保持未检查或网络关闭，不得出现自动请求。
+            assert svc.error in ("", "no_network"), svc.error
+            assert svc.decision().get("state") in ("not_checked", "network_disabled"), svc.decision()
             assert not w.sb_update.isHidden() and w.sb_update.text().strip(), w.sb_update.text()
             dlg = UI.SoftwareUpdatesDialog(w)
             dlg.show()

@@ -24,6 +24,37 @@ class CalibrationError(ValueError):
     pass
 
 
+class UnitError(CalibrationError):
+    """ZH: 单位识别失败。歧义（如全小写 mω/mpa）与不支持的单位都被拒绝。
+    EN: Unit detection failure. Ambiguous (e.g. all-lowercase mω/mpa) and unsupported units are rejected.
+    """
+
+    def __init__(self, message, *, kind="", ambiguous=False, header=""):
+        super().__init__(message)
+        self.kind = kind
+        self.ambiguous = bool(ambiguous)
+        self.header = header
+
+
+@dataclass(frozen=True)
+class UnitDetection:
+    """ZH: 单位识别结果：scale 是换算到 Ω（电阻）或 kPa（压力）的倍率；unit 为存储/显示单位
+    （电阻保留 Ω/kΩ/MΩ/mΩ，压力统一 kPa）；label 为原始输入单位（如 MPa/mPa/bar），用于和存储单位分开记录。
+    problem 为 None 表示可用，ambiguous 表示大小写折叠后无法区分 M/m，unsupported 表示不支持。
+    EN: Unit detection result: scale converts to Ω (resistance) or kPa (pressure); unit is the
+    storage/display unit (resistance keeps Ω/kΩ/MΩ/mΩ, pressure is always kPa); label is the original
+    input unit (e.g. MPa/mPa/bar), kept separate from storage units.
+    problem is None when usable, ambiguous when M/m cannot be distinguished, unsupported otherwise.
+    """
+
+    kind: str
+    raw: str
+    scale: float | None = None
+    unit: str | None = None
+    label: str = ""
+    problem: str | None = None
+
+
 @dataclass
 class Curve:
     sensor_id: str
@@ -31,7 +62,9 @@ class Curve:
     source: str
     unit_r: str = "ohm"
     unit_p: str = "kPa"
-    direction: str = _tr("msg.86f9195e25e4")
+    # ZH: 用纯 str，避免 i18n 的 _Translated 包装进入快照/录制清单后无法 deepcopy。
+    # EN: Plain str so i18n's _Translated wrapper never enters snapshots/record manifests and breaks deepcopy.
+    direction: str = field(default_factory=lambda: str(_tr("msg.86f9195e25e4")))
     points: list = field(default_factory=list)   # [(resistance_ohm, pressure_kpa)] | ZH: [（电阻_欧姆，压力_kpa）]
     created: str = ""
     notes: str = ""
@@ -56,40 +89,223 @@ class Curve:
         return (_tr("msg.34af40e709eb", _0=self.sensor_id, _1=self.version, _2=self.n, _3=self.unit_p, _4=self.direction))
 
 
+# ZH: 单位识别规则：M=兆、m=毫、k=千；前缀大小写必须明确。
+# - MΩ / MOhm / 兆欧 -> 1e6 Ω；mΩ / mOhm / 毫欧 -> 1e-3 Ω（前缀 m 与 Ω/Ohm 的大小写可区分）
+# - 全小写 mω / mohm / mpa / mbar 无法区分 M 与 m，按歧义拒绝（UnitError.ambiguous=True）
+# - 不支持的前缀（G/T/µ/u/n/p 等）或未知单位明确拒绝，不静默按 Ω/Pa 处理
+# - 压力原始输入单位记录到 label（MPa/kPa/Pa/bar/...），存储统一 kPa；电阻单位保留 Ω/kΩ/MΩ/mΩ
+# EN: Unit rules: M=mega, m=milli, k=kilo; prefix case must be explicit.
+# - MΩ / MOhm / 兆欧 -> 1e6 Ω; mΩ / mOhm / 毫欧 -> 1e-3 Ω (m prefix distinguishable from Ω/Ohm case)
+# - All-lowercase mω / mohm / mpa / mbar cannot distinguish mega from milli and are rejected as ambiguous
+# - Unsupported prefixes (G/T/µ/u/n/p ...) or unknown units are rejected, never silently treated as Ω/Pa
+# - Original pressure input unit is kept in label (MPa/kPa/Pa/bar/...), storage is always kPa; resistance keeps Ω/kΩ/MΩ/mΩ
+_R_UNIT_SYMBOL_RE = re.compile(r"(?<![A-Za-zµμ])(?P<pre>[A-Za-zµμ]{0,2})[\s_\-]*(?P<unit>Ω|ω|[Oo][Hh][Mm][Ss]?)")
+_P_UNIT_SYMBOL_RE = re.compile(r"(?<![A-Za-zµμ])(?P<pre>[A-Za-zµμ]{0,2})[\s_\-]*(?P<unit>[Pp][Aa]|[Bb][Aa][Rr])")
+_CN_R_PREFIXES = (
+    ("千兆欧", None, None), ("兆欧", 1_000_000.0, "MΩ"), ("千欧", 1_000.0, "kΩ"), ("毫欧", 0.001, "mΩ"),
+    ("吉欧", None, None), ("太欧", None, None), ("纳欧", None, None), ("微欧", None, None),
+    ("皮欧", None, None), ("百欧", None, None), ("十欧", None, None),
+)
+_CN_P_PREFIXES = (
+    ("千兆帕", None, None), ("兆帕", 1000.0, "kPa"), ("千帕", 1.0, "kPa"), ("百帕", 0.1, "kPa"),
+    ("毫帕", 0.000001, "kPa"), ("吉帕", None, None), ("太帕", None, None), ("微帕", None, None),
+    ("纳帕", None, None), ("皮帕", None, None),
+    ("兆巴", 100000000.0, "kPa"), ("千巴", 100000.0, "kPa"), ("百巴", 10000.0, "kPa"),
+    ("十巴", 1000.0, "kPa"), ("毫巴", 0.1, "kPa"), ("厘巴", 0.01, "kPa"),
+    ("吉巴", None, None), ("太巴", None, None), ("微巴", None, None), ("纳巴", None, None), ("皮巴", None, None),
+)
+_CN_P_LABELS = {
+    "千兆帕": "GPa", "兆帕": "MPa", "千帕": "kPa", "百帕": "hPa", "毫帕": "mPa", "帕": "Pa",
+    "吉帕": "GPa", "太帕": "TPa", "微帕": "µPa", "纳帕": "nPa", "皮帕": "pPa",
+    "兆巴": "Mbar", "千巴": "kbar", "百巴": "hbar", "十巴": "10bar", "毫巴": "mbar", "厘巴": "cbar", "巴": "bar",
+    "吉巴": "Gbar", "太巴": "Tbar", "微巴": "µbar", "纳巴": "nbar", "皮巴": "pbar",
+}
+_EN_R_SPELLED_RE = re.compile(
+    r"(?<![a-z])(megaohm|megohm|kiloohm|kilohm|milliohm|gigaohm|teraohm|microohm|nanoohm|picoohm)")
+_EN_P_SPELLED_RE = re.compile(
+    r"(?<![a-z])(megapascal|kilopascal|hectopascal|millipascal|decipascal|gigapascal|terapascal|"
+    r"micropascal|nanopascal|picopascal|megabar|kilobar|hectobar|millibar|gigabar|bar|pascal)")
+_R_SPELLED = {
+    "megaohm": (1_000_000.0, "MΩ"), "megohm": (1_000_000.0, "MΩ"),
+    "kiloohm": (1_000.0, "kΩ"), "kilohm": (1_000.0, "kΩ"),
+    "milliohm": (0.001, "mΩ"),
+    "gigaohm": (None, None), "teraohm": (None, None), "microohm": (None, None),
+    "nanoohm": (None, None), "picoohm": (None, None),
+}
+_P_SPELLED = {
+    "megapascal": (1000.0, "kPa"), "kilopascal": (1.0, "kPa"), "hectopascal": (0.1, "kPa"),
+    "millipascal": (0.000001, "kPa"), "decipascal": (0.01, "kPa"), "pascal": (0.001, "kPa"),
+    "gigapascal": (None, None), "terapascal": (None, None), "micropascal": (None, None),
+    "nanopascal": (None, None), "picopascal": (None, None),
+    "megabar": (100000000.0, "kPa"), "kilobar": (100000.0, "kPa"), "hectobar": (10000.0, "kPa"),
+    "millibar": (0.1, "kPa"), "gigabar": (None, None), "bar": (100.0, "kPa"),
+}
+_P_SPELLED_LABELS = {
+    "megapascal": "MPa", "kilopascal": "kPa", "hectopascal": "hPa", "millipascal": "mPa",
+    "decipascal": "dPa", "pascal": "Pa", "gigapascal": "GPa", "terapascal": "TPa",
+    "micropascal": "µPa", "nanopascal": "nPa", "picopascal": "pPa",
+    "megabar": "Mbar", "kilobar": "kbar", "hectobar": "hbar", "millibar": "mbar",
+    "gigabar": "Gbar", "bar": "bar",
+}
+
+
+def _unit_text(value) -> str:
+    return "" if value is None else str(value).replace("\u2126", "Ω")
+
+
+def _collect_candidates(raw: str, kind: str):
+    """ZH: 收集所有可识别的单位写法（保留原始大小写），用于多单位/歧义判断。
+    每项为 (scale|None, 存储单位|None, 原始输入单位标签|None, token, ambiguous)。
+    EN: Collect every recognised unit spelling (preserving original case) for multi-unit/ambiguity checks.
+    Each item is (scale|None, storage unit|None, input-unit label|None, token, ambiguous).
+    """
+    out = []
+    compact = re.sub(r"[\s_\-]+", "", raw)
+    low = compact.lower()
+    if kind == "resistance":
+        # ZH: 中文单位先匹配更长前缀；被前缀消耗的字符不再按裸“欧”计。
+        rest = compact
+        for token, scale, unit in _CN_R_PREFIXES:
+            if token in rest:
+                out.append((scale, unit, unit, token, False))
+                rest = rest.replace(token, "")
+        if "欧" in rest:
+            out.append((1.0, "Ω", "Ω", "欧", False))
+            rest = rest.replace("欧", "")
+        if "欧" in rest:
+            out.append((None, None, None, "欧", False))
+        for m in _EN_R_SPELLED_RE.finditer(low):
+            scale, unit = _R_SPELLED[m.group(1)]
+            out.append((scale, unit, unit, m.group(1), False))
+        for m in _R_UNIT_SYMBOL_RE.finditer(raw):
+            pre, unit_text = m.group("pre"), m.group("unit")
+            token = (pre + unit_text)
+            if pre == "":
+                out.append((1.0, "Ω", "Ω", token, False))
+            elif pre in ("k", "K"):
+                out.append((1000.0, "kΩ", "kΩ", token, False))
+            elif pre == "M":
+                out.append((1_000_000.0, "MΩ", "MΩ", token, False))
+            elif pre == "m":
+                # ZH: 全小写 mω/mohm 无法区分 MΩ 与 mΩ → 歧义；mΩ/mOhm 才表示毫欧。
+                # EN: All-lowercase mω/mohm cannot distinguish MΩ from mΩ → ambiguous; only mΩ/mOhm means milli.
+                if any(ch.isupper() for ch in unit_text):
+                    out.append((0.001, "mΩ", "mΩ", token, False))
+                else:
+                    out.append((None, None, None, token, True))
+            else:
+                out.append((None, None, None, token, False))
+    else:
+        rest = compact
+        for token, scale, unit in _CN_P_PREFIXES:
+            if token in rest:
+                out.append((scale, unit, _CN_P_LABELS.get(token, token) if scale is not None else None, token, False))
+                rest = rest.replace(token, "")
+        if "帕" in rest:
+            out.append((0.001, "kPa", "Pa", "帕", False))
+            rest = rest.replace("帕", "")
+        if "巴" in rest:
+            out.append((100.0, "kPa", "bar", "巴", False))
+            rest = rest.replace("巴", "")
+        for m in _EN_P_SPELLED_RE.finditer(low):
+            scale, unit = _P_SPELLED[m.group(1)]
+            label = _P_SPELLED_LABELS.get(m.group(1)) if scale is not None else None
+            out.append((scale, unit, label, m.group(1), False))
+        for m in _P_UNIT_SYMBOL_RE.finditer(raw):
+            pre, unit_text = m.group("pre"), m.group("unit")
+            token = (pre + unit_text)
+            is_pa = unit_text.lower() == "pa"
+            base = 0.001 if is_pa else 100.0
+            base_label = "Pa" if is_pa else "bar"
+            if pre == "":
+                out.append((base, "kPa", base_label, token, False))
+            elif pre in ("k", "K"):
+                out.append((1000.0 * base, "kPa", "k" + base_label, token, False))
+            elif pre in ("h", "H"):
+                out.append((100.0 * base, "kPa", "h" + base_label, token, False))
+            elif pre == "M":
+                out.append((1_000_000.0 * base, "kPa", "M" + base_label, token, False))
+            elif pre == "m":
+                # EN: all-lowercase mpa/mbar cannot distinguish MPa/Mbar from mPa/mbar → ambiguous.
+                if any(ch.isupper() for ch in unit_text):
+                    out.append((0.001 * base, "kPa", "m" + base_label, token, False))
+                else:
+                    out.append((None, None, None, token, True))
+            else:
+                out.append((None, None, None, token, False))
+    return out
+
+
+def detect_unit(text, kind: str = "resistance") -> UnitDetection:
+    """ZH: 识别电阻/压力单位，区分可用、歧义（全小写 m 前缀）与不支持。
+    EN: Detect a resistance/pressure unit, distinguishing usable, ambiguous (all-lowercase m prefix) and unsupported.
+    """
+    raw = _unit_text(text)
+    kind = "pressure" if kind == "pressure" else "resistance"
+    cands = _collect_candidates(raw, kind)
+    if not cands:
+        return UnitDetection(kind, raw, problem="unsupported")
+    if any(c[4] for c in cands):
+        return UnitDetection(kind, raw, problem="ambiguous")
+    valid = [c for c in cands if c[0] is not None]
+    invalid = [c for c in cands if c[0] is None]
+    if invalid:
+        # ZH: 混入不支持前缀时同样拒绝；多写法时按歧义处理更安全。
+        problem = "ambiguous" if len(cands) > 1 else "unsupported"
+        return UnitDetection(kind, raw, problem=problem)
+    scales = {round(c[0], 12) for c in valid}
+    if len(scales) > 1:
+        return UnitDetection(kind, raw, problem="ambiguous")
+    scale, unit, label = valid[0][0], valid[0][1], valid[0][2]
+    return UnitDetection(kind, raw, scale=scale, unit=unit, label=label)
+
+
 def _unit_scale(text: str):
-    "ZH: 从标题文本推断阻力/压力刻度和规范单位。\n\nEN: Infer resistance/pressure scale and canonical unit from header text."
-    low = text.lower().replace(" ", "")
-    if "mω" in low or "mohm" in low or "m_ohm" in low or "兆欧" in low:
-        return 1_000_000.0, "MΩ"
-    if "kω" in low or "kohm" in low or "k_ohm" in low:
-        return 1_000.0, "kΩ"
-    if "ω" in low or "ohm" in low or "欧" in low:
-        return 1.0, "Ω"
-    return None, None
+    "ZH: 从标题文本推断电阻刻度与显示单位（Ω/kΩ/MΩ/mΩ）；歧义或不支持返回 (None, None)。\n\nEN: Infer resistance scale/unit from header text; ambiguous or unsupported returns (None, None)."
+    det = detect_unit(text, "resistance")
+    if det.problem:
+        return None, None
+    return det.scale, det.unit
 
 
 def _pressure_scale(text: str):
-    low = text.lower().replace(" ", "")
-    if "mpa" in low:
-        return 1000.0, "kPa"
-    if "kpa" in low:
-        return 1.0, "kPa"
-    if "pa" in low and "kpa" not in low:
-        return 0.001, "kPa"
-    if "bar" in low:
-        return 100.0, "kPa"
-    return None, None
+    "ZH: 从标题文本推断压力刻度（统一存储为 kPa）；歧义或不支持返回 (None, None)。\n\nEN: Infer pressure scale (stored as kPa); ambiguous or unsupported returns (None, None)."
+    det = detect_unit(text, "pressure")
+    if det.problem:
+        return None, None
+    return det.scale, det.unit
 
+
+def _resolve_unit(header: str, kind: str, override=None):
+    """ZH: 返回 (到 Ω/kPa 的倍率, 存储单位, 原始输入单位标签)；override 为用户明确确认的单位文本。
+    EN: Return (scale to Ω/kPa, storage unit, original input unit label); override is an explicitly confirmed unit text.
+    """
+    text = override if override not in (None, "") else header
+    det = detect_unit(text, kind)
+    if det.problem == "ambiguous":
+        key = "sensor.lib.unit_ambiguous_r" if kind == "resistance" else "sensor.lib.unit_ambiguous_p"
+        raise UnitError(_tr(key, _0=str(text)), kind=kind, ambiguous=True, header=str(header))
+    if det.problem:
+        key = "msg.f097c7a8a71b" if kind == "resistance" else "msg.49ed68a3cd08"
+        raise UnitError(_tr(key, _0=str(text)), kind=kind, ambiguous=False, header=str(header))
+    return det.scale, det.unit, det.label
 
 def _normalise_direction(v: str) -> str:
     s = str(v or "").strip().lower()
     if s in ("load", "loading", "加载", "升压", "加压"):
-        return _tr("msg.3363f3729bf0")
+        return str(_tr("msg.3363f3729bf0"))
     if s in ("unload", "unloading", "卸载", "卸压", "降压"):
-        return _tr("msg.200cf1550d76")
-    if s in ("", "none", "n/a", "-", "—"):
-        return _tr("msg.86f9195e25e4")
+        return str(_tr("msg.200cf1550d76"))
+    if s in ("", "none", "n/a", "na", "-", "—", "unspecified", "unknown", "未标注", "未指定", "无"):
+        return str(_tr("msg.86f9195e25e4"))
     return str(v).strip()
+
+
+def _is_unspecified_direction(value) -> bool:
+    "ZH: 与界面语言无关地识别“未标注”方向。 EN: Recognise the unspecified direction independent of the UI language."
+    text = str(value or "").strip()
+    return (text in ("", "none", "n/a", "na", "-", "—", "unspecified", "unknown", "未标注", "未指定", "无")
+            or text == str(_tr("msg.86f9195e25e4")))
 
 
 @dataclass
@@ -98,6 +314,14 @@ class CalibrationImport:
     header: list
     rows: int
     warnings: list = field(default_factory=list)
+    # ZH: 原始输入单位/表头与存储单位（Ω/kPa）分开保存；压力原始单位不会被 kPa 覆盖。
+    # EN: Original input units/headers are kept apart from storage units (Ω/kPa); pressure input unit is not overwritten by kPa.
+    resistance_header: str = ""
+    pressure_header: str = ""
+    input_unit_r: str = ""
+    input_unit_p: str = ""
+    resistance_scale: float = 1.0
+    pressure_scale: float = 1.0
 
 
 def read_table(path) -> list:
@@ -136,8 +360,10 @@ def read_table(path) -> list:
 
 def parse_calibration(path, *, resistance_col=None, pressure_col=None,
                      direction=None, sensor_id: str | None = None,
-                     version: str | None = None) -> CalibrationImport:
-    "ZH: 解析 CSV/XLSX。  标题必须命名单位；未知单位被拒绝。\n\n    方向：可选择按名称选择加载/卸载子集。\n\nEN: Parse CSV/XLSX.  Header must name the units; unknown units are rejected.\n\n    direction: optionally select a loading/unloading subset by name."
+                     version: str | None = None,
+                     resistance_unit: str | None = None,
+                     pressure_unit: str | None = None) -> CalibrationImport:
+    "ZH: 解析 CSV/XLSX。表头必须命名单位；全小写 mω/mohm/mpa 等歧义写法与不支持单位被拒绝。\n\n    resistance_unit/pressure_unit：用户已明确确认的单位文本（如 \"MPa\"），\n    用于在预览中确认歧义或不支持的表头后重新识别。\n\n    方向：可选择按名称选择加载/卸载子集。\n\nEN: Parse CSV/XLSX. Header must name the units; ambiguous all-lowercase spellings such\n    as mω/mohm/mpa and unsupported units are rejected.\n\n    resistance_unit/pressure_unit: explicitly confirmed unit text (e.g. \"MPa\") used to\n    re-detect after the preview confirms an ambiguous or unsupported header.\n\n    direction: optionally select a loading/unloading subset by name."
     path = Path(path)
     rows = read_table(path)
     if not rows:
@@ -169,12 +395,8 @@ def parse_calibration(path, *, resistance_col=None, pressure_col=None,
         raise CalibrationError(_tr("msg.4ce797a5b2d4"))
     r_head = header[ri]
     p_head = header[pressure_col_i]
-    rs, ru = _unit_scale(r_head)
-    ps, pu = _pressure_scale(p_head)
-    if rs is None:
-        raise CalibrationError(_tr("msg.f097c7a8a71b", _0=r_head))
-    if ps is None:
-        raise CalibrationError(_tr("msg.49ed68a3cd08", _0=p_head))
+    rs, ru, input_ru = _resolve_unit(r_head, "resistance", resistance_unit)
+    ps, pu, input_pu = _resolve_unit(p_head, "pressure", pressure_unit)
     pts = []
     seen = {}
     dups = 0
@@ -188,7 +410,7 @@ def parse_calibration(path, *, resistance_col=None, pressure_col=None,
             raise CalibrationError(_tr("msg.74ae7ae01de6", _0=line_no))
         if not (math.isfinite(rv) and math.isfinite(pv)) or rv <= 0:
             raise CalibrationError(_tr("msg.168ad9a51a5a", _0=line_no))
-        dirtext = _tr("msg.86f9195e25e4")
+        dirtext = str(_tr("msg.86f9195e25e4"))
         if direction_i is not None:
             dirtext = _normalise_direction(row[direction_i] if direction_i < len(row) else "")
         if direction is not None and dirtext != _normalise_direction(direction):
@@ -219,13 +441,13 @@ def parse_calibration(path, *, resistance_col=None, pressure_col=None,
     if direction is None and direction_i is not None:
         ds = {_normalise_direction(r[direction_i]) for r in rows[1:]
               if direction_i < len(r) and len(r) > pressure_col_i and str(r[ri]).strip()}
-        if len([d for d in ds if d != "未标注"]) > 1:
+        if len([d for d in ds if not _is_unspecified_direction(d)]) > 1:
             raise CalibrationError(_tr("msg.f9fe5d540be2"))
-    curves_direction = _normalise_direction(direction) if direction else _tr("msg.86f9195e25e4")
+    curves_direction = _normalise_direction(direction) if direction else str(_tr("msg.86f9195e25e4"))
     if direction is None and direction_i is not None:
         vals = {_normalise_direction(r[direction_i]) for r in rows[1:]
                 if direction_i < len(r) and len(r) > pressure_col_i and str(r[ri]).strip()}
-        vals.discard(_tr("msg.86f9195e25e4"))
+        vals = {d for d in vals if not _is_unspecified_direction(d)}
         if len(vals) == 1:
             curves_direction = next(iter(vals))
     curve = Curve(sensor_id=sensor_id or path.stem,
@@ -233,7 +455,10 @@ def parse_calibration(path, *, resistance_col=None, pressure_col=None,
                   source=str(path), unit_r=ru, unit_p=pu,
                   direction=curves_direction, points=pts)
     return CalibrationImport(curve, header, len(pts),
-                             warnings=([_tr("msg.2c803e442b82") % dups] if dups else []))
+                             warnings=([_tr("msg.2c803e442b82") % dups] if dups else []),
+                             resistance_header=r_head, pressure_header=p_head,
+                             input_unit_r=input_ru, input_unit_p=input_pu,
+                             resistance_scale=rs, pressure_scale=ps)
 
 
 def _pchip_slopes(x, y):

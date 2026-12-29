@@ -2,6 +2,8 @@
 ; EN: ArrayReader Windows installer wizard source (local Inno Setup 6.7.3; minimum syntax baseline 6.5.2 for PNG wizard images and x64compatible).
 ; ZH: 1.3.0实测反馈01：源码阶段做静态检查与隔离 ISCC 语法编译；不运行安装器、不生成发布物、不写发布目录。真实安装/升级验收待候选包。
 ; EN: 1.3.0 field feedback 01: source stage performs static checks and an isolated ISCC syntax compile only; the installer is not run, no release is produced, and the release folder is not written. Native install/upgrade acceptance stays pending a candidate build.
+; ZH: 工作台05：新增独立“软件更新”向导页与一次性更新偏好交接文件；退出时自动安装默认禁用，仅显式 /DARRAYREADER_ENABLE_EXIT_AUTO=1 的隔离测试构建可选择第4档（仍受 app 侧能力判定约束）。
+; EN: Workbench 05: adds an independent Software Updates wizard page and a one-shot update preference handoff; update-on-exit is disabled by default and can be selected only in an isolated test build compiled with /DARRAYREADER_ENABLE_EXIT_AUTO=1 (still gated by app-side capability).
 ; ZH: 本向导以当前用户范围安装（PrivilegesRequired=lowest），语言意向写到当前用户 LocalAppData，
 ; ZH: 与 app.py 的 QSettings(QStandardPaths.AppConfigLocation) 同一用户目录，避免提升后写错用户。
 ; EN: This wizard installs per user (PrivilegesRequired=lowest). Language intent goes to the current user's
@@ -18,6 +20,12 @@
 ; ZH: 版本、输入目录和输出目录均为独立必填构建参数；本文件不再固化旧版本号或历史包路径。
 ; EN: Version, input dir and output dir are independent mandatory build arguments; no baked legacy version/path remains.
 #define AppName "ArrayReader"
+
+#ifdef ARRAYREADER_ENABLE_EXIT_AUTO
+  #define ARRAYREADER_EXIT_AUTO_AVAILABLE 1
+#else
+  #define ARRAYREADER_EXIT_AUTO_AVAILABLE 0
+#endif
 
 [Setup]
 AppId={{B7A7C55F-0C65-4B4D-9B03-53A6AA88E1D1}
@@ -159,6 +167,57 @@ chinesesimplified.SummaryLangUpgradeKeep=保留原有软件语言（不更改）
 english.SummaryLangUpgradeKeep=Keeps the current app language (unchanged).
 chinesesimplified.SummaryLangUpgradeChange=将更改为本次安装语言，并在首次启动生效。
 english.SummaryLangUpgradeChange=Changes to the selected setup language, effective on next start.
+; ZH: 软件更新偏好页与一次性交接（工作台05）；页内仅使用原生单选/复选与自动换行说明，不复制主题或完整设置页。
+; EN: Software update preference page and one-shot handoff (workbench 05); the page uses only native radio/check controls and wrapped notes, never a copy of themes or full settings.
+chinesesimplified.UpdatePolicyPageCaption=软件更新
+english.UpdatePolicyPageCaption=Software Updates
+chinesesimplified.UpdatePolicyPageDesc=选择 ArrayReader 何时检查与安装更新。以后可在首选项中更改。
+english.UpdatePolicyPageDesc=Choose when ArrayReader checks for and installs updates. You can change this later in Preferences.
+chinesesimplified.UpdateScopeNote=仅限 ArrayReader 上位机，不含固件或组件。
+english.UpdateScopeNote=ArrayReader app only; firmware and extensions are excluded.
+chinesesimplified.UpdateModeManual=手动检查（不自动检查）
+english.UpdateModeManual=Manual check (no automatic checks)
+chinesesimplified.UpdateModeCheckStartup=每次启动时检查（推荐）
+english.UpdateModeCheckStartup=Check at startup (recommended)
+chinesesimplified.UpdateModeDownloadAsk=自动下载，安装前询问
+english.UpdateModeDownloadAsk=Download automatically, ask before installing
+chinesesimplified.UpdateModeUpdateOnExit=退出时自动更新
+english.UpdateModeUpdateOnExit=Update automatically on exit
+chinesesimplified.UpdateModeUpdateOnExitUnavailable=退出时自动更新（暂未启用，仅下载后确认）
+english.UpdateModeUpdateOnExitUnavailable=Update on exit (not enabled; confirm only)
+chinesesimplified.UpdateManualNetCheck=仅在点击“立即检查”时允许联网
+english.UpdateManualNetCheck=Allow network only for Check now
+chinesesimplified.UpdateChangeCheck=更改更新方式(&C)
+english.UpdateChangeCheck=&Change update settings
+chinesesimplified.UpdateKeepNote=默认沿用现有设置；勾选“更改更新方式”后才覆盖。
+english.UpdateKeepNote=Kept by default; tick Change update settings to override.
+chinesesimplified.UpdateModeHintManualOffline=不会自动检查或联网；点击“立即检查”时再询问是否联网。
+english.UpdateModeHintManualOffline=No automatic checks or network; Check now asks before using the network.
+chinesesimplified.UpdateModeHintManualOnline=仅当您点击“立即检查”时联网，不会自动检查或下载。
+english.UpdateModeHintManualOnline=Network only when you click Check now; nothing checks or downloads automatically.
+chinesesimplified.UpdateModeHintCheckStartup=每次正常启动联网检查一次；下载和安装前会先询问。选择即授权联网检查。
+english.UpdateModeHintCheckStartup=Checks once at each normal startup; download and install ask first. Selecting this authorises the network check.
+chinesesimplified.UpdateModeHintDownloadAsk=启动时检查并在后台下载校验；准备好后再询问是否安装。选择即授权联网检查与下载。
+english.UpdateModeHintDownloadAsk=Checks at startup, downloads and verifies in the background, then asks before installing. Selecting this authorises network check and download.
+chinesesimplified.UpdateModeHintUpdateOnExit=启动时检查并后台下载；仅在主动正常退出且无采集、录制、固件等任务时自动安装。选择即授权联网检查、下载与退出安装。
+english.UpdateModeHintUpdateOnExit=Checks at startup, downloads in the background, and installs only on a normal exit with no capture, recording or firmware task. Selecting this authorises network check, download and exit install.
+chinesesimplified.SummaryUpdateLabel=软件更新：
+english.SummaryUpdateLabel=Software updates: 
+chinesesimplified.SummaryUpdateKeep=沿用现有设置（未更改）
+english.SummaryUpdateKeep=Keep current settings (unchanged)
+chinesesimplified.SummaryUpdateManualOffline=手动检查 · 不联网
+english.SummaryUpdateManualOffline=Manual checks · no network
+chinesesimplified.SummaryUpdateManualOnline=手动检查 · 仅在点击“立即检查”时联网
+english.SummaryUpdateManualOnline=Manual checks · network only when Check now is clicked
+chinesesimplified.SummaryUpdateCheckStartup=每次启动时检查 · 授权联网检查
+english.SummaryUpdateCheckStartup=Check at startup · network check authorised
+chinesesimplified.SummaryUpdateDownloadAsk=自动下载，安装前询问 · 授权联网检查与下载
+english.SummaryUpdateDownloadAsk=Download automatically, ask before installing · network check and download authorised
+chinesesimplified.SummaryUpdateUpdateOnExit=退出时自动更新 · 授权联网检查、下载与退出安装
+english.SummaryUpdateUpdateOnExit=Update automatically on exit · network check, download and exit install authorised
+chinesesimplified.UpdateHandoffWriteFailed=无法写入软件更新偏好文件 %1；首次启动将保持原有或默认的更新设置。请在首选项确认。
+english.UpdateHandoffWriteFailed=Could not write the software update preference file %1; the first start keeps the existing or default update settings. Confirm them in Preferences.
+
 ; ZH: 完成页文案。
 ; EN: Finished-page copy.
 chinesesimplified.FinishedFreshBody=ArrayReader 已安装完成。以后可从开始菜单或桌面快捷方式启动。
@@ -263,6 +322,14 @@ const
   CLOSE_OUTCOME_TIMEOUT = 4;
   CLOSE_OUTCOME_REQUEST_FAILED = 5;
   CLOSE_OUTCOME_QUERY_FAILED = 6;
+  UPDATE_HANDOFF_NAME = 'update_preference_handoff.json';
+  UPDATE_HANDOFF_KIND = 'arrayreader.update.preference_handoff';
+  UPDATE_HANDOFF_SCHEMA = 1;
+  UPDATE_MODE_MANUAL = 0;
+  UPDATE_MODE_CHECK_STARTUP = 1;
+  UPDATE_MODE_DOWNLOAD_ASK = 2;
+  UPDATE_MODE_UPDATE_ON_EXIT = 3;
+  UPDATE_EXIT_AUTO_AVAILABLE = {#ARRAYREADER_EXIT_AUTO_AVAILABLE};
 
 type
   TSessionKey = array[1..RM_SESSION_KEY_CHARS + 1] of Char;
@@ -327,6 +394,30 @@ var
   OptionsGroupTop: Integer;
   OptionsDesktopTop: Integer;
   OptionsLanguageTop: Integer;
+  UpdatePage: TWizardPage;
+  UpdateScopeNote: TNewStaticText;
+  UpdateChangeCheck: TNewCheckBox;
+  UpdateKeepNote: TNewStaticText;
+  UpdateModeManual: TNewRadioButton;
+  UpdateModeCheckStartup: TNewRadioButton;
+  UpdateModeDownloadAsk: TNewRadioButton;
+  UpdateModeUpdateOnExit: TNewRadioButton;
+  UpdateManualNetCheck: TNewCheckBox;
+  UpdateModeHint: TNewStaticText;
+  UpdatePageWidth: Integer;
+  UpdatePageHeight: Integer;
+  UpdateSafeLeft: Integer;
+  UpdateControlWidth: Integer;
+  UpdateExistingAtPage: Boolean;
+  UpdatePageInitialized: Boolean;
+  UpdateLastDestination: String;
+  UpdateModeCode: Integer;
+  UpdateManualNetWanted: Boolean;
+  UpdateChangeChoice: Boolean;
+  FrozenUpdateMode: Integer;
+  FrozenUpdateAllowNetwork: Boolean;
+  FrozenUpdateWrite: Boolean;
+  FrozenUpdateExplicit: Boolean;
 
 function FlagInt(const Value: Boolean): Integer;
 begin
@@ -978,6 +1069,382 @@ begin
   end;
 end;
 
+// ---------------------------------------------------------------------------
+// 软件更新偏好页与一次性交接（工作台05） | Software update preference page and one-shot handoff (workbench 05)
+// ---------------------------------------------------------------------------
+// ZH: 仅使用原生 TNewRadioButton/TNewCheckBox/TNewStaticText；更新偏好与联网授权分开求值，第四档默认禁用。
+// EN: Uses only native TNewRadioButton/TNewCheckBox/TNewStaticText controls; policy and network consent are evaluated separately, and mode 4 is disabled by default.
+function JsonBool(const Value: Boolean): String;
+begin
+  if Value then
+    Result := 'true'
+  else
+    Result := 'false';
+end;
+
+function UpdateModeId(const Mode: Integer): String;
+begin
+  if Mode = UPDATE_MODE_CHECK_STARTUP then
+    Result := 'check_startup'
+  else if Mode = UPDATE_MODE_DOWNLOAD_ASK then
+    Result := 'download_ask'
+  else if Mode = UPDATE_MODE_UPDATE_ON_EXIT then
+    Result := 'update_on_exit'
+  else
+    Result := 'manual';
+end;
+
+function BuildUpdatePreferenceHandoffJson(const Mode: Integer; const AllowNetwork: Boolean; const CreatedUtc: String): String;
+begin
+  // ZH: 只允许白名单字段；不写源、URL、命令、密钥或任意安装参数。
+  // EN: Whitelisted fields only; never writes sources, URLs, commands, secrets or arbitrary installer parameters.
+  Result := '{"schema":1,"kind":"' + UPDATE_HANDOFF_KIND + '",' +
+            '"mode":"' + UpdateModeId(Mode) + '",' +
+            '"allow_network":' + JsonBool(AllowNetwork) + ',' +
+            '"explicit":true,"one_shot":true,' +
+            '"created_utc":"' + CreatedUtc + '"}';
+end;
+
+function WriteUpdatePreferenceHandoff(const DataDir: String; const Mode: Integer; const AllowNetwork: Boolean): Boolean;
+var
+  FinalPath, TmpPath: String;
+  Lines: TArrayOfString;
+begin
+  Result := False;
+  FinalPath := AddBackslash(DataDir) + UPDATE_HANDOFF_NAME;
+  TmpPath := FinalPath + '.tmp';
+  SetArrayLength(Lines, 1);
+  Lines[0] := BuildUpdatePreferenceHandoffJson(Mode, AllowNetwork, UtcNowIso());
+  if not ForceDirectories(DataDir) then Exit;
+  if not SaveStringsToUTF8FileWithoutBOM(TmpPath, Lines, False) then
+  begin
+    DeleteFile(TmpPath);
+    Exit;
+  end;
+  if not RenameFile(TmpPath, FinalPath) then
+  begin
+    // ZH: 若目标文件系统不覆盖已存在目标，则仅在旧交接文件存在时替换，避免留下半写文件。
+    // EN: If the target filesystem does not overwrite an existing destination, replace only when an old handoff exists, never leaving a partial file.
+    if FileExists(FinalPath) then
+    begin
+      DeleteFile(FinalPath);
+      if not RenameFile(TmpPath, FinalPath) then
+      begin
+        DeleteFile(TmpPath);
+        Exit;
+      end;
+    end
+    else
+    begin
+      DeleteFile(TmpPath);
+      Exit;
+    end;
+  end;
+  Result := FileExists(FinalPath);
+end;
+
+function UpdateSummaryText(const UpgradeNow: Boolean): String;
+begin
+  // ZH: 摘要与页面使用同一状态：升级未勾选“更改更新方式”显示沿用；其余显示最终档位与联网状态。
+  // EN: Summary and page share one state: an unchanged upgrade shows Keep; otherwise the final mode and network state are shown.
+  if UpgradeNow and (not UpdateChangeChoice) then
+    Result := CustomMessage('SummaryUpdateKeep')
+  else if UpdateModeCode = UPDATE_MODE_CHECK_STARTUP then
+    Result := CustomMessage('SummaryUpdateCheckStartup')
+  else if UpdateModeCode = UPDATE_MODE_DOWNLOAD_ASK then
+    Result := CustomMessage('SummaryUpdateDownloadAsk')
+  else if (UpdateModeCode = UPDATE_MODE_UPDATE_ON_EXIT) and (UPDATE_EXIT_AUTO_AVAILABLE = 1) then
+    Result := CustomMessage('SummaryUpdateUpdateOnExit')
+  else if UpdateModeCode = UPDATE_MODE_UPDATE_ON_EXIT then
+    Result := CustomMessage('SummaryUpdateDownloadAsk')
+  else if UpdateManualNetWanted then
+    Result := CustomMessage('SummaryUpdateManualOnline')
+  else
+    Result := CustomMessage('SummaryUpdateManualOffline');
+end;
+
+function UpdateModeHintText(const Mode: Integer; const ManualNet: Boolean): String;
+begin
+  // ZH: 自动档选择即说明并授权对应联网行为；手动档只有勾选“仅检查时联网”才授权点击检查。
+  // EN: Automatic modes explain and authorise their network behaviour on selection; manual authorises Check now only when its network box is ticked.
+  if Mode = UPDATE_MODE_CHECK_STARTUP then
+    Result := CustomMessage('UpdateModeHintCheckStartup')
+  else if Mode = UPDATE_MODE_DOWNLOAD_ASK then
+    Result := CustomMessage('UpdateModeHintDownloadAsk')
+  else if (Mode = UPDATE_MODE_UPDATE_ON_EXIT) and (UPDATE_EXIT_AUTO_AVAILABLE = 1) then
+    Result := CustomMessage('UpdateModeHintUpdateOnExit')
+  else if Mode = UPDATE_MODE_UPDATE_ON_EXIT then
+    Result := CustomMessage('UpdateModeHintDownloadAsk')
+  else if ManualNet then
+    Result := CustomMessage('UpdateModeHintManualOnline')
+  else
+    Result := CustomMessage('UpdateModeHintManualOffline');
+end;
+
+function ComputeUpdateLayout(const Compact: Boolean): Boolean;
+var
+  Y, Gap, TextGap, CheckH, BottomMargin: Integer;
+begin
+  // ZH: 按 DPI 计算安全边距与控件矩形；说明使用原生 AdjustHeight 自动换行，不重叠、不越界。
+  // EN: Compute DPI-safe margins and control rectangles; notes use native AdjustHeight wrapping with no overlap or overflow.
+  UpdatePageWidth := UpdatePage.SurfaceWidth;
+  UpdatePageHeight := UpdatePage.SurfaceHeight;
+  UpdateSafeLeft := ScaleX(4);
+  UpdateControlWidth := UpdatePageWidth - (UpdateSafeLeft * 2);
+  if UpdateControlWidth < ScaleX(120) then
+    UpdateControlWidth := UpdatePageWidth;
+  CheckH := ScaleY(17);
+  if Compact then
+  begin
+    Gap := ScaleY(2);
+    TextGap := ScaleY(4);
+  end
+  else
+  begin
+    Gap := ScaleY(4);
+    TextGap := ScaleY(6);
+  end;
+  UpdateKeepNote.Left := UpdateSafeLeft;
+  UpdateKeepNote.Width := UpdateControlWidth;
+  UpdateScopeNote.Left := UpdateSafeLeft;
+  UpdateScopeNote.Width := UpdateControlWidth;
+  UpdateModeHint.Left := UpdateSafeLeft;
+  UpdateModeHint.Width := UpdateControlWidth;
+  Y := 0;
+  if UpdateExistingAtPage then
+  begin
+    UpdateChangeCheck.Left := UpdateSafeLeft;
+    UpdateChangeCheck.Width := UpdateControlWidth;
+    UpdateChangeCheck.Height := CheckH;
+    UpdateChangeCheck.Top := Y;
+    Y := Y + CheckH + Gap;
+    if UpdateKeepNote.Visible then
+    begin
+      UpdateKeepNote.Top := Y;
+      UpdateKeepNote.AdjustHeight;
+      Y := Y + UpdateKeepNote.Height + TextGap;
+    end;
+  end;
+  UpdateScopeNote.Top := Y;
+  UpdateScopeNote.AdjustHeight;
+  Y := Y + UpdateScopeNote.Height + TextGap;
+  UpdateModeManual.Left := UpdateSafeLeft;
+  UpdateModeManual.Width := UpdateControlWidth;
+  UpdateModeManual.Height := CheckH;
+  UpdateModeManual.Top := Y;
+  Y := Y + CheckH + Gap;
+  UpdateModeCheckStartup.Left := UpdateSafeLeft;
+  UpdateModeCheckStartup.Width := UpdateControlWidth;
+  UpdateModeCheckStartup.Height := CheckH;
+  UpdateModeCheckStartup.Top := Y;
+  Y := Y + CheckH + Gap;
+  UpdateModeDownloadAsk.Left := UpdateSafeLeft;
+  UpdateModeDownloadAsk.Width := UpdateControlWidth;
+  UpdateModeDownloadAsk.Height := CheckH;
+  UpdateModeDownloadAsk.Top := Y;
+  Y := Y + CheckH + Gap;
+  UpdateModeUpdateOnExit.Left := UpdateSafeLeft;
+  UpdateModeUpdateOnExit.Width := UpdateControlWidth;
+  UpdateModeUpdateOnExit.Height := CheckH;
+  UpdateModeUpdateOnExit.Top := Y;
+  Y := Y + CheckH;
+  if UpdateManualNetCheck.Visible then
+  begin
+    Y := Y + Gap;
+    UpdateManualNetCheck.Left := UpdateSafeLeft;
+    UpdateManualNetCheck.Width := UpdateControlWidth;
+    UpdateManualNetCheck.Height := CheckH;
+    UpdateManualNetCheck.Top := Y;
+    Y := Y + CheckH;
+  end;
+  if UpdateModeHint.Visible then
+  begin
+    Y := Y + TextGap;
+    UpdateModeHint.Top := Y;
+    UpdateModeHint.AdjustHeight;
+    Y := Y + UpdateModeHint.Height;
+  end;
+  BottomMargin := ScaleY(8);
+  Result := (Y + BottomMargin <= UpdatePageHeight) and (Y >= 0) and
+            (UpdateModeManual.Top >= UpdateScopeNote.Top + UpdateScopeNote.Height);
+end;
+
+function LayoutUpdatePage: Boolean;
+begin
+  Result := ComputeUpdateLayout(False);
+  if not Result then
+    Result := ComputeUpdateLayout(True);
+  if not Result then
+    Log('AR: update_layout overflow=1');
+end;
+
+procedure RefreshUpdateModeUI;
+var
+  GroupOn: Boolean;
+begin
+  // ZH: 统一刷新原生单选/复选、提示与布局；升级默认沿用现有设置，启用更改后才允许选择。
+  // EN: Refresh native radio/check controls, hint and layout from one state; upgrades keep existing settings by default and allow selection only after opting in.
+  if (UpdateModeCode = UPDATE_MODE_UPDATE_ON_EXIT) and (UPDATE_EXIT_AUTO_AVAILABLE = 0) then
+    UpdateModeCode := UPDATE_MODE_DOWNLOAD_ASK;
+  GroupOn := (not UpdateExistingAtPage) or UpdateChangeChoice;
+  UpdateChangeCheck.Visible := UpdateExistingAtPage;
+  UpdateChangeCheck.Enabled := UpdateExistingAtPage;
+  UpdateChangeCheck.TabStop := UpdateExistingAtPage;
+  UpdateChangeCheck.Checked := UpdateChangeChoice;
+  UpdateKeepNote.Visible := UpdateExistingAtPage and (not UpdateChangeChoice);
+  UpdateKeepNote.Caption := CustomMessage('UpdateKeepNote');
+  UpdateScopeNote.Caption := CustomMessage('UpdateScopeNote');
+  UpdateModeManual.Caption := CustomMessage('UpdateModeManual');
+  UpdateModeCheckStartup.Caption := CustomMessage('UpdateModeCheckStartup');
+  UpdateModeDownloadAsk.Caption := CustomMessage('UpdateModeDownloadAsk');
+  if UPDATE_EXIT_AUTO_AVAILABLE = 1 then
+    UpdateModeUpdateOnExit.Caption := CustomMessage('UpdateModeUpdateOnExit')
+  else
+    UpdateModeUpdateOnExit.Caption := CustomMessage('UpdateModeUpdateOnExitUnavailable');
+  UpdateManualNetCheck.Caption := CustomMessage('UpdateManualNetCheck');
+  UpdateModeManual.Checked := UpdateModeCode = UPDATE_MODE_MANUAL;
+  UpdateModeCheckStartup.Checked := UpdateModeCode = UPDATE_MODE_CHECK_STARTUP;
+  UpdateModeDownloadAsk.Checked := UpdateModeCode = UPDATE_MODE_DOWNLOAD_ASK;
+  UpdateModeUpdateOnExit.Checked := (UpdateModeCode = UPDATE_MODE_UPDATE_ON_EXIT) and (UPDATE_EXIT_AUTO_AVAILABLE = 1);
+  UpdateModeManual.Enabled := GroupOn;
+  UpdateModeCheckStartup.Enabled := GroupOn;
+  UpdateModeDownloadAsk.Enabled := GroupOn;
+  UpdateModeUpdateOnExit.Enabled := GroupOn and (UPDATE_EXIT_AUTO_AVAILABLE = 1);
+  UpdateModeManual.TabStop := GroupOn;
+  UpdateModeCheckStartup.TabStop := GroupOn;
+  UpdateModeDownloadAsk.TabStop := GroupOn;
+  UpdateModeUpdateOnExit.TabStop := GroupOn and (UPDATE_EXIT_AUTO_AVAILABLE = 1);
+  UpdateManualNetCheck.Visible := GroupOn and (UpdateModeCode = UPDATE_MODE_MANUAL);
+  UpdateManualNetCheck.Enabled := UpdateManualNetCheck.Visible;
+  UpdateManualNetCheck.TabStop := UpdateManualNetCheck.Visible;
+  UpdateManualNetCheck.Checked := UpdateManualNetWanted;
+  UpdateModeHint.Visible := GroupOn;
+  UpdateModeHint.Caption := UpdateModeHintText(UpdateModeCode, UpdateManualNetWanted);
+  LayoutUpdatePage;
+end;
+
+procedure RefreshUpdatePage;
+var
+  Dest: String;
+  NewExisting: Boolean;
+  ResetSelection: Boolean;
+begin
+  // ZH: 每次进入更新页按当前目录重算升级身份；改目录或新装/升级身份变化时回到该身份默认值（新装手动离线；升级沿用）。
+  // EN: Re-evaluate upgrade identity from the current folder on every entry; a folder or fresh/upgrade change resets to that identity's default (fresh manual offline; upgrade keep).
+  Dest := CurrentWizardDir;
+  NewExisting := DirectoryHasInstallation(Dest);
+  ResetSelection := False;
+  if not UpdatePageInitialized then
+    ResetSelection := True
+  else if (UpdateLastDestination <> '') and (not SameText(UpdateLastDestination, Dest)) then
+    ResetSelection := True
+  else if NewExisting <> UpdateExistingAtPage then
+    ResetSelection := True;
+  if ResetSelection then
+  begin
+    UpdateModeCode := UPDATE_MODE_MANUAL;
+    UpdateManualNetWanted := False;
+    UpdateChangeChoice := False;
+  end;
+  UpdateLastDestination := Dest;
+  UpdateExistingAtPage := NewExisting;
+  UpdatePageInitialized := True;
+  RefreshUpdateModeUI;
+  Log('AR: update_page dir_ready=' + IntToStr(FlagInt(IsAbsoluteDestination(Dest))) + ' upgrade=' + IntToStr(FlagInt(UpdateExistingAtPage)) + ' change=' + IntToStr(FlagInt(UpdateChangeChoice)) + ' mode=' + IntToStr(UpdateModeCode) + ' network=' + IntToStr(FlagInt((UpdateModeCode <> UPDATE_MODE_MANUAL) or UpdateManualNetWanted)));
+  if UpdateExistingAtPage and (not UpdateChangeChoice) then
+    WizardForm.ActiveControl := UpdateChangeCheck
+  else if UpdateModeCode = UPDATE_MODE_CHECK_STARTUP then
+    WizardForm.ActiveControl := UpdateModeCheckStartup
+  else if UpdateModeCode = UPDATE_MODE_DOWNLOAD_ASK then
+    WizardForm.ActiveControl := UpdateModeDownloadAsk
+  else if (UpdateModeCode = UPDATE_MODE_UPDATE_ON_EXIT) and (UPDATE_EXIT_AUTO_AVAILABLE = 1) then
+    WizardForm.ActiveControl := UpdateModeUpdateOnExit
+  else
+    WizardForm.ActiveControl := UpdateModeManual;
+end;
+
+procedure UpdateModeManualClick(Sender: TObject);
+begin
+  UpdateModeCode := UPDATE_MODE_MANUAL;
+  RefreshUpdateModeUI;
+end;
+
+procedure UpdateModeCheckStartupClick(Sender: TObject);
+begin
+  UpdateModeCode := UPDATE_MODE_CHECK_STARTUP;
+  RefreshUpdateModeUI;
+end;
+
+procedure UpdateModeDownloadAskClick(Sender: TObject);
+begin
+  UpdateModeCode := UPDATE_MODE_DOWNLOAD_ASK;
+  RefreshUpdateModeUI;
+end;
+
+procedure UpdateModeUpdateOnExitClick(Sender: TObject);
+begin
+  if UPDATE_EXIT_AUTO_AVAILABLE = 1 then
+    UpdateModeCode := UPDATE_MODE_UPDATE_ON_EXIT
+  else
+    UpdateModeCode := UPDATE_MODE_DOWNLOAD_ASK;
+  RefreshUpdateModeUI;
+end;
+
+procedure UpdateManualNetClick(Sender: TObject);
+begin
+  UpdateManualNetWanted := UpdateManualNetCheck.Checked;
+  RefreshUpdateModeUI;
+end;
+
+procedure UpdateChangeClick(Sender: TObject);
+begin
+  if not UpdateExistingAtPage then
+  begin
+    UpdateChangeChoice := False;
+    RefreshUpdateModeUI;
+    Exit;
+  end;
+  UpdateChangeChoice := UpdateChangeCheck.Checked;
+  RefreshUpdateModeUI;
+  Log('AR: update_change change=' + IntToStr(FlagInt(UpdateChangeChoice)));
+end;
+
+procedure FreezeUpdatePolicySelection;
+begin
+  // ZH: 在 ssInstall 复制前冻结最终选择；静默不写、升级未勾选不写、新装保持手动离线默认不写；失败/取消不会到达 ssPostInstall。
+  // EN: Freeze the final choice before copying at ssInstall; silent never writes, unchanged upgrades never write, and fresh manual offline default never writes; failure/cancel never reaches ssPostInstall.
+  FrozenUpdateMode := UpdateModeCode;
+  FrozenUpdateAllowNetwork := (FrozenUpdateMode <> UPDATE_MODE_MANUAL) or UpdateManualNetWanted;
+  FrozenUpdateWrite := False;
+  FrozenUpdateExplicit := False;
+  if FrozenUpdateMode = UPDATE_MODE_UPDATE_ON_EXIT then
+  begin
+    if UPDATE_EXIT_AUTO_AVAILABLE = 0 then
+    begin
+      FrozenUpdateMode := UPDATE_MODE_DOWNLOAD_ASK;
+      FrozenUpdateAllowNetwork := True;
+    end;
+  end;
+  if WizardSilent then Exit;
+  if FrozenUpgrade then
+  begin
+    if UpdateChangeChoice then
+    begin
+      FrozenUpdateWrite := True;
+      FrozenUpdateExplicit := True;
+    end;
+  end
+  else
+  begin
+    if (FrozenUpdateMode <> UPDATE_MODE_MANUAL) or FrozenUpdateAllowNetwork then
+    begin
+      FrozenUpdateWrite := True;
+      FrozenUpdateExplicit := True;
+    end;
+  end;
+end;
+
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   TargetDir, Nonce, RequestedUtc, Detail: String;
@@ -1301,6 +1768,85 @@ procedure InitializeWizard;
 begin
   // ZH: 选项页复用原生顶部说明，隐藏原生任务列表并创建两个原生独立 TNewCheckBox；只保留一套可见可操作选项。
   // EN: The options page reuses the native top note, hides the native task list and creates two native independent TNewCheckBox controls; only one visible operable set exists.
+  // ZH: 独立“软件更新”页：原生四个 TNewRadioButton 加手动联网/更改更新方式原生复选框；这里只创建控件，不探测目录。
+  // EN: Independent Software Updates page: four native TNewRadioButton controls plus native manual-network / change-update checkboxes; only controls are created here, with no folder probe.
+  UpdatePage := CreateCustomPage(wpSelectTasks, CustomMessage('UpdatePolicyPageCaption'), CustomMessage('UpdatePolicyPageDesc'));
+  UpdateExistingAtPage := False;
+  UpdatePageInitialized := False;
+  UpdateLastDestination := '';
+  UpdateModeCode := UPDATE_MODE_MANUAL;
+  UpdateManualNetWanted := False;
+  UpdateChangeChoice := False;
+  UpdateScopeNote := TNewStaticText.Create(UpdatePage);
+  UpdateScopeNote.Parent := UpdatePage.Surface;
+  UpdateScopeNote.AutoSize := False;
+  UpdateScopeNote.WordWrap := True;
+  UpdateScopeNote.Visible := True;
+  UpdateChangeCheck := TNewCheckBox.Create(UpdatePage);
+  UpdateChangeCheck.Parent := UpdatePage.Surface;
+  UpdateChangeCheck.Caption := CustomMessage('UpdateChangeCheck');
+  UpdateChangeCheck.Checked := False;
+  UpdateChangeCheck.Visible := False;
+  UpdateChangeCheck.Enabled := False;
+  UpdateChangeCheck.TabStop := False;
+  UpdateChangeCheck.TabOrder := 0;
+  UpdateChangeCheck.OnClick := @UpdateChangeClick;
+  UpdateKeepNote := TNewStaticText.Create(UpdatePage);
+  UpdateKeepNote.Parent := UpdatePage.Surface;
+  UpdateKeepNote.AutoSize := False;
+  UpdateKeepNote.WordWrap := True;
+  UpdateKeepNote.Visible := False;
+  UpdateModeManual := TNewRadioButton.Create(UpdatePage);
+  UpdateModeManual.Parent := UpdatePage.Surface;
+  UpdateModeManual.Caption := CustomMessage('UpdateModeManual');
+  UpdateModeManual.Checked := True;
+  UpdateModeManual.Enabled := True;
+  UpdateModeManual.TabStop := True;
+  UpdateModeManual.TabOrder := 1;
+  UpdateModeManual.OnClick := @UpdateModeManualClick;
+  UpdateModeCheckStartup := TNewRadioButton.Create(UpdatePage);
+  UpdateModeCheckStartup.Parent := UpdatePage.Surface;
+  UpdateModeCheckStartup.Caption := CustomMessage('UpdateModeCheckStartup');
+  UpdateModeCheckStartup.Checked := False;
+  UpdateModeCheckStartup.Enabled := True;
+  UpdateModeCheckStartup.TabStop := True;
+  UpdateModeCheckStartup.TabOrder := 2;
+  UpdateModeCheckStartup.OnClick := @UpdateModeCheckStartupClick;
+  UpdateModeDownloadAsk := TNewRadioButton.Create(UpdatePage);
+  UpdateModeDownloadAsk.Parent := UpdatePage.Surface;
+  UpdateModeDownloadAsk.Caption := CustomMessage('UpdateModeDownloadAsk');
+  UpdateModeDownloadAsk.Checked := False;
+  UpdateModeDownloadAsk.Enabled := True;
+  UpdateModeDownloadAsk.TabStop := True;
+  UpdateModeDownloadAsk.TabOrder := 3;
+  UpdateModeDownloadAsk.OnClick := @UpdateModeDownloadAskClick;
+  UpdateModeUpdateOnExit := TNewRadioButton.Create(UpdatePage);
+  UpdateModeUpdateOnExit.Parent := UpdatePage.Surface;
+  if UPDATE_EXIT_AUTO_AVAILABLE = 1 then
+    UpdateModeUpdateOnExit.Caption := CustomMessage('UpdateModeUpdateOnExit')
+  else
+    UpdateModeUpdateOnExit.Caption := CustomMessage('UpdateModeUpdateOnExitUnavailable');
+  UpdateModeUpdateOnExit.Checked := False;
+  UpdateModeUpdateOnExit.Enabled := (UPDATE_EXIT_AUTO_AVAILABLE = 1);
+  UpdateModeUpdateOnExit.TabStop := (UPDATE_EXIT_AUTO_AVAILABLE = 1);
+  UpdateModeUpdateOnExit.TabOrder := 4;
+  UpdateModeUpdateOnExit.OnClick := @UpdateModeUpdateOnExitClick;
+  UpdateManualNetCheck := TNewCheckBox.Create(UpdatePage);
+  UpdateManualNetCheck.Parent := UpdatePage.Surface;
+  UpdateManualNetCheck.Caption := CustomMessage('UpdateManualNetCheck');
+  UpdateManualNetCheck.Checked := False;
+  UpdateManualNetCheck.Enabled := False;
+  UpdateManualNetCheck.Visible := False;
+  UpdateManualNetCheck.TabStop := False;
+  UpdateManualNetCheck.TabOrder := 5;
+  UpdateManualNetCheck.OnClick := @UpdateManualNetClick;
+  UpdateModeHint := TNewStaticText.Create(UpdatePage);
+  UpdateModeHint.Parent := UpdatePage.Surface;
+  UpdateModeHint.AutoSize := False;
+  UpdateModeHint.WordWrap := True;
+  UpdateModeHint.Visible := False;
+  RefreshUpdateModeUI;
+
   OptionsNote := WizardForm.SelectTasksLabel;
   OptionsPageWidth := WizardForm.SelectTasksPage.ClientWidth;
   OptionsPageHeight := WizardForm.SelectTasksPage.ClientHeight;
@@ -1353,6 +1899,8 @@ begin
   Log('AR: page_changed page=' + IntToStr(CurPageID) + ' dir_ready=' + IntToStr(FlagInt(IsAbsoluteDestination(CurrentWizardDir))));
   if CurPageID = wpSelectTasks then
     RefreshTasksPage;
+  if CurPageID = UpdatePage.ID then
+    RefreshUpdatePage;
   if CurPageID = wpFinished then
     UpdateFinishedText;
 end;
@@ -1361,6 +1909,7 @@ function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoType
 var
   Lines, Dest: String;
   UpgradeMode, DesktopSelected, LanguageSelected: Boolean;
+  UpdateSummary: String;
 begin
   // ZH: 只显示能确定的信息：目标版本、当前最终目录、快捷方式和语言处理；模式按当前最终目录实时判断，不显示未知旧版本/旧语言。
   // EN: Show only what is known: target version, current final folder, shortcut and language handling; mode is evaluated live from the current final folder and no unknown old version/language is shown.
@@ -1387,7 +1936,11 @@ begin
   end
   else
     Lines := Lines + CustomMessage('SummaryLanguageLabel') + CustomMessage('SummaryLangFresh') + NewLine;
-  Log('AR: ready_memo dir_ready=' + IntToStr(FlagInt(IsAbsoluteDestination(Dest))) + ' upgrade=' + IntToStr(FlagInt(UpgradeMode)) + ' desktop=' + IntToStr(FlagInt(DesktopSelected)) + ' language=' + IntToStr(FlagInt(LanguageSelected)));
+  // ZH: 摘要显示最终更新选择或沿用现有设置；与页面读取同一状态。
+  // EN: The summary shows the final update choice or Keep; it reads the same state as the page.
+  UpdateSummary := UpdateSummaryText(UpgradeMode);
+  Lines := Lines + CustomMessage('SummaryUpdateLabel') + UpdateSummary + NewLine;
+  Log('AR: ready_memo dir_ready=' + IntToStr(FlagInt(IsAbsoluteDestination(Dest))) + ' upgrade=' + IntToStr(FlagInt(UpgradeMode)) + ' desktop=' + IntToStr(FlagInt(DesktopSelected)) + ' language=' + IntToStr(FlagInt(LanguageSelected)) + ' update=' + IntToStr(UpdateModeCode) + ' update_change=' + IntToStr(FlagInt(UpdateChangeChoice)) + ' update_network=' + IntToStr(FlagInt((UpdateModeCode <> UPDATE_MODE_MANUAL) or UpdateManualNetWanted)));
   Result := Lines;
 end;
 
@@ -1408,6 +1961,7 @@ begin
   FinalDir := NormalizeDestination(ExpandConstant('{app}'));
   FrozenUpgrade := DirectoryHasInstallation(FinalDir);
   UpgradeStateFrozen := True;
+  FreezeUpdatePolicySelection();
   Log('AR: freeze dir_ready=' + IntToStr(FlagInt(IsAbsoluteDestination(FinalDir))) + ' upgrade=' + IntToStr(FlagInt(FrozenUpgrade)));
 end;
 
@@ -1457,6 +2011,21 @@ begin
     TryWriteLanguageFile(DataDir, 'language_override.txt', Code, CustomMessage('LanguageWriteFailedUpgrade'));
     WroteLanguage := True;
   end;
+  // ZH: 仅在成功复制后的 ssPostInstall 且冻结选择为“需写”时写一次性交接；静默、保留原设置、默认手动离线、取消和失败都不写。
+  // EN: Write the one-shot handoff only in ssPostInstall after a successful copy and only when the frozen choice requires it; silent, keep-existing, default manual offline, cancel and failure never write.
+  if FrozenUpdateWrite then
+  begin
+    if WriteUpdatePreferenceHandoff(DataDir, FrozenUpdateMode, FrozenUpdateAllowNetwork) then
+      Log('AR: update_preference_handoff written=1 mode=' + IntToStr(FrozenUpdateMode) + ' network=' + IntToStr(FlagInt(FrozenUpdateAllowNetwork)) + ' explicit=' + IntToStr(FlagInt(FrozenUpdateExplicit)))
+    else
+    begin
+      Log('AR: update_preference_handoff written=0 failed=1');
+      MsgBox(FmtMessage(CustomMessage('UpdateHandoffWriteFailed'), [UPDATE_HANDOFF_NAME]), mbError, MB_OK);
+    end;
+  end
+  else
+    Log('AR: update_preference_handoff written=0');
+
   if not WroteLanguage then
     Log('AR: language_handoff none=1');
 end;

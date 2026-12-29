@@ -213,9 +213,12 @@ def main():
             res[fn.__name__] = {"passed": False, "error": f"{type(exc).__name__}: {exc}",
                                 "trace": traceback.format_exc()[-1500:]}
             traceback.print_exc()
-    out = ROOT / "08_验证" / "待复验" / "双端01" / "host" / "修复03" / "h02_result.json"
+    # 修复历史输出隔离：默认写入临时目录，绝不再默认覆盖历史证据；如需归档请显式设置 ARRAYREADER_H02_RESULT_OUT。
+    import tempfile as _tempfile
+    out = Path(os.environ.get("ARRAYREADER_H02_RESULT_OUT") or (Path(_tempfile.gettempdir()) / "arrayreader_repair03_h02_result.json"))
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    print("h02_result_out=" + str(out))
     print(json.dumps({k: v.get("passed") for k, v in res.items()}, ensure_ascii=False))
     return 0 if all(v.get("passed") for v in res.values()) else 1
 

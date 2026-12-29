@@ -7,9 +7,10 @@ EN: User change: no motion selector or replay entry; the fixed left-to-right rev
 from __future__ import annotations
 
 import math
+import time
 
 from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
@@ -20,7 +21,8 @@ from ..theme_contract import SYSTEM_THEME_ID, is_high_contrast_kind
 from .theme import (icon as theme_icon, minimal_themes, ordered_theme_ids, resolve, shade,
                     theme_group_label, theme_groups, theme_names, tooltip_palette)
 
-HOVER_DWELL_MS = 160
+HOVER_DWELL_MS = 250
+KEY_COALESCE_MS = 45
 COMPACT_WIDTH = 780
 WIDE_MIN_WIDTH_FALLBACK = 769
 WIDE_MIN_HEIGHT_FALLBACK = 432
@@ -123,6 +125,7 @@ class ThemeRow(QWidget):
         self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self._applied = False
         self._preview = False
+        self.setAttribute(Qt.WA_StyledBackground, True)
         self._primary = str(primary or theme_id)
         self._secondary = str(secondary or "")
         lay = QHBoxLayout(self)
@@ -163,7 +166,7 @@ class ThemeRow(QWidget):
         """ZH: 更新已应用勾选与预览焦点，并写入无障碍描述。 EN: Update the applied check and preview focus, and write the accessible description."""
         self._applied = bool(applied)
         self._preview = bool(preview)
-        self.mark_label.setText("✓" if self._applied else ("◉" if self._preview else ""))
+        self.mark_label.setText("✓" if self._applied else (_tr("ui.theme.previewing") if self._preview else ""))
         parts = [self._primary]
         if self._secondary:
             parts.append(self._secondary)
@@ -174,6 +177,12 @@ class ThemeRow(QWidget):
         self.setAccessibleName(" · ".join(parts))
         self.setProperty("applied", self._applied)
         self.setProperty("preview", self._preview)
+        try:
+            self.style().unpolish(self)
+            self.style().polish(self)
+            self.update()
+        except Exception:
+            pass
 
 
 class WorkbenchPreview(QWidget):
@@ -493,9 +502,9 @@ class WorkbenchPreview(QWidget):
 
 
 class ThemePicker(QDialog):
-    """ZH: 主题选择器对话框（兼容旧 ThemePicker 构造与 update_btn/update_requested/choice/edit/items/filter/confirm/preview/names 接口）。
+    """ZH: 主题选择器：悬停 250 ms / 单击 / 方向键在实际工作台揭色试色，单击锁定，Enter/应用确认保存一次，取消/Esc/失焦/关闭/转更新统一反向揭回原主题。
 
-    EN: Theme picker dialog (compatible with the old ThemePicker constructor and update_btn/update_requested/choice/edit/items/filter/confirm/preview/names interfaces)."""
+    EN: Theme picker: 250 ms hover / single click / arrow keys reveal the candidate on the real workbench; click locks, Enter/Apply commits once, and cancel/Esc/focus loss/close/updates reverse-reveal the original."""
 
     def __init__(self, win, current):
         super().__init__(win, Qt.Dialog | Qt.FramelessWindowHint)
@@ -517,6 +526,18 @@ class ThemePicker(QDialog):
         self._rows = []
         self._preview_rows = {}
         self._hover_key = None
+        self._locked_key = None
+        self._previewing = False
+        self._mouse_over_list = False
+        self._last_mouse_pos = None
+        self._hover_suppress_until = 0.0
+        self._ime_until = 0.0
+        self._key_pending_key = None
+        self._no_match = False
+        self._error_message = ""
+        self.window_committed = False
+        self.preview_cancel_requested = False
+        self._ready = False
         self._compact = False
         self._compact_min = QSize(0, 0)
         self._wide_min = QSize(0, 0)
@@ -528,6 +549,7 @@ class ThemePicker(QDialog):
         self.setObjectName("themePicker")
         self._build_ui()
         self.filter("")
+        self._ready = True
         self._measure_layout_minimums()
         # ZH: 显式最小尺寸跟随紧凑模式，宽窗时可一步缩到紧凑阈值以下；否则 Qt 会先用 769 的宽窗布局下限卡住再切换。
         # EN: Explicit minimum size follows compact mode so a wide dialog can shrink below the compact threshold in one step; otherwise Qt clamps to the 769 wide-layout floor before switching.
@@ -576,8 +598,7 @@ class ThemePicker(QDialog):
         self.edit.setPlaceholderText(_tr("ui.theme.search_placeholder"))
         self.edit.setClearButtonEnabled(True)
         self.edit.setAccessibleName(_tr("ui.theme.search_placeholder"))
-        self.edit.textChanged.connect(self.filter)
-        self.edit.returnPressed.connect(self.confirm)
+        self.edit.textChanged.connect(self._on_search_changed)
         self.edit.installEventFilter(self)
         lay.addWidget(self.edit)
         content = QWidget()
@@ -595,8 +616,9 @@ class ThemePicker(QDialog):
         self.items.setMinimumWidth(300)
         self.items.setAccessibleName(_tr("msg.493a43b98cf7"))
         self.items.currentItemChanged.connect(self.preview)
-        self.items.itemClicked.connect(self.confirm)
-        self.items.itemActivated.connect(self.confirm)
+        self.items.itemClicked.connect(self._on_item_clicked)
+        self.items.itemActivated.connect(self._on_item_clicked)
+        self.items.itemDoubleClicked.connect(self._on_item_clicked)
         self.items.itemEntered.connect(self._on_item_entered)
         self.items.installEventFilter(self)
         self.items.viewport().installEventFilter(self)
@@ -626,14 +648,6 @@ class ThemePicker(QDialog):
         actions = QHBoxLayout()
         actions.setContentsMargins(0, 0, 0, 0)
         actions.setSpacing(7)
-        self.try_btn = QPushButton(_tr("ui.theme.try_on"))
-        self.try_btn.setObjectName("themeTry")
-        self.try_btn.setAutoDefault(False)
-        self.try_btn.setDefault(False)
-        self.try_btn.setToolTip(_tr("ui.theme.try_on_tip"))
-        self.try_btn.setAccessibleName(_tr("ui.theme.try_on"))
-        self.try_btn.clicked.connect(self._toggle_try_on)
-        actions.addWidget(self.try_btn)
         self.cancel_btn = QPushButton(_tr("ui.theme.cancel"))
         self.cancel_btn.setObjectName("paletteButton")
         self.cancel_btn.setAutoDefault(False)
@@ -642,8 +656,8 @@ class ThemePicker(QDialog):
         self.cancel_btn.clicked.connect(lambda checked=False: self.reject())
         actions.addWidget(self.cancel_btn)
         actions.addStretch(1)
-        # ZH: 主题/设置类对话框常驻的软件更新入口（保持旧测试与单例流程）。
-        # EN: Permanent software-update entry in the settings/theme dialog (keeps the old test and singleton flow).
+        # ZH: 软件更新入口降为次级链接，与主按钮应用主题分开。
+        # EN: Software updates stay a secondary link, separated from the primary Apply action.
         self.update_btn = QPushButton(_tr("ui.update.settings_entry"))
         self.update_btn.setObjectName("paletteButton")
         self.update_btn.setAutoDefault(False)
@@ -653,12 +667,26 @@ class ThemePicker(QDialog):
         self.update_btn.setAccessibleDescription(_tr("ui.update.trust.tip"))
         self.update_btn.clicked.connect(self._request_updates)
         actions.addWidget(self.update_btn)
+        self.apply_btn = QPushButton(_tr("ui.theme.apply"))
+        self.apply_btn.setObjectName("themeTry")
+        self.apply_btn.setAutoDefault(False)
+        self.apply_btn.setDefault(False)
+        self.apply_btn.setToolTip(_tr("ui.theme.apply_same_tip"))
+        self.apply_btn.setAccessibleName(_tr("ui.theme.apply"))
+        self.apply_btn.clicked.connect(lambda checked=False: self.confirm())
+        actions.addWidget(self.apply_btn)
+        # ZH: 旧测试/工具仍可通过 try_btn 找到同一个“应用主题”主按钮；界面不再有“全窗试色”开关。 EN: Legacy tests/tools can still find the same primary Apply button through try_btn; the UI has no try-on switch.
+        self.try_btn = self.apply_btn
         lay.addLayout(actions)
         root.addWidget(body, 1)
         self._hover_timer = QTimer(self)
         self._hover_timer.setSingleShot(True)
         self._hover_timer.setInterval(HOVER_DWELL_MS)
         self._hover_timer.timeout.connect(self._on_hover_timeout)
+        self._key_timer = QTimer(self)
+        self._key_timer.setSingleShot(True)
+        self._key_timer.setInterval(KEY_COALESCE_MS)
+        self._key_timer.timeout.connect(self._on_key_timeout)
         self.body = body
         self.content = content
 
@@ -752,11 +780,149 @@ class ThemePicker(QDialog):
         row.setMinimumHeight(46 if self._compact else 52)
         return it, row
 
+    def _on_search_changed(self, s):
+        """ZH: 搜索文本变化：过滤候选；若正在试色则先按取消流程反向还原原主题，再更新面板候选。 EN: Search text change: rebuild candidates and, if previewing, reverse back to the original before updating the panel candidate."""
+        self.filter(s)
+
+    def _set_preview_panel(self, key: str) -> None:
+        data, resolved = self._preview_data(key)
+        try:
+            self.preview_pane.set_theme(key, data, resolved)
+        except Exception:
+            pass
+
+    def _select_row_only(self, key: str) -> None:
+        row = self._preview_rows.get(key)
+        self.items.blockSignals(True)
+        try:
+            if row is not None:
+                self.items.setCurrentItem(row)
+                self.items.scrollToItem(row)
+            else:
+                self.items.setCurrentItem(None)
+                self.items.clearSelection()
+        finally:
+            self.items.blockSignals(False)
+
+    def _cancel_preview_to_origin(self, *, reset_panel: bool = True) -> None:
+        """ZH: 取消试色并反向恢复原主题；不写设置，重置锁定与待触发悬停。 EN: Cancel the preview and reverse-restore the original mode; never writes settings and clears locks/pending hover."""
+        was_previewing = bool(self._previewing or self._locked_key is not None or self._trial_key is not None)
+        self.hover_stop()
+        try:
+            self._key_timer.stop()
+        except Exception:
+            pass
+        self._key_pending_key = None
+        self._locked_key = None
+        self._previewing = False
+        self._trial_key = None
+        self._error_message = ""
+        if was_previewing:
+            self.preview_cancel_requested = True
+            try:
+                handler = getattr(self.win, "_cancel_theme_preview", None)
+                if callable(handler):
+                    handler(self.current)
+                elif hasattr(self.win, "_apply_theme") and getattr(self.win, "theme_id", self.current) != self.current:
+                    self.win._apply_theme(self.current, persist=False)
+            except Exception:
+                pass
+        self._preview_key = self.current
+        if reset_panel:
+            self._select_row_only(self.current)
+            self._set_preview_panel(self.current)
+        self._refresh_marks()
+        self._update_try_button()
+        self._update_status()
+
+    def _on_item_clicked(self, item):
+        """ZH: 单击候选立即预览并锁定；双击/激活也只锁定，不绕过确认。 EN: Single click previews and locks immediately; double-click/activation only locks and never bypasses confirmation."""
+        if self._closing or self._committed:
+            return
+        if not isinstance(item, QListWidgetItem):
+            item = self.items.currentItem()
+        key = item.data(Qt.UserRole) if isinstance(item, QListWidgetItem) else None
+        if not key:
+            return
+        self._apply_candidate(str(key), lock=True)
+
+    def _apply_candidate(self, key: str, *, lock: bool = False) -> bool:
+        """ZH: 把候选真正揭到工作台（不落盘）；key 等于原主题时走反向取消，已锁定且重复点击不重启过渡。 EN: Reveal the candidate on the workbench without persisting; choosing the original cancels in reverse and repeated activation of a locked row never restarts the transition."""
+        if self._closing or self._committed or key not in self.names:
+            return False
+        self.hover_stop()
+        try:
+            self._key_timer.stop()
+        except Exception:
+            pass
+        self._key_pending_key = None
+        if key == self.current:
+            if self._previewing or self._locked_key is not None or self._trial_key is not None:
+                self._cancel_preview_to_origin()
+            else:
+                self._preview_key = self.current
+                self._locked_key = self.current if lock else None
+                self._select_row_only(self.current)
+                self._set_preview_panel(self.current)
+                self._refresh_marks()
+                self._update_try_button()
+                self._update_status()
+            return True
+        displayed = getattr(self.win, "theme_id", None)
+        if self._previewing and self._preview_key == key and (displayed is None or displayed == key):
+            if lock:
+                self._locked_key = key
+            self._refresh_marks()
+            self._update_try_button()
+            self._update_status()
+            return True
+        self._locked_key = key if lock else None
+        self._preview_key = key
+        self._no_match = False
+        self._error_message = ""
+        self._select_row_only(key)
+        self._set_preview_panel(key)
+        self._previewing = True
+        self._trial_key = key
+        self.preview_cancel_requested = False
+        self._ime_until = 0.0
+        error = ""
+        try:
+            handler = getattr(self.win, "_preview_theme_candidate", None)
+            if callable(handler):
+                summary = handler(key, origin_key=self.current) or {}
+                if not summary.get("applied", False):
+                    error = str(summary.get("error") or summary.get("reason") or _tr("ui.theme.preview_failed"))
+            elif hasattr(self.win, "_apply_theme"):
+                self.win._apply_theme(key, persist=False)
+            else:
+                error = _tr("ui.theme.preview_failed")
+        except Exception as exc:
+            error = type(exc).__name__ + ": " + str(exc)
+        if error:
+            self._error_message = error
+            self._previewing = False
+            self._trial_key = None
+        self._refresh_marks()
+        self._update_try_button()
+        self._update_status()
+        return not error
+
     def filter(self, s):
-        """ZH: 按本地化名称/另一语言/ID/分组筛选；重建分组列表，仅更新面板预览，不套整窗。 EN: Filter by localized name/other language/ID/group; rebuild the grouped list and update only the panel preview, never the whole window."""
+        """ZH: 按名称/ID/分组筛选并重建列表；筛选改变时撤销未确认的试色，无匹配则候选与面板回到原主题并禁用应用。 EN: Filter by name/ID/group and rebuild the list; changing the filter cancels an uncommitted preview, and an empty match set resets candidate/panel to the original and disables Apply."""
         query = str(s or "").strip().casefold()
-        self._hover_timer.stop()
-        self._hover_key = None
+        self.hover_stop()
+        try:
+            self._key_timer.stop()
+        except Exception:
+            pass
+        self._key_pending_key = None
+        if self._ready and (self._previewing or self._locked_key is not None or self._trial_key is not None):
+            self._cancel_preview_to_origin(reset_panel=False)
+        self._locked_key = None
+        self._previewing = False
+        self._trial_key = None
+        self._error_message = ""
         self._rows = []
         self._preview_rows = {}
         self.items.blockSignals(True)
@@ -778,50 +944,49 @@ class ThemePicker(QDialog):
                 matched.append(key)
         self.items.blockSignals(False)
         if matched:
-            target = self._preview_key if self._preview_key in matched else matched[0]
-            # ZH: 搜索/过滤改选到试色外的其他主题时先还原原主题（与 preview() 的注释一致，避免 filter 抢先改写 _preview_key 导致跳过还原）。
-            # EN: When search/filter changes to a theme other than the tried-on one, restore the original first (matches preview()'s comment; otherwise filter overwrites _preview_key and skips restore).
-            if self._trial_key is not None and target != self._trial_key:
-                self._restore_original()
+            self._no_match = False
+            if not query and self.current in matched:
+                target = self.current
+            else:
+                target = matched[0]
             self._preview_key = target
-            self.items.setCurrentItem(self._preview_rows[target])
-            if self.items.currentItem() is self._preview_rows[target]:
-                self.preview(self._preview_rows[target])
-            data, resolved = self._preview_data(target)
-            self.preview_pane.set_theme(target, data, resolved)
-            self._refresh_marks()
-            self._update_try_button()
-            self._update_status()
+            self._select_row_only(target)
+            self._set_preview_panel(target)
         else:
-            self.items.setCurrentItem(None)
-            self._refresh_marks()
-            self._update_try_button()
-            self.status_label.setText(_tr("ui.theme.no_match"))
+            self._no_match = True
+            self._preview_key = self.current
+            self.items.blockSignals(True)
+            try:
+                self.items.setCurrentItem(None)
+                self.items.clearSelection()
+            finally:
+                self.items.blockSignals(False)
+            self._set_preview_panel(self.current)
+        self._refresh_marks()
+        self._update_try_button()
+        self._update_status()
 
     def preview(self, item, prev=None):
-        """ZH: 当前项变化（方向键/搜索/悬停停留/点击）只更新面板预览与状态；只有显式试色才改整窗。 EN: Current-item changes (arrows/search/hover dwell/click) update only the panel preview and status; only explicit try-on changes the whole window."""
+        """ZH: 列表当前项变化只更新面板候选与状态，不套整窗；真正揭色由悬停停留、单击或方向键锁定触发。 EN: Current-item changes update only the panel candidate and status, never the whole window; actual reveals are triggered by hover dwell, click, or coalesced arrow keys."""
         if item is None or not isinstance(item, QListWidgetItem):
             return
         key = item.data(Qt.UserRole)
         if not key or key not in self.names:
             return
-        if key != self._preview_key:
-            self._preview_key = key
-            if self._trial_key is not None and key != self._trial_key:
-                # ZH: 试色后改选其他主题：先还原原主题，避免方向键/搜索连续套整窗。
-                # EN: Selecting another theme while trying on restores the original first so arrows/search never keep reapplying the whole window.
-                self._restore_original()
-        data, resolved = self._preview_data(key)
-        self.preview_pane.set_theme(key, data, resolved)
+        self._preview_key = str(key)
+        self._set_preview_panel(self._preview_key)
         self._refresh_marks()
         self._update_try_button()
         self._update_status()
 
     def _refresh_marks(self) -> None:
-        """ZH: 刷新每行的已应用勾选与预览焦点标记。 EN: Refresh each row's applied check and preview-focus marker."""
-        for key, row in ((it.data(Qt.UserRole), self.items.itemWidget(it)) for it in [self.items.item(i) for i in range(self.items.count())] if it.data(Qt.UserRole)):
-            if isinstance(row, ThemeRow):
-                row.set_state(key == self.current, key == self._preview_key)
+        """ZH: 刷新每行的已保存勾选与候选/预览标记。 EN: Refresh each row saved check and candidate/preview marker."""
+        for i in range(self.items.count()):
+            it = self.items.item(i)
+            key = it.data(Qt.UserRole) if it is not None else None
+            row = self.items.itemWidget(it) if it is not None else None
+            if isinstance(row, ThemeRow) and key:
+                row.set_state(key == self.current, key == self._preview_key and key != self.current)
 
     def _display_for(self, key: str) -> str:
         """ZH: 状态行显示的本地化名称（system 附带当前解析主题）。 EN: Localized name for the status line (system includes the resolved theme)."""
@@ -835,34 +1000,32 @@ class ThemePicker(QDialog):
         return primary
 
     def _update_status(self) -> None:
-        """ZH: 状态行显示面板预览、全窗试色与已应用主题。 EN: Status line shows panel preview, whole-window try-on and the applied theme."""
-        preview_name = self._display_for(self._preview_key)
+        """ZH: 底部状态明确显示当前已保存主题与界面预览候选，以及保存失败原因。 EN: Bottom status clearly shows the saved original, the displayed preview candidate, and any save failure."""
+        if self._no_match:
+            self.status_label.setText(_tr("ui.theme.no_match"))
+            return
         applied_name = self._display_for(self.current)
-        if self._trial_key is not None:
-            text = _tr("ui.theme.try_on_status", _0=self._display_for(self._trial_key))
-            if self._preview_key != self._trial_key:
-                text += " · " + _tr("ui.theme.panel_preview", _0=preview_name)
+        preview_name = self._display_for(self._preview_key)
+        if self._preview_key and self._preview_key != self.current:
+            text = _tr("ui.theme.status.preview", _0=applied_name, _1=preview_name)
         else:
-            text = _tr("ui.theme.panel_preview", _0=preview_name)
-        if self._trial_key is None:
-            text += " · " + _tr("ui.theme.applied_now", _0=applied_name)
+            text = _tr("ui.theme.status.current", _0=applied_name)
+        if self._error_message:
+            text = _tr("ui.theme.save_failed", _0=self._error_message) + " · " + text
         self.status_label.setText(text)
 
     def _update_try_button(self) -> None:
-        """ZH: 全窗试色按钮：仅当面板预览不同于当前应用主题时可用；试色中显示还原。 EN: Try-on button: enabled only when the panel preview differs from the applied theme; during try-on it offers restore."""
-        if self._trial_key is not None:
-            self.try_btn.setText(_tr("ui.theme.try_restore"))
-            self.try_btn.setToolTip(_tr("ui.theme.try_on_tip"))
-            self.try_btn.setAccessibleName(_tr("ui.theme.try_restore"))
-            self.try_btn.setEnabled(True)
-            self.try_btn.setProperty("trial", True)
+        """ZH: 应用按钮仅在界面候选不同于已保存模式时可用，并明确目标；不保存不变更。 EN: Apply is enabled only when the displayed candidate differs from the saved mode and names its target; nothing is saved by merely displaying."""
+        available = bool(self._preview_key) and self._preview_key != self.current and not self._no_match
+        target = self._display_for(self._preview_key) if self._preview_key else ""
+        btn = getattr(self, "apply_btn", None) or getattr(self, "try_btn", None)
+        if btn is None:
             return
-        available = bool(self._preview_key) and self._preview_key != self.current
-        self.try_btn.setText(_tr("ui.theme.try_on"))
-        self.try_btn.setToolTip(_tr("ui.theme.try_on_tip") if available else _tr("ui.theme.try_same_tip"))
-        self.try_btn.setAccessibleName(_tr("ui.theme.try_on"))
-        self.try_btn.setEnabled(available)
-        self.try_btn.setProperty("trial", False)
+        btn.setText(_tr("ui.theme.apply"))
+        btn.setEnabled(bool(available))
+        btn.setToolTip((_tr("ui.theme.apply_tip") + " · " + target) if available else _tr("ui.theme.apply_same_tip"))
+        btn.setAccessibleName(_tr("ui.theme.apply") + ((" · " + target) if target else ""))
+        btn.setProperty("trial", bool(self._previewing))
 
     def preview_key(self) -> str:
         """ZH: 当前面板预览主题键（测试/取证用）。 EN: Current panel preview theme key (for tests/evidence)."""
@@ -888,172 +1051,200 @@ class ThemePicker(QDialog):
         """ZH: 宽窗布局真实最小尺寸（测试/取证用）。 EN: Real wide-layout minimum size (for tests/evidence)."""
         return QSize(self._wide_min)
 
-    # ZH: 试色、还原与取消。 EN: Try-on, restore and cancel.
+    # ZH: 试色取消与确认。 EN: Preview cancel and confirmation.
     def _toggle_try_on(self):
-        """ZH: 显式全窗试色/还原；只调用 persist=False，绝不写设置。 EN: Explicit whole-window try-on/restore; always persist=False and never writes settings."""
-        if self._committed or self._closing:
-            return
-        if self._trial_key is not None:
-            self._restore_original()
-            self._update_status()
+        """ZH: 兼容旧调用：在当前候选上锁并试色，不落盘；不再有独立“全窗试色”开关。 EN: Legacy helper: lock and preview the current candidate without persisting; there is no separate Try-on switch."""
+        if self._closing or self._committed:
             return
         key = self._preview_key
-        if not key or key == self.current:
-            return
-        try:
-            self.win._apply_theme(key, persist=False)
-        except Exception:
-            self._trial_key = None
-            self._update_try_button()
-            self._update_status()
-            return
-        self._trial_key = key
-        self._update_try_button()
-        self._update_status()
+        if key and key != self.current:
+            self._apply_candidate(str(key), lock=True)
 
     def _restore_original(self) -> None:
-        """ZH: 若有临时试色则还原打开选择器时的主题（含 system）且不写设置。 EN: Restore the theme active when the picker opened (including system) without writing settings if a trial was applied."""
-        key = self._trial_key
-        self._trial_key = None
-        if key is None:
-            return
-        try:
-            self.win._apply_theme(self.current, persist=False)
-        except Exception:
-            pass
-        self._update_try_button()
-        self._update_status()
+        """ZH: 取消试色并反向恢复打开时的原主题（含 system），不写设置。 EN: Cancel any preview and reverse-restore the original mode from open (including system) without writing settings."""
+        self._cancel_preview_to_origin()
 
     def _reset_preview_to_current(self) -> None:
-        """ZH: 取消/失焦时把面板预览与列表选择还原为当前已应用主题。 EN: Reset panel preview and list selection to the applied theme on cancel/focus loss."""
-        self._hover_timer.stop()
-        self._hover_key = None
-        self._preview_key = self.current
-        row = self._preview_rows.get(self.current)
-        self.items.blockSignals(True)
-        if row is not None:
-            self.items.setCurrentItem(row)
-        else:
-            self.items.setCurrentItem(None)
-            self.items.clearSelection()
-        self.items.blockSignals(False)
-        data, resolved = self._preview_data(self.current)
-        self.preview_pane.set_theme(self.current, data, resolved)
-        self._refresh_marks()
-        self._update_try_button()
-        self._update_status()
+        """ZH: 失焦/取消时撤销试色并把面板候选与列表选择还原为已保存主题。 EN: Cancel any preview on focus loss/cancel and reset panel candidate/list selection to the saved theme."""
+        self._cancel_preview_to_origin()
 
     def _on_deactivated(self) -> None:
-        """ZH: 窗口失焦：还原临时试色与原选择，面板保持打开。 EN: Window focus lost: restore any trial and the original selection, keeping the panel open."""
+        """ZH: 窗口失焦：撤销待触发悬停并反向还原试色与原选择，面板保持打开；子控件焦点与输入法候选窗不触发。 EN: Window deactivation cancels pending hover and reverse-restores preview and selection, keeping the panel open; child focus and IME windows do not trigger it."""
         if self._committed or self._closing or not self.isVisible():
             return
-        was_trial = self._trial_key is not None
-        self._restore_original()
-        if was_trial or self._preview_key != self.current:
-            self._reset_preview_to_current()
+        self._reset_preview_to_current()
+        self._error_message = ""
         self._update_status()
 
     def _request_updates(self):
-        """ZH: 关闭主题选择器并回到未保存的预览主题，再请求主窗口打开同一个软件更新流程。 EN: Close the theme picker and restore the unsaved preview theme, then ask the main window to open the one software-update flow."""
+        """ZH: 取消试色（反向还原）并关闭选择器，再请求主窗口打开同一个软件更新流程。 EN: Cancel preview (reverse restore), close the picker and request the single software-update flow."""
         if self._committed:
             self.update_requested = True
             self.choice = None
             return
-        self._closing = True
-        self._restore_original()
+        if not self._closing:
+            self._closing = True
+            self._cancel_preview_to_origin()
         self.update_requested = True
         self.choice = None
+        self.preview_cancel_requested = True
         self.hover_stop()
         self.accept()
 
     def confirm(self, *a):
-        """ZH: 仅确认一次：单击项、双击/Enter 激活与搜索框 Enter 都汇入这里，_committed 防止多重提交。 EN: Commit exactly once: click, double-click/Enter activation and search Enter all converge here; _committed prevents multiple submissions."""
+        """ZH: 仅确认界面显示的候选：主窗口只写一次设置并结束同一过渡；写入失败保持打开可重试，不误报已保存。 EN: Commit only the candidate shown by the picker: the window persists once and finishes the same transition; write failures keep it open for retry and never claim success."""
         if self._committed or self._closing:
             return False
-        item = None
-        for arg in a:
-            if isinstance(arg, QListWidgetItem):
-                item = arg
-                break
-        if item is None:
-            item = self.items.currentItem()
-        key = item.data(Qt.UserRole) if isinstance(item, QListWidgetItem) else None
-        if not key:
-            for candidate in (self.items.item(i) for i in range(self.items.count())):
-                k = candidate.data(Qt.UserRole)
-                if k:
-                    key = k
-                    item = candidate
-                    break
+        key = str(self._preview_key or "")
         if not key or key not in self.names:
             return False
+        if key == self.current and not self._previewing:
+            # ZH: 原主题已经显示：不播放空动画，主按钮禁用。 EN: Original already shown: no empty animation and Apply is disabled.
+            self._update_try_button()
+            self._update_status()
+            return False
+        self.hover_stop()
+        try:
+            self._key_timer.stop()
+        except Exception:
+            pass
+        self._key_pending_key = None
+        handler = getattr(self.win, "_commit_theme_choice", None)
+        if callable(handler):
+            try:
+                ok, msg = handler(key)
+            except Exception as exc:
+                ok, msg = False, type(exc).__name__ + ": " + str(exc)
+            if not ok:
+                self._error_message = str(msg or _tr("ui.theme.preview_failed"))
+                self._update_try_button()
+                self._update_status()
+                return False
+            self.window_committed = True
         self._committed = True
         self._closing = True
-        self.choice = str(key)
+        self.choice = key
         self.commit_count += 1
-        self.hover_stop()
+        self._error_message = ""
         self.accept()
         return True
 
     def hover_stop(self) -> None:
-        """ZH: 停止悬停计时器。 EN: Stop the hover dwell timer."""
+        """ZH: 停止悬停计时器（不改变已经显示的预览）。 EN: Stop the hover dwell timer without changing an already shown preview."""
         try:
             self._hover_timer.stop()
         except Exception:
             pass
         self._hover_key = None
 
-    # ZH: 悬停停留只更新面板预览。 EN: Hover dwell updates only the panel preview.
-    def _on_item_entered(self, item):
-        """ZH: 鼠标进入主题行后启动短暂停留计时；分组标题忽略。 EN: Start the short dwell timer when the mouse enters a theme row; group headers are ignored."""
-        if item is None or not isinstance(item, QListWidgetItem):
+    def _hover_arm(self, item) -> None:
+        """ZH: 鼠标实际停在候选行才开始 250 ms 停留；已锁定、已显示或分组标题不启动。 EN: Arm the 250 ms dwell only for a row under a real mouse; locked, already-shown and header rows do not start it."""
+        if self._closing or self._committed or self._locked_key is not None:
+            self.hover_stop()
             return
-        if self._closing or self._committed:
+        if not isinstance(item, QListWidgetItem):
             self.hover_stop()
             return
         key = item.data(Qt.UserRole)
-        if not key or key == self._preview_key:
+        if not key:
             self.hover_stop()
             return
-        self._hover_key = str(key)
+        key = str(key)
+        if key == self._preview_key and (self._previewing or key == self.current):
+            self.hover_stop()
+            return
+        if self._hover_key == key and self._hover_timer.isActive():
+            return
+        self._hover_key = key
         self._hover_timer.start()
 
+    def _on_viewport_mouse_move(self, event) -> None:
+        """ZH: 只有真实鼠标在候选列表内移动才武装悬停；程序重排/滚轮后的合成移动不会触发。 EN: Only a real mouse move inside the candidate list arms hover; synthetic moves after reflow/wheel never do."""
+        try:
+            pos = event.position().toPoint() if hasattr(event, "position") else event.pos()
+        except Exception:
+            return
+        self._mouse_over_list = True
+        if time.monotonic() < self._hover_suppress_until:
+            return
+        point = (int(pos.x()), int(pos.y()))
+        if self._last_mouse_pos == point:
+            return
+        self._last_mouse_pos = point
+        item = self.items.itemAt(pos)
+        self._hover_arm(item)
+
+    def _on_item_entered(self, item):
+        """ZH: 列表项进入事件只作为鼠标移动的补充；没有真实鼠标在列表内时不武装悬停。 EN: Item-entered supplements real mouse movement; it never arms hover without a real pointer inside the list."""
+        if not self._mouse_over_list:
+            return
+        if time.monotonic() < self._hover_suppress_until:
+            return
+        self._hover_arm(item)
+
     def _on_hover_timeout(self) -> None:
-        """ZH: 停留到点后选中该主题行，只触发面板预览。 EN: After the dwell, select that row, which triggers only the panel preview."""
+        """ZH: 停留到点后试色并显示候选；锁定或鼠标已离开则不抢占。 EN: After the dwell reveal the candidate; a locked row or a pointer outside the list is never overridden."""
         key = self._hover_key
         self._hover_key = None
-        if not key:
+        if not key or self._locked_key is not None or not self._mouse_over_list:
+            return
+        if not self.isVisible() or self._committed or self._closing:
             return
         item = self._preview_rows.get(key)
-        if item is not None and self.isVisible() and not self._committed and not self._closing:
-            self.items.setCurrentItem(item)
-            if self.items.currentItem() is item:
-                self.preview(item)
+        if item is not None:
+            self._apply_candidate(str(key), lock=False)
+
+    def _on_key_timeout(self) -> None:
+        """ZH: 方向键短暂合并结束：锁定并预览最后停留的一项。 EN: End of arrow-key coalescing: lock and preview the last row."""
+        key = self._key_pending_key
+        self._key_pending_key = None
+        if not key or self._closing or self._committed or not self.isVisible():
+            return
+        if self._preview_rows.get(key) is not None:
+            self._apply_candidate(str(key), lock=True)
 
     # ZH: 键盘与窗口事件。 EN: Keyboard and window events.
     def _move_selection(self, delta: int) -> bool:
-        """ZH: 在可选主题行之间循环移动（跳过不可选分组标题），返回是否移动。 EN: Move cyclically across selectable theme rows, skipping group headers; returns whether it moved."""
+        """ZH: 方向键只移动选择；短暂合并重复按键后由定时器锁定并预览最后一项，避免逐项连环揭色。 EN: Arrow keys only move selection; a short coalescing timer locks and previews the final row, avoiding a reveal for every intermediate key."""
         rows = [self.items.item(i) for i in range(self.items.count()) if self.items.item(i).data(Qt.UserRole)]
         if not rows:
             return False
         current = self.items.currentItem()
         idx = rows.index(current) if current in rows else -1
         target = rows[(idx + int(delta)) % len(rows)]
-        self.items.setCurrentItem(target)
-        self.items.scrollToItem(target)
+        self.items.blockSignals(True)
+        try:
+            self.items.setCurrentItem(target)
+            self.items.scrollToItem(target)
+        finally:
+            self.items.blockSignals(False)
+        key = target.data(Qt.UserRole)
+        if key:
+            self._key_pending_key = str(key)
+            self._key_timer.start()
         return True
 
     def eventFilter(self, obj, e):
-        """ZH: 搜索框与列表的 Up/Down/Esc/Enter；列表视口离开时取消悬停计时。 EN: Up/Down/Esc/Enter for the search box and list; cancel hover dwell when the list viewport is left."""
+        """ZH: 搜索框/列表的上下键、Enter、Esc，输入法事件保护，真实鼠标移动/离开/滚轮与悬停停留控制。 EN: Up/Down/Enter/Esc for search and list, IME guard, and real mouse move/leave/wheel hover control."""
         try:
-            if obj is self.edit and e.type() == QEvent.KeyPress:
-                if e.key() in (Qt.Key_Up, Qt.Key_Down):
-                    self._move_selection(1 if e.key() == Qt.Key_Down else -1)
-                    return True
-                if e.key() == Qt.Key_Escape:
-                    self.reject()
-                    return True
-            if obj is self.items and e.type() == QEvent.KeyPress:
+            etype = e.type()
+            if obj is self.edit:
+                if etype == QEvent.InputMethod:
+                    self._ime_until = time.monotonic() + 0.18
+                    return False
+                if etype == QEvent.KeyPress:
+                    if e.key() in (Qt.Key_Up, Qt.Key_Down):
+                        self._move_selection(1 if e.key() == Qt.Key_Down else -1)
+                        return True
+                    if e.key() == Qt.Key_Escape:
+                        self.reject()
+                        return True
+                    if e.key() in (Qt.Key_Return, Qt.Key_Enter):
+                        if time.monotonic() < self._ime_until:
+                            return True
+                        self.confirm()
+                        return True
+            if obj is self.items and etype == QEvent.KeyPress:
                 if e.key() in (Qt.Key_Up, Qt.Key_Down):
                     self._move_selection(1 if e.key() == Qt.Key_Down else -1)
                     return True
@@ -1063,20 +1254,49 @@ class ThemePicker(QDialog):
                 if e.key() == Qt.Key_Escape:
                     self.reject()
                     return True
-            if obj is self.items.viewport() and e.type() == QEvent.Leave:
+            if obj is self.items.viewport():
+                if etype == QEvent.MouseButtonDblClick:
+                    # ZH: 双击也只锁定并预览，绝不提交确认；拦截后也避免列表默认激活绕过。 EN: Double-click only locks/previews and never commits; consuming it also stops default activation from bypassing confirmation.
+                    try:
+                        pos = e.position().toPoint() if hasattr(e, "position") else e.pos()
+                        item = self.items.itemAt(pos)
+                    except Exception:
+                        item = None
+                    if item is not None:
+                        self._on_item_clicked(item)
+                    return True
+                if etype == QEvent.MouseMove:
+                    self._on_viewport_mouse_move(e)
+                elif etype == QEvent.Enter:
+                    self._mouse_over_list = True
+                elif etype == QEvent.Leave:
+                    self._mouse_over_list = False
+                    self._last_mouse_pos = None
+                    self.hover_stop()
+                elif etype == QEvent.Wheel:
+                    self.hover_stop()
+                    self._hover_suppress_until = time.monotonic() + 0.25
+                    self._last_mouse_pos = None
+            elif obj is self.items and etype == QEvent.Wheel:
                 self.hover_stop()
+                self._hover_suppress_until = time.monotonic() + 0.25
+                self._last_mouse_pos = None
         except Exception:
             pass
         return super().eventFilter(obj, e)
 
     def keyPressEvent(self, e):
-        """ZH: 对话框级 Esc 取消、Enter 确认一次。 EN: Dialog-level Esc cancels and Enter confirms once."""
+        """ZH: 对话框级 Esc 取消、Enter 确认一次；方向键同样合并选择候选。 EN: Dialog-level Esc cancels and Enter confirms once; arrows also coalesce candidate selection."""
         if e.key() == Qt.Key_Escape:
             self.reject()
+            return
+        if e.key() in (Qt.Key_Up, Qt.Key_Down):
+            self._move_selection(1 if e.key() == Qt.Key_Down else -1)
             return
         if e.key() in (Qt.Key_Return, Qt.Key_Enter):
             if self.confirm():
                 return
+            return
         super().keyPressEvent(e)
 
     def event(self, e):
@@ -1092,23 +1312,35 @@ class ThemePicker(QDialog):
             pass
         return super().event(e)
 
+    def _begin_cancel(self) -> None:
+        """ZH: 取消流程只启动一次：撤销悬停并反向还原原主题，不写设置。 EN: Start the cancel flow once: drop pending hover and reverse-restore the original, never writing settings."""
+        if self._committed or self._closing:
+            return
+        self._closing = True
+        self._cancel_preview_to_origin()
+        self._error_message = ""
+        self._update_status()
+
     def reject(self):
-        """ZH: 取消/关闭/Esc：未确认时先还原临时试色与原选择，再关闭，不写设置。 EN: Cancel/close/Esc: restore any trial and original selection before closing when uncommitted; never writes settings."""
-        if not self._committed and not self._closing:
-            self._closing = True
-            self._restore_original()
-            self._reset_preview_to_current()
+        """ZH: 取消/关闭/Esc：与失焦、转更新同一取消流程，反向揭回原主题后关闭，不写设置。 EN: Cancel/close/Esc: same cancel flow as focus loss and updates, reverse-revealing the original before closing without writing settings."""
+        self._begin_cancel()
         self.choice = None if not self._committed else self.choice
         self.hover_stop()
+        try:
+            self._key_timer.stop()
+        except Exception:
+            pass
         super().reject()
 
     def closeEvent(self, e):
-        """ZH: 窗口关闭按钮/Alt+F4：与取消一致地还原临时试色。 EN: Window close button/Alt+F4: restore any trial just like cancel."""
-        if not self._committed and not self._closing:
-            self._closing = True
-            self._restore_original()
-            self._reset_preview_to_current()
+        """ZH: 窗口关闭按钮/Alt+F4：与取消一致地反向还原，不保存预览。 EN: Window close button/Alt+F4: reverse-restore exactly like cancel and never save the preview."""
+        self._begin_cancel()
+        self.choice = None if not self._committed else self.choice
         self.hover_stop()
+        try:
+            self._key_timer.stop()
+        except Exception:
+            pass
         super().closeEvent(e)
 
     def resizeEvent(self, e):
@@ -1206,8 +1438,12 @@ class ThemePicker(QDialog):
         self.preview_pane.sync_hint_accessibility(hint)
 
     def done(self, r):
-        """ZH: accept/reject/close/转更新统一收尾：先停止悬停计时再结束对话框。 EN: Unified close finalization for accept/reject/close/update handoff: stop the hover timer before ending the dialog."""
+        """ZH: accept/reject/close/转更新统一收尾：先停止悬停与按键合并计时再结束对话框。 EN: Unified close finalization for accept/reject/close/update handoff: stop hover and key-coalescing timers before ending the dialog."""
         self.hover_stop()
+        try:
+            self._key_timer.stop()
+        except Exception:
+            pass
         super().done(r)
 
     def hideEvent(self, e):
@@ -1215,8 +1451,26 @@ class ThemePicker(QDialog):
         self.hover_stop()
         super().hideEvent(e)
 
+    def _position_near_host(self) -> None:
+        """ZH: 将浮层放在宿主窗口上方居中，并限制在可用屏幕内；尺寸与紧凑阈值保持原布局。 EN: Place the floating picker near the top centre of the host, clamped to the available screen; size and compact thresholds stay unchanged."""
+        host = self.parentWidget()
+        if host is None:
+            return
+        try:
+            origin = host.mapToGlobal(QPoint(0, 0))
+            x = origin.x() + max(0, (host.width() - self.width()) // 2)
+            y = origin.y() + min(56, max(8, host.height() // 10))
+            screen = QGuiApplication.screenAt(QPoint(x, y)) or QGuiApplication.primaryScreen()
+            if screen is not None:
+                av = screen.availableGeometry()
+                x = max(av.left() + 8, min(x, av.right() - self.width() - 8))
+                y = max(av.top() + 8, min(y, av.bottom() - self.height() - 8))
+            self.move(x, y)
+        except Exception:
+            pass
+
     def showEvent(self, e):
-        """ZH: 首次显示时刷新语言相关最小尺寸/完整提示与紧凑布局，并把焦点放到搜索框。 EN: On first show refresh language-dependent minimums/complete hints and compact layout, then focus the search box."""
+        """ZH: 首次显示时刷新语言相关最小尺寸/完整提示与紧凑布局，放到宿主上方，并把焦点放到搜索框（不自动试色）。 EN: On first show refresh language-dependent minimums/complete hints and compact layout, place near the host top, and focus the search box without auto-previewing."""
         super().showEvent(e)
         if not self._minima_ready or self._layout_lang != _i18n.current_language():
             self._measure_layout_minimums()
@@ -1224,6 +1478,7 @@ class ThemePicker(QDialog):
         self._sync_accessible_hints()
         self._apply_compact_layout()
         try:
+            self._position_near_host()
             self.edit.setFocus()
         except Exception:
             pass

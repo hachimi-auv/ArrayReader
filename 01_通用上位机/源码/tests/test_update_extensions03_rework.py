@@ -448,6 +448,13 @@ def test_r2_live_sync_view_replay_and_english():
             assert (w._ext_current or {}).get("identity") == "SIMTEST@V1" and w._ext_current.get("locked") is True
             QTest.mouseClick(w.record_btn, Qt.LeftButton)
             assert T.pump(lambda: b1.recorder is None, 3.0)
+            T.pump(timeout=0.15)
+            # 任务07：结束录制只生成待保存草稿，不自动保存；关闭非模态保存面板（稍后处理）后继续检查扩展页焦点/滚动保持。
+            for _p in list(getattr(w, "_save_panels", {}).values()):
+                try:
+                    _p.later_btn.click()
+                except Exception:
+                    pass
             T.pump(timeout=0.1)
             assert w._ext_current.get("locked") is True
             # ZH: 用引擎停止制造锁状态变化（真实按钮停采另见 02 生命周期用例），检查原页仍保留选中/搜索/过滤/滚动/焦点。 EN: Engine stop creates a lock-state change (real stop click is in the 02 lifecycle test) to check preserved selection/search/filter/scroll/focus on the same page.
@@ -459,7 +466,8 @@ def test_r2_live_sync_view_replay_and_english():
             assert w._ext_current.get("identity") == "SIMTEST@V1"
             assert w.ext_search.text() == "SIM" and w.ext_filter.currentData() == "compatible"
             assert w.ext_tree.verticalScrollBar().value() == scroll1
-            assert w.ext_tree.hasFocus()
+            # 任务07：关闭非模态保存面板后，离屏平台不会自动激活主窗口；焦点控件仍是扩展树即保持焦点（真实桌面由窗口管理器激活恢复）。
+            assert w.focusWidget() is w.ext_tree
             w.refresh(); T.pump(timeout=0.1)
             # ZH: 回放锁：从录制目录进入回放，回到扩展页可见 V1 被锁；退出回放后释放。 EN: Replay lock: enter replay from the recording directory, V1 is locked on Extensions, and exiting replay releases it.
             assert rec_dir and (Path(rec_dir) / "manifest.json").is_file()
@@ -500,31 +508,35 @@ def test_r2_control_gating_and_disabled_style():
             try:
                 assert w.set_language("zh-CN", persist=False); w.refresh(); T.pump(timeout=0.1)
                 assert not w.main_btn.isEnabled() and w.main_btn.toolTip() == tr("ui.controls.start.disabled.no_board")
-                assert not w.rate_combo.isEnabled() and not w.mode_combo.isEnabled()
+                assert not w.main_btn.isEnabled()
+                assert not w.rate_editor.state_snapshot().get("input_enabled", True) and not w.mode_combo.isEnabled()
                 vb = simmod.make_l1(roles=(1,))
                 w.engine.add_simulator(vb)
                 assert T.pump(lambda: bool(w.engine.boards) and all(b.info for b in w.engine.boards.values()), 4.0)
                 b = list(w.engine.boards.values())[0]
                 w._select_board(b.key); w.refresh(); T.pump(timeout=0.1)
-                assert w.main_btn.isEnabled() and w.rate_combo.isEnabled() and w.mode_combo.isEnabled()
+                assert w.main_btn.isEnabled() and w.rate_editor.is_valid() and w.mode_combo.isEnabled()
                 assert not w.dir_combo.isEnabled() and w.dir_combo.toolTip() == tr("ui.controls.dir.disabled.unidirectional")
                 QTest.mouseClick(w.main_btn, Qt.LeftButton)
                 assert T.pump(lambda: b.session is not None and b.session.active, 4.0), (b.state, b.last_error)
                 w.refresh(); T.pump(timeout=0.1)
                 assert w.main_btn.isEnabled() and "停止" in w.main_btn.text()
-                assert not w.rate_combo.isEnabled() and not w.mode_combo.isEnabled()
-                assert w.rate_combo.toolTip() == tr("ui.controls.settings.disabled.capturing")
+                # 09: while capturing, mode/direction stay locked but the rate editor stays editable to prepare "调整帧率…".
+                assert w.rate_editor.state_snapshot().get("input_enabled") is True and not w.mode_combo.isEnabled()
+                assert w.mode_combo.toolTip() == tr("ui.controls.settings.disabled.capturing")
                 assert w.dir_combo.toolTip() == tr("ui.controls.dir.disabled.capturing")
                 assert w.record_btn.isEnabled()
                 QTest.mouseClick(w.main_btn, Qt.LeftButton)
                 assert T.pump(lambda: not (b.session and b.session.active), 4.0)
                 w.refresh(); T.pump(timeout=0.12)
-                assert w.main_btn.isEnabled() and w.rate_combo.isEnabled() and w.mode_combo.isEnabled()
+                assert w.main_btn.isEnabled() and w.rate_editor.is_valid() and w.mode_combo.isEnabled()
                 unknown = add_board(w, 81, "V1")
                 assert not unknown.component_external
                 assert not w.main_btn.isEnabled()
                 assert "未登记的板型" in w.main_btn.toolTip(), w.main_btn.toolTip()
-                assert not w.rate_combo.isEnabled() and tr("ui.controls.settings.disabled.readonly", _0=unknown.readonly_reason) == w.rate_combo.toolTip()
+                assert not w.rate_editor.state_snapshot().get("input_enabled", True)
+                assert tr("ui.controls.settings.disabled.readonly", _0=unknown.readonly_reason) == w.mode_combo.toolTip()
+                assert unknown.readonly_reason in w.rate_editor.state_snapshot().get("state_text", "")
                 assert not w.record_btn.isEnabled()
                 assert w.engine.start_capture(unknown.key, mode=2, mhz=10000)[0] is False
                 # ZH: 六主题下 same control enabled/disabled 渲染必须不同。 EN: In all six themes the same control must render differently when enabled versus disabled.

@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable, Optional, Sequence
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QComboBox, QDialog,
-                               QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMenu,
+from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDialog,
+                               QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMenu,
                                QPlainTextEdit, QPushButton, QTextEdit, QVBoxLayout,
                                QWidget)
 
@@ -366,6 +367,16 @@ def _view_go(name):
     return lambda w: w._wb_goto(name)
 
 
+def _gesture_guard(win):
+    try:
+        b = win._current_board() if callable(getattr(win, "_current_board", None)) else None
+    except Exception:
+        b = None
+    if b is None or getattr(b, "info", None) is None:
+        return False, _tr("ui.gesture.reason.no_board")
+    return True, ""
+
+
 def _cmd(cid, key, cb=None, **kw):
     return Command(id=cid, label_key=key, callback=cb, **kw)
 
@@ -373,6 +384,14 @@ def _cmd(cid, key, cb=None, **kw):
 COMMANDS = [
     # File | ZH: 文件
     _cmd("file.open_record", "ui.menu.file.open_record", lambda w: w._open_record_dialog()),
+    _cmd("file.save_recording", "ui.rec.menu.save", lambda w: w._save_recording_command(), shortcut="Ctrl+S",
+         tooltip=lambda w: _tr("ui.rec.save.title")
+         ),
+    _cmd("file.save_as_record", "ui.rec.save_as.title", lambda w: w._save_as_record_command(), shortcut="Ctrl+Shift+S",
+         enabled=lambda w: w._can_save_as_record(), reason=lambda w: _tr("ui.rec.save_as.none")),
+    _cmd("file.export_csv", "ui.csv.menu", lambda w: w._open_csv_export(),
+         enabled=lambda w: w._csv_export_available(), reason=lambda w: w._csv_export_reason(),
+         tooltip=lambda w: _tr("ui.csv.menu.tip")),
     _cmd("file.export_point", "ui.menu.file.export_point", lambda w: w._export_point_dialog(),
          enabled=lambda w: w._wb_export_guard("point")[0], reason=lambda w: w._wb_export_guard("point")[1]),
     _cmd("file.export_matrix", "ui.menu.file.export_matrix", lambda w: w._export_matrix_dialog(),
@@ -408,6 +427,15 @@ COMMANDS = [
          enabled=lambda w: _edit_guard(w, "copy_heat")[0], reason=lambda w: _edit_reason(w, "copy_heat")),
     # View | ZH: 视图
     _cmd("view.palette", "ui.menu.view.palette", lambda w: w._open_palette(), shortcut="Ctrl+Shift+P"),
+    _cmd("view.font_increase", "ui.menu.view.font_increase", lambda w: w._font_scale_step(10), shortcut="Ctrl+=",
+         enabled=lambda w: w._font_scale_can_step(10), reason=lambda w: _tr("ui.menu.view.font_max"),
+         tooltip=lambda w: _tr("ui.menu.view.font_increase_tip")),
+    _cmd("view.font_decrease", "ui.menu.view.font_decrease", lambda w: w._font_scale_step(-10), shortcut="Ctrl+-",
+         enabled=lambda w: w._font_scale_can_step(-10), reason=lambda w: _tr("ui.menu.view.font_min"),
+         tooltip=lambda w: _tr("ui.menu.view.font_decrease_tip")),
+    _cmd("view.font_reset", "ui.menu.view.font_reset", lambda w: w._font_scale_reset(), shortcut="Ctrl+0",
+         enabled=lambda w: int(getattr(w, "font_scale", 100)) != 100, reason=lambda w: _tr("ui.menu.view.font_default"),
+         tooltip=lambda w: _tr("ui.menu.view.font_reset_tip")),
     _cmd("view.heatmap", "ui.menu.view.heatmap", _view_go("heatmap")),
     _cmd("view.trend", "ui.menu.view.trend", _view_go("trend")),
     _cmd("view.records", "ui.menu.view.records", _view_go("records")),
@@ -448,7 +476,17 @@ COMMANDS = [
          enabled=lambda w: w._wb_has_board(), reason=lambda w: _tr("ui.menu.device.reason.no_board")),
     _cmd("device.firmware", "ui.menu.device.firmware", lambda w: w._wb_open_firmware(),
          tooltip=lambda w: _tr("ui.menu.device.firmware_tip")),
+    # Wiring / swipe / raw board diagnostic (tasks 10 / 10B / 13) | ZH: 接线/划线/板端诊断
+    _cmd("device.wiring", "ui.wiring.menu", lambda w: w._open_wiring_editor(),
+         tooltip=lambda w: _tr("ui.wiring.menu.tip")),
+    _cmd("device.wiring_gesture", "ui.gesture.menu", lambda w: w._open_gesture_wizard(),
+         enabled=lambda w: _gesture_guard(w)[0], reason=lambda w: _gesture_guard(w)[1],
+         tooltip=lambda w: _tr("ui.gesture.menu.tip")),
+    _cmd("device.board_raw", "ui.board_raw.menu", lambda w: w._open_board_raw_dialog(),
+         tooltip=lambda w: _tr("ui.board_raw.menu.tip")),
     # Simulation | ZH: 仿真
+    _cmd("sim.choose_board", "ui.board.menu.choose", lambda w: w._open_board_center(),
+         tooltip=lambda w: _tr("ui.board.welcome_tip")),
     _cmd("sim.start", "ui.menu.sim.start", lambda w: w._wb_start_capture("sim"),
          enabled=lambda w: _cmd_start_guard(w, "sim")[0], reason=lambda w: _cmd_start_guard(w, "sim")[1],
          tooltip=lambda w: _tr("ui.menu.sim.start_tip")),
@@ -504,14 +542,14 @@ PREFS_SUBMENU = SubMenu("prefs", "ui.menu.file.prefs", (
     "updates.settings",
 ))
 EXPORT_SUBMENU = SubMenu("export_data", "ui.menu.file.export", (
-    "file.export_point", "file.export_matrix", "file.export_temp"),
-    enabled=lambda w: w.recording is not None,
-    reason=lambda w: _tr("ui.menu.file.reason.no_record"))
+    "file.export_csv", "-", "file.export_point", "file.export_matrix", "file.export_temp"),
+    enabled=lambda w: w._csv_export_available(),
+    reason=lambda w: w._csv_export_reason())
 RECENT_SUBMENU = SubMenu("recent_records", "ui.menu.file.recent", dynamic=_recent_records)
 SWITCH_SUBMENU = SubMenu("devices", "ui.menu.device.switch", dynamic=_recent_devices)
 DIAG_SUBMENU = SubMenu("diagnostics", "ui.menu.device.diagnostics", (
     "device.diag_status", "device.diag_info", "device.diag_copy"))
-ADD_SIM_SUBMENU = SubMenu("sim_add", "ui.menu.sim.add", dynamic=_sim_presets)
+ADD_SIM_SUBMENU = SubMenu("sim_add", "ui.board.adv", dynamic=_sim_presets)
 DEMO_SUBMENU = SubMenu("sim_demo", "ui.menu.sim.demo", dynamic=_sim_demos)
 SPEED_COMMANDS = tuple("sim.speed." + s.replace(".", "_") for s in _SPEEDS)
 for _s, _cid in zip(_SPEEDS, SPEED_COMMANDS):
@@ -524,21 +562,24 @@ for _s, _cid in zip(_SPEEDS, SPEED_COMMANDS):
 SPEED_SUBMENU = SubMenu("sim_speed", "ui.menu.sim.speed", SPEED_COMMANDS,
                         enabled=lambda w: _speed_guard(w)[0], reason=lambda w: _speed_guard(w)[1])
 GO_RECENT_SUBMENU = SubMenu("recent_views", "ui.menu.go.recent", dynamic=_recent_views)
+APPEARANCE_SUBMENU = SubMenu("appearance", "ui.menu.view.appearance", ("view.font_increase", "view.font_decrease",
+                                                                       "view.font_reset", "-", "theme.pick"))
 
 TOP_MENUS = (
-    TopMenu("file", "ui.menu.file", ("file.open_record", RECENT_SUBMENU, "-", EXPORT_SUBMENU,
+    TopMenu("file", "ui.menu.file", ("file.open_record", "file.save_recording", "file.save_as_record", RECENT_SUBMENU, "-", EXPORT_SUBMENU,
                                       "-", PREFS_SUBMENU, "-", "file.exit")),
     TopMenu("edit", "ui.menu.edit", ("edit.undo", "edit.redo", "-", "edit.cut", "edit.copy",
                                       "edit.paste", "edit.select_all", "-", "edit.copy_heat")),
     TopMenu("view", "ui.menu.view", ("view.palette", "-", "view.heatmap", "view.trend",
                                       "view.records", "view.calibration", "view.health", "-",
                                       "view.toggle_side", "view.toggle_output", "view.toggle_inspector",
-                                      "view.toggle_timeline", "-", "view.restore_layout",
+                                      APPEARANCE_SUBMENU, "view.toggle_timeline", "-", "view.restore_layout",
                                       "view.restore_session")),
     TopMenu("device", "ui.menu.device", ("device.connect", SWITCH_SUBMENU, "-", "device.start",
                                            "device.stop_current", "device.stop_all", "device.record",
+                                           "-", "device.wiring", "device.wiring_gesture", "device.board_raw",
                                            "-", DIAG_SUBMENU, "device.firmware")),
-    TopMenu("simulation", "ui.menu.simulation", (ADD_SIM_SUBMENU, DEMO_SUBMENU, "-", "sim.start",
+    TopMenu("simulation", "ui.menu.simulation", ("sim.choose_board", ADD_SIM_SUBMENU, DEMO_SUBMENU, "-", "sim.start",
                                                    "sim.play_pause", "sim.pause_view", "sim.stop_generation",
                                                    "sim.step_back", "sim.step_forward", "sim.jump_first",
                                                    "sim.jump_last", SPEED_SUBMENU, "-", "sim.go_live",
@@ -567,9 +608,15 @@ SUBMENUS.setdefault("language", PREFS_SUBMENU.items[0])
 # EN: Global shortcuts are registered once via QShortcut in MainWindow._bind_shortcuts; menus only display the hint.
 SHORTCUT_COMMANDS = (
     ("view.palette", "Ctrl+Shift+P"),
+    ("file.save_recording", "Ctrl+S"),
+    ("file.save_as_record", "Ctrl+Shift+S"),
     ("theme.pick", "Ctrl+K, Ctrl+T"),
     ("view.toggle_side", "Ctrl+B"),
     ("view.toggle_output", "Ctrl+J"),
+    ("view.font_increase", "Ctrl+="),
+    ("view.font_increase", "Ctrl++"),
+    ("view.font_decrease", "Ctrl+-"),
+    ("view.font_reset", "Ctrl+0"),
     ("help.context", "F1"),
     ("prefs.open", "Ctrl+,"),
     ("go.prev", "Ctrl+PgUp"),
@@ -760,7 +807,7 @@ def build_timeline_menu(win: Any) -> QMenu:
     speed.aboutToShow.connect(lambda w=win, m=speed: refresh_menu(w, m))
     _refresh_submenu_action(win, menu.addMenu(speed), SPEED_SUBMENU)
     menu.addSeparator()
-    for cid in ("sim.pause_view", "sim.stop_generation", "sim.exit_replay", "device.record"):
+    for cid in ("sim.pause_view", "sim.stop_generation", "sim.exit_replay", "device.record", "file.save_recording", "file.save_as_record"):
         menu.addAction(make_action(win, COMMANDS[cid]))
     return menu
 
@@ -799,6 +846,9 @@ class PreferencesDialog(QDialog):
         self.win = win
         self.theme_requested = False
         self.updates_requested = False
+        self._entry_font_scale = int(getattr(win, "font_scale", 100))
+        self._font_pct = self._entry_font_scale
+        self._applied = False
         self.setModal(True)
         self.setMinimumWidth(420)
         lay = QVBoxLayout(self)
@@ -829,6 +879,95 @@ class PreferencesDialog(QDialog):
         tr_lay.addWidget(self.theme_btn, 0, Qt.AlignLeft)
         self.theme_label = QLabel()
         form.addRow(self.theme_label, self.theme_row)
+        # ZH: 外观字号：即时预览，应用才保存；取消/Esc/关闭恢复进入时的字号。 EN: Appearance font size: live preview, saved only on Apply; Cancel/Esc/close restores the entry scale.
+        self.font_row = QWidget()
+        fl = QVBoxLayout(self.font_row)
+        fl.setContentsMargins(0, 0, 0, 0)
+        fl.setSpacing(3)
+        frow = QHBoxLayout()
+        frow.setContentsMargins(0, 0, 0, 0)
+        frow.setSpacing(5)
+        self.font_minus = QPushButton("−")
+        self.font_minus.setFixedWidth(34)
+        self.font_minus.clicked.connect(lambda checked=False: self._step_font(-10))
+        frow.addWidget(self.font_minus)
+        self.font_value = QLabel("")
+        self.font_value.setMinimumWidth(52)
+        self.font_value.setAlignment(Qt.AlignCenter)
+        frow.addWidget(self.font_value)
+        self.font_plus = QPushButton("+")
+        self.font_plus.setFixedWidth(34)
+        self.font_plus.clicked.connect(lambda checked=False: self._step_font(10))
+        frow.addWidget(self.font_plus)
+        self.font_reset = QPushButton("")
+        self.font_reset.clicked.connect(lambda checked=False: self._preview_font(100))
+        frow.addWidget(self.font_reset)
+        frow.addStretch(1)
+        fl.addLayout(frow)
+        self.font_sample = QLabel("")
+        self.font_sample.setWordWrap(True)
+        fl.addWidget(self.font_sample)
+        self.font_label = QLabel()
+        form.addRow(self.font_label, self.font_row)
+        # ZH: 数据与记录：默认保存位置仅作保存面板起始位置，绝不启用自动保存；取消不记住未确认路径。 EN: Data and recordings: default save location only seeds the save panel and never enables auto-save; cancelled choices are not remembered.
+        self.records_row = QWidget()
+        rl = QVBoxLayout(self.records_row)
+        rl.setContentsMargins(0, 0, 0, 0); rl.setSpacing(4)
+        rr = QHBoxLayout(); rr.setContentsMargins(0, 0, 0, 0); rr.setSpacing(5)
+        self.record_parent_edit = QLineEdit()
+        self.record_parent_edit.setPlaceholderText(_tr("ui.prefs.records_hint"))
+        try:
+            self.record_parent_edit.setText(str(win.settings.value("record/save_parent", "") or ""))
+        except Exception:
+            pass
+        rr.addWidget(self.record_parent_edit, 1)
+        self.record_choose_btn = QPushButton()
+        self.record_choose_btn.clicked.connect(self._choose_record_parent)
+        rr.addWidget(self.record_choose_btn)
+        self.record_clear_btn = QPushButton()
+        self.record_clear_btn.clicked.connect(lambda checked=False: self.record_parent_edit.setText(""))
+        rr.addWidget(self.record_clear_btn)
+        rl.addLayout(rr)
+        self.record_remember = QCheckBox()
+        try:
+            self.record_remember.setChecked(str(win.settings.value("record/remember_parent", "0")).lower() in ("1", "true", "yes"))
+        except Exception:
+            pass
+        rl.addWidget(self.record_remember, 0, Qt.AlignLeft)
+        self.record_hint = QLabel(); self.record_hint.setWordWrap(True); self.record_hint.setObjectName("tiny")
+        rl.addWidget(self.record_hint)
+        self.records_label = QLabel()
+        form.addRow(self.records_label, self.records_row)
+        # ZH: 08：CSV 默认导出位置/记住成功位置与 07 的记录保存位置分离；仅作导出起始位置，不触发导出。
+        # EN: 08: CSV default export location / remember-success are separate from 07 recording save location; they only seed the export dialog and never trigger export.
+        self.csv_export_row = QWidget()
+        cl = QVBoxLayout(self.csv_export_row)
+        cl.setContentsMargins(0, 0, 0, 0)
+        cl.setSpacing(4)
+        cr = QHBoxLayout(); cr.setContentsMargins(0, 0, 0, 0); cr.setSpacing(5)
+        self.csv_parent_edit = QLineEdit()
+        try:
+            self.csv_parent_edit.setText(str(win.settings.value("csv/default_dir", "") or ""))
+        except Exception:
+            pass
+        cr.addWidget(self.csv_parent_edit, 1)
+        self.csv_choose_btn = QPushButton()
+        self.csv_choose_btn.clicked.connect(self._choose_csv_parent)
+        cr.addWidget(self.csv_choose_btn)
+        self.csv_clear_btn = QPushButton()
+        self.csv_clear_btn.clicked.connect(lambda checked=False: self.csv_parent_edit.setText(""))
+        cr.addWidget(self.csv_clear_btn)
+        cl.addLayout(cr)
+        self.csv_remember = QCheckBox()
+        try:
+            self.csv_remember.setChecked(str(win.settings.value("csv/remember_dir", "0")).lower() in ("1", "true", "yes"))
+        except Exception:
+            pass
+        cl.addWidget(self.csv_remember, 0, Qt.AlignLeft)
+        self.csv_hint = QLabel(); self.csv_hint.setWordWrap(True); self.csv_hint.setObjectName("tiny")
+        cl.addWidget(self.csv_hint)
+        self.csv_label = QLabel()
+        form.addRow(self.csv_label, self.csv_export_row)
         self.updates_value = QLabel()
         self.updates_value.setWordWrap(True)
         self.updates_row = QWidget()
@@ -846,18 +985,28 @@ class PreferencesDialog(QDialog):
         self.hint.setWordWrap(True)
         self.hint.setObjectName("tiny")
         lay.addWidget(self.hint)
+        self.font_hint = QLabel()
+        self.font_hint.setWordWrap(True)
+        self.font_hint.setObjectName("tiny")
+        lay.addWidget(self.font_hint)
         self.entry_hint = QLabel()
         self.entry_hint.setWordWrap(True)
         self.entry_hint.setObjectName("tiny")
         lay.addWidget(self.entry_hint)
         row = QHBoxLayout()
         row.addStretch(1)
-        self.close_btn = QPushButton()
-        self.close_btn.clicked.connect(self.accept)
-        row.addWidget(self.close_btn)
+        self.cancel_btn = QPushButton()
+        self.cancel_btn.clicked.connect(lambda checked=False: self.reject())
+        row.addWidget(self.cancel_btn)
+        self.apply_btn = QPushButton()
+        self.apply_btn.setObjectName("primary")
+        self.apply_btn.setDefault(True)
+        self.apply_btn.clicked.connect(lambda checked=False: self._apply_font())
+        row.addWidget(self.apply_btn)
+        self.close_btn = self.apply_btn
         lay.addLayout(row)
         self._retranslate()
-        self.resize(480, 280)
+        self.resize(520, 390)
 
     def _theme_name(self) -> str:
         try:
@@ -876,13 +1025,46 @@ class PreferencesDialog(QDialog):
         self.theme_value.setText(_tr("ui.prefs.theme_hint", _0=self._theme_name()))
         self.theme_btn.setText(_tr("ui.prefs.choose_theme"))
         self.updates_label.setText(_tr("ui.prefs.updates"))
-        self.updates_value.setText(_tr("ui.prefs.updates_hint"))
+        _uhint = _tr("ui.prefs.updates_hint")
+        try:
+            _pol = getattr(self.win, "update_policy", None)
+            if _pol is not None:
+                _s = _pol.summary(); _en = _i18n.current_language() == "en-US"
+                _mn = (_s.mode_en if _en else _s.mode_zh) or _s.mode
+                _net = _tr("ui.update.policy.network_on") if _s.allow_network else _tr("ui.update.policy.network_off")
+                _rs = (_s.reason_en if _en else _s.reason_zh) or ""
+                _uhint = _tr("ui.update.policy.effective", _0=_mn, _1=_net, _2=_rs) + "\n" + _uhint
+                if getattr(_s, "mode", "") in ("download_ask", "update_on_exit") or bool(getattr(_s, "auto_download", False)):
+                    _uhint = _tr("ui.update.policy.capability_not_enabled") + "\n" + _uhint
+        except Exception:
+            pass
+        self.updates_value.setText(_uhint)
         self.updates_btn.setText(_tr("ui.prefs.open_updates"))
         self.hint.setText(_tr("ui.prefs.hint"))
         self.entry_hint.setText(_tr("ui.prefs.entry_hint"))
-        self.close_btn.setText(_tr("ui.prefs.close"))
+        self.records_label.setText(_tr("ui.prefs.records"))
+        self.record_choose_btn.setText(_tr("ui.prefs.choose_folder"))
+        self.record_clear_btn.setText(_tr("ui.prefs.clear_folder"))
+        self.record_remember.setText(_tr("ui.prefs.remember_parent"))
+        self.record_hint.setText(_tr("ui.prefs.records_hint"))
+        self.record_parent_edit.setAccessibleName(_tr("ui.prefs.save_parent"))
+        self.csv_label.setText(_tr("ui.csv.prefs.default_dir"))
+        self.csv_choose_btn.setText(_tr("ui.prefs.choose_folder"))
+        self.csv_clear_btn.setText(_tr("ui.prefs.clear_folder"))
+        self.csv_remember.setText(_tr("ui.csv.prefs.remember"))
+        self.csv_hint.setText(_tr("ui.csv.prefs.default_dir_hint"))
+        self.csv_parent_edit.setAccessibleName(_tr("ui.csv.prefs.default_dir"))
+        self.font_label.setText(_tr("ui.prefs.font"))
+        self.font_hint.setText(_tr("ui.prefs.font_hint"))
+        self.font_sample.setText(_tr("ui.prefs.font.sample"))
+        self.font_minus.setToolTip(_tr("ui.prefs.font.decrease")); self.font_minus.setAccessibleName(_tr("ui.prefs.font.decrease"))
+        self.font_plus.setToolTip(_tr("ui.prefs.font.increase")); self.font_plus.setAccessibleName(_tr("ui.prefs.font.increase"))
+        self.font_reset.setText(_tr("ui.prefs.font.reset"))
+        self.apply_btn.setText(_tr("ui.prefs.apply"))
+        self.cancel_btn.setText(_tr("ui.prefs.cancel"))
         self.theme_btn.setToolTip(_tr("ui.menu.theme.tip"))
         self.updates_btn.setToolTip(_tr("ui.menu.updates.tip"))
+        self._update_font_controls()
 
     def _language_changed(self, index: int) -> None:
         code = self.lang_combo.itemData(index)
@@ -891,12 +1073,107 @@ class PreferencesDialog(QDialog):
         if self.win.set_language(str(code), True):
             self._retranslate()
 
+    def _update_font_controls(self) -> None:
+        try:
+            from . import font_scale as _fs
+        except Exception:
+            _fs = None
+        pct = int(self._font_pct)
+        self.font_value.setText(f"{pct}%")
+        self.font_value.setAccessibleName(_tr("ui.prefs.font") + f" {pct}%")
+        if _fs is not None:
+            self.font_minus.setEnabled(_fs.can_step(pct, -10))
+            self.font_plus.setEnabled(_fs.can_step(pct, 10))
+            self.font_reset.setEnabled(pct != 100)
+
+    def _preview_font(self, pct) -> None:
+        try:
+            from . import font_scale as _fs
+            new = _fs.normalize_percent(pct)
+        except Exception:
+            new = 100
+        self._font_pct = int(new)
+        if int(getattr(self.win, "font_scale", 100)) != self._font_pct:
+            try:
+                self.win._set_font_scale(self._font_pct, persist=False)
+            except Exception:
+                pass
+        self._update_font_controls()
+
+    def _step_font(self, delta: int) -> None:
+        try:
+            from . import font_scale as _fs
+            steps = 1 if int(delta) > 0 else (-1 if int(delta) < 0 else 0)
+            self._preview_font(_fs.step_percent(self._font_pct, steps))
+        except Exception:
+            pass
+
+    def _revert_font(self) -> None:
+        if int(getattr(self.win, "font_scale", 100)) != self._entry_font_scale:
+            try:
+                self.win._set_font_scale(self._entry_font_scale, persist=False)
+            except Exception:
+                pass
+        self._font_pct = self._entry_font_scale
+        self._update_font_controls()
+
+    def _choose_csv_parent(self) -> None:
+        start = self.csv_parent_edit.text().strip() or str(Path.home())
+        p = QFileDialog.getExistingDirectory(self, _tr("ui.csv.loc.browse_title"), start)
+        if p:
+            self.csv_parent_edit.setText(p)
+
+    def _choose_record_parent(self) -> None:
+        start = self.record_parent_edit.text().strip() or str(Path.home())
+        p = QFileDialog.getExistingDirectory(self, _tr("ui.rec.save.choose_parent_title"), start)
+        if p:
+            self.record_parent_edit.setText(p)
+
+    def _apply_font(self) -> None:
+        try:
+            self.win._set_font_scale(self._font_pct, persist=True)
+        except Exception:
+            pass
+        try:
+            s = self.win.settings
+            parent = self.record_parent_edit.text().strip()
+            if parent:
+                s.setValue("record/save_parent", parent)
+            else:
+                s.remove("record/save_parent")
+            s.setValue("record/remember_parent", "1" if self.record_remember.isChecked() else "0")
+            csv_parent = self.csv_parent_edit.text().strip()
+            if csv_parent:
+                s.setValue("csv/default_dir", csv_parent)
+            else:
+                s.remove("csv/default_dir")
+            s.setValue("csv/remember_dir", "1" if self.csv_remember.isChecked() else "0")
+            s.sync()
+        except Exception:
+            pass
+        self._applied = True
+        self.accept()
+
+    def reject(self):
+        if not getattr(self, "_applied", False):
+            self._revert_font()
+        super().reject()
+
+    def closeEvent(self, e):
+        if not getattr(self, "_applied", False):
+            self._revert_font()
+        super().closeEvent(e)
+
     def _choose_theme(self) -> None:
+        self._revert_font()
         self.theme_requested = True
+        self._applied = True
         self.accept()
 
     def _open_updates(self) -> None:
+        self._revert_font()
         self.updates_requested = True
+        self._applied = True
         self.accept()
 
 

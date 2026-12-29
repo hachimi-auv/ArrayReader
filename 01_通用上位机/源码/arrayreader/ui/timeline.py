@@ -110,6 +110,7 @@ class TimelineRuler(QWidget):
         self.demo_sessions: list = []
         self.demo_index = 0
         self.live_offsets: list = []
+        self.live_segments: list = []
         self.live_window = LIVE_WINDOW_S
         self.progress = None
         self.paused = False
@@ -130,6 +131,7 @@ class TimelineRuler(QWidget):
         self.frame_index = int(index or 0)
         self.frame_total = int(total or 0)
         self.live_offsets = []
+        self.live_segments = []
         self.progress = None
         self.paused = False
         self.update()
@@ -144,6 +146,7 @@ class TimelineRuler(QWidget):
         self.frame_index = 0
         self.frame_total = 0
         self.live_offsets = []
+        self.live_segments = []
         self.progress = None
         self.paused = False
         self.update()
@@ -161,11 +164,17 @@ class TimelineRuler(QWidget):
         self.single = bool(single)
         self.update()
 
+    def set_live_segments(self, segments):
+        "ZH: 实时时间轴分段（每次成功 START/换速一段；停止后数据仍保留在引擎中）。 EN: Live timeline segments (one per successful START/rate change; retained in the engine after stop)."
+        self.live_segments = list(segments or [])
+        self.update()
+
     def set_idle(self):
         self.mode = "idle"
         self.times = []
         self.demo_sessions = []
         self.live_offsets = []
+        self.live_segments = []
         self.progress = None
         self.paused = False
         self.update()
@@ -215,8 +224,9 @@ class TimelineRuler(QWidget):
         h = float(self.height())
         axis = self._axis_y()
         pad = self._pad()
+        pct = int(getattr(self, "_font_scale", 100) or 100)
         font = QFont(self.font())
-        font.setPointSize(8)
+        font.setPointSizeF(8.0 * pct / 100.0)
         p.setFont(font)
         fm = QFontMetrics(font)
         # ZH: 刻度文字按实际宽度避让，窄屏不叠字。 EN: Tick labels avoid each other by measured width so narrow timelines never overlap text.
@@ -334,6 +344,35 @@ class TimelineRuler(QWidget):
                 lab = "%d%%" % pct
                 p.setPen(QPen(text, 1.0))
                 p.drawText(QPointF(_clamp(head_x - fm.horizontalAdvance(lab) - 2.0, 1.0, max(1.0, w - 20.0)), axis - 8.0), lab)
+            # ZH: 09 时间轴分段：每次成功 START/换速一段；在 10 s 实时窗口内画分段刻度，换速/重启用虚线+标签标明新会话。 EN: 09 timeline segments: one per successful START/rate change; draw markers inside the 10 s live window and label rate-change/restart as a new session.
+            try:
+                _now = time.monotonic()
+                _cur_idx = max((int(seg.get("index", i)) for i, seg in enumerate(self.live_segments)), default=-1)
+                for _i, _seg in enumerate(self.live_segments):
+                    _st = _seg.get("started_at")
+                    if not isinstance(_st, (int, float)):
+                        continue
+                    _off = float(_st) - _now
+                    if _off < -window - 0.15 or _off > 0.25:
+                        continue
+                    _x = pad + _clamp((_off + window) / window, 0.0, 1.0) * max(1.0, w - 2 * pad)
+                    _is_cur = int(_seg.get("index", _i)) == _cur_idx
+                    p.setPen(QPen(accent if _is_cur else warn, 1.5, Qt.DashLine))
+                    p.drawLine(QPointF(_x, 5.0), QPointF(_x, axis + 3.0))
+                    try:
+                        _mhz = int(_seg.get("mhz_ack") or 0)
+                        _rate = ("%g" % (_mhz / 1000.0)) + " Hz" if _mhz else "—"
+                    except Exception:
+                        _rate = "—"
+                    _kind = str(_seg.get("kind", ""))
+                    if _kind in ("rate_change", "restart") and w >= 280:
+                        _lab = _tr("ui.timeline.segment.rate_change" if _kind == "rate_change" else "ui.timeline.segment.new_session",
+                                   sid=int(_seg.get("sid", 0) or 0), rate=_rate)
+                        p.setPen(QPen(accent if _is_cur else warn, 1.0))
+                        _label(_clamp(_x + 4.0, 1.0, w - 1.0), _lab, "left")
+                p.setPen(QPen(accent, 1.2))
+            except Exception:
+                pass
             # ZH: 实时头标记；暂停查看用警告色标出但生成未停。 EN: Live-head marker; paused view uses warning colour while generation continues.
             p.setPen(QPen(warn if self.paused else accent, 2.2))
             p.drawLine(QPointF(head_x, 4.0), QPointF(head_x, h - 2.0))
@@ -838,6 +877,23 @@ class TimelineWidget(QFrame):
             return True
         return False
 
+    def apply_font_scale(self, percent: int) -> None:
+        """ZH: 按原始基准缩放时间轴自绘刻度字与固定高度控件；100% 保持原值，不改数据/回放位置。 EN: Scale timeline-painted tick text and fixed-height controls from their baselines; 100% preserves original values and never changes data or replay position."""
+        from . import font_scale as _fs
+        pct = _fs.normalize_percent(percent)
+        self._font_scale = pct
+        h = max(22, int(round(26 * pct / 100.0)))
+        for name in ("first_btn", "prev_btn", "play_btn", "next_btn", "last_btn", "dir_btn", "pause_view_btn", "live_stop_btn", "record_btn", "exit_btn", "rec_speed", "more_btn"):
+            b = getattr(self, name, None)
+            if b is not None and hasattr(b, "setFixedHeight"):
+                b.setFixedHeight(h)
+        try:
+            self.rec_slider.setFixedHeight(max(12, int(round(14 * pct / 100.0))))
+        except Exception:
+            pass
+        self._apply_compact()
+        self.update()
+
     def _apply_compact(self):
         w = max(0, int(self.width()))
         self._compact = w < 900
@@ -1177,6 +1233,15 @@ class TimelineWidget(QFrame):
         self.rec_slider.setToolTip(note)
         self.rec_slider.setAccessibleName(note)
         self.ruler.set_live(offsets, LIVE_WINDOW_S, progress, bool(self.view_paused), frames, single=single)
+        try:
+            _segs = list(getattr(b, "rate_segments", []) or [])
+            if not _segs and b is not None:
+                _fn = getattr(getattr(self.win, "engine", None), "timeline_segments", None)
+                if callable(_fn):
+                    _segs = list(_fn(b.key) or [])
+            self.ruler.set_live_segments(_segs)
+        except Exception:
+            self.ruler.set_live_segments([])
         self.frame_index = frames
         self.frame_total = 1 if single else limit_n
         self.current_time = elapsed

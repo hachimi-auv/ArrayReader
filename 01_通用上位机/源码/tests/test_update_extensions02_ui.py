@@ -207,8 +207,11 @@ def test_navigation_theme_language_replay_ui():
             rail_click_assert(w, UI.PAGE_EXTENSIONS, "theme-" + th, rows, sleep=45)
             rail_click_assert(w, UI.PAGE_TREND, "theme-" + th, rows, sleep=45)
         w._apply_theme("graphite", persist=False)
-        # ZH: 模拟空闲（两块板）。 EN: Simulation idle with two boards.
-        QTest.mouseClick(w.btn_experience, Qt.LeftButton)
+        # ZH: 模拟空闲（两块板）：通过高级显式预设添加；主入口只打开板卡中心。 EN: Simulation idle with two boards: add via explicit advanced presets; the primary entry only opens Boards.
+        before_boards = len(w.engine.boards)
+        QTest.mouseClick(w.btn_experience, Qt.LeftButton); T.pump(timeout=0.12)
+        assert w.page == UI.PAGE_BOARDS and len(w.engine.boards) == before_boards
+        w._add_sim_preset("l1_dual"); w._add_sim_preset("sim24")
         assert T.pump(lambda: len(w.engine.boards) >= 2 and all(b.info for b in w.engine.boards.values()), 4.0)
         w.refresh(); T.pump(timeout=0.1)
         for i in list(range(10)) + [2]:
@@ -266,7 +269,7 @@ def test_palette_once_and_cancel_ui():
     w, qs, svc, mgr = make_win(tempfile.mkdtemp(prefix="upd02_pal_"))
     try:
         assert w.set_language("zh-CN", persist=False)
-        QTest.mouseClick(w.btn_experience, Qt.LeftButton)
+        w._add_sim_preset("l1_dual"); w._add_sim_preset("sim24")
         assert T.pump(lambda: len(w.engine.boards) == 2 and all(b.info for b in w.engine.boards.values()), 4.0)
         out = {"nav": [], "esc": {}, "cancel": {}, "no_match": {}, "non_nav": {}}
 
@@ -361,7 +364,7 @@ def test_palette_once_and_cancel_ui():
 def test_tree_info_items_noninteractive():
     w, qs, svc, mgr = make_win(tempfile.mkdtemp(prefix="upd02_tree_"))
     try:
-        QTest.mouseClick(w.btn_experience, Qt.LeftButton)
+        w._add_sim_preset("l1_dual"); w._add_sim_preset("sim24")
         assert T.pump(lambda: len(w.engine.boards) == 2 and all(b.info for b in w.engine.boards.values()), 4.0)
         w.refresh(); T.pump(timeout=0.15)
         boards = list(w.engine.boards.values())
@@ -383,6 +386,9 @@ def test_tree_info_items_noninteractive():
             assert ch.data(0, Qt.UserRole) is None
             assert ch.toolTip(0) == tr("ui.tree.info_only"), (j, ch.toolTip(0))
             info_checked += 1
+        # 10/12 集成后侧栏内容增多，设备树可视高度变小；先滚动到第二块板再点击可见行（产品行为不变）。
+        # After 10/12 sidebar additions the tree viewport is shorter; scroll item2 into view before real mouse clicks.
+        w.tree.scrollToItem(item2); T.pump(timeout=0.08)
         first = item2.child(0)
         rect = w.tree.visualItemRect(first)
         assert rect.isValid() and rect.height() > 0
@@ -392,7 +398,9 @@ def test_tree_info_items_noninteractive():
         cur = w.tree.currentItem()
         assert cur is not None and cur.data(0, Qt.UserRole) == b1.key
         # ZH: 板卡父行仍可通过真实视口点击选中。 EN: Parent board row remains selectable via the real viewport click.
+        w.tree.scrollToItem(item2); T.pump(timeout=0.05)
         rect2 = w.tree.visualItemRect(item2)
+        assert rect2.top() >= 0 and rect2.bottom() <= w.tree.viewport().height(), ("item2 not visible", rect2.getRect(), w.tree.viewport().height())
         QTest.mouseClick(w.tree.viewport(), Qt.LeftButton, Qt.NoModifier, rect2.center())
         T.pump(timeout=0.1)
         assert w.selected_key == b2.key, w.selected_key

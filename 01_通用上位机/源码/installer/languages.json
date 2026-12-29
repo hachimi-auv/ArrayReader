@@ -50,7 +50,23 @@
     "max_close_attempts": 6,
     "legacy_close_policy": "confirmed legacy only: interactive save warning with cancel, then non-forced RmShutdown(session,0,0) after consent; silent mode fails without closing legacy; never RmForceShutdown; unconfirmed/silent/timeout never request close",
     "late_ack_policy": "cancelled/declined/timeout/unconfirmed late acks are ignored; retries use a new nonce and clean request, shared ack and per-PID acks at start and with round-identity-scoped cleanup at end (different-nonce new-round files preserved; pre-round stale cleanup has a residual no-transaction window)",
-    "app_side_contract": "arrayreader/update_handoff.py + MainWindow: on a valid request immediately write waiting per-PID then mirror shared; later write final exiting/declined; exiting before process exit, declined keeps running; UTF-8 no BOM atomic per-PID write; shared may be overwritten by other instances; rework 02: accepted request is bound by canonical identity (nonce/target/pid/pids/requested_utc) and invalidated without old ack if the current request is withdrawn/replaced/target-changed; liveness inspection is separate from read_close_request 8s/dedupe"
+   "app_side_contract": "arrayreader/update_handoff.py + MainWindow: on a valid request immediately write waiting per-PID then mirror shared; later write final exiting/declined; exiting before process exit, declined keeps running; UTF-8 no BOM atomic per-PID write; shared may be overwritten by other instances; rework 02: accepted request is bound by canonical identity (nonce/target/pid/pids/requested_utc) and invalidated without old ack if the current request is withdrawn/replaced/target-changed; liveness inspection is separate from read_close_request 8s/dedupe"
+  },
+  "update_preference": {
+    "handoff_file": "update_preference_handoff.json",
+    "schema": 1,
+    "kind": "arrayreader.update.preference_handoff",
+    "fields": ["schema", "kind", "mode", "allow_network", "explicit", "one_shot", "created_utc"],
+    "modes": ["manual", "check_startup", "download_ask", "update_on_exit"],
+    "default_mode": "manual",
+    "default_allow_network": false,
+    "auto_modes_require_network": true,
+    "manual_network_is_opt_in": true,
+    "upgrade_default": "keep existing update settings; override only after ticking Change update settings and choosing a mode",
+    "silent": "never writes the update handoff; never grants network or changes existing update preferences",
+    "written_at": "ssPostInstall only after a successful copy and an explicit selection; fresh manual-offline default, keep-existing, no-change, cancel and failure never write; temp file then rename",
+    "exit_auto": "disabled by default; mode 4 selectable only in an isolated test build compiled with /DARRAYREADER_ENABLE_EXIT_AUTO=1 and still gated by app-side capability; no validated production build is declared in this source",
+    "app_side_contract": "arrayreader/update_policy.py bootstrap() before SoftwareUpdateService and before network/startup checks; one-shot atomic claim; only GUI frozen installer matching registered InstallLocation; 24h TTL; saved prefs newer than the handoff win; corrupt/unknown/write-failure fail closed and suppress automatic network; update_on_exit falls back to download_ask when capability is unavailable"
   },
   "installer_note": "简体中文使用 installer 目录内 ChineseSimplified.isl（取自 jrsoftware/issrc is-6_7_3 Unofficial 翻译，6.5.0+ 消息；本机编译器 Languages 不含简体中文）；English 使用 compiler:Default.isl。1.3.0实测反馈01/复修01：关闭 Inno 内置 CloseApplications/RestartApplications，由 [Code] 使用 Restart Manager + waiting/exiting/declined request/ack（per-PID 优先、45s 有界等待、仅版本<=1.3.0 的 confirmed legacy 才正常关闭）处理旧实例。"
 }
