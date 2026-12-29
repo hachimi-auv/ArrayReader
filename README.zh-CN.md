@@ -16,7 +16,7 @@
 | [ArrayReader-1.3.2-win-x64.zip](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.3.2/ArrayReader-1.3.2-win-x64.zip) | Windows x64 便携包。请完整解压，保持 `_internal` 与 `ArrayReader.exe` 同级 | 78,032,692 |
 | [fw-L1-V1-mini-v1.0.1 发布](https://github.com/hachimi-auv/ArrayReader/releases/tag/fw-L1-V1-mini-v1.0.1) | L1 V1-mini 固件 1.0.1 候选：`firmware.bin`（56,128 字节）与 `firmware.hex`（157,963 字节） | — |
 
-本页附安装器与便携 ZIP，变更摘要见下。已签名的 Stable 软件更新清单发布在 `distribution/software/stable.json`，是在线更新提供项的权威列表；使用软件专用生产公钥 `arrayreader-software-prod-2026`（指纹 `3f581758f7f82609d3f980142b88027c575a237ed2fce0eaf83e4ba941327cb4`）验签。当前清单登记 1.3.1（序号 3，签发 2026-12-29，有效期至 2027-06-27）。ArrayReader 1.3.2 可在此手动下载；其已签名 Stable 清单在本次 Release 附件上线后另行发布。
+本页附安装器与便携 ZIP，变更摘要见下。已签名的 Stable 软件更新清单发布在 `distribution/software/stable.json`，是在线更新提供项的权威列表；使用软件专用生产公钥 `arrayreader-software-prod-2026`（指纹 `3f581758f7f82609d3f980142b88027c575a237ed2fce0eaf83e4ba941327cb4`）验签。当前清单为序号 4，签发 2026-12-29T17:34:23Z，有效期至 2027-06-27T17:34:23Z，登记 1.3.2 安装器与便携 ZIP。
 
 主要下载的 SHA-256：
 
@@ -74,7 +74,7 @@ L1 V1-mini 为 12 × 12 读出板：12 根行线、12 根列线、24 个端口�
 - 1.3.2 包：安装器 54,782,797 字节（SHA-256 `654c9c9fbc98b5c3914c9cd02732969ab634e145f92d887c0fbb6a205c365a9d`）、便携 ZIP 78,032,692 字节（SHA-256 `80bcbd89ffdd40b99bdad3f270313f88648c23345888c07066c0b09e42ed667f`）、包内 EXE 8,955,448 字节（SHA-256 `6e6bdb8789347e6628375b60780ae0dcf5c19392e792363cec6e012f4114ab27`）。EXE 报告 `ArrayReader 1.3.2 (2026-12-30) protocol 1.0`，FileVersion 1.3.2.0；安装器 ProductVersion 1.3.2；两者均为 `NotSigned`。ZIP：375 个文件/条目，CRC 全部通过，所有条目均以 `ArrayReader-1.3.2-win-x64/` 开头，stage 与解压字节一致。打包侧发布物核对 52 项通过；旧 1.3.1 及更早发布目录（2,607 个文件）逐字节未变。独立核对已确认安装器/ZIP/EXE 的 SHA-256、`SHA256SUMS.txt` 7/7、ZIP CRC/内容一致及 2,607 个文件未变。
 - 固件仍为独立编号的 1.0.1 候选；本版没有新固件。构建成功不等于实板验证。
 
-清单状态：已签名 Stable 清单仍登记 1.3.1（序号 3、2,253 字节、SHA-256 `c866bd6c43699fd376865e044222354f0d653329c0f29a879a0666eeaa73dfde`）。1.3.2 可在此 Release 手动下载；只有在已签名序号 4 清单发布后，在线更新提供项才切换到 1.3.2。本轮未实际执行 1.3.2 已安装客户端的提示/下载。
+发布验证：host-v1.3.2 的两个附件已匿名下载，大小与 SHA-256 一致；已签名 Stable 清单（序号 4、2,521 字节、SHA-256 `03d55ea53b5cacb34e6b5bb8d4e1a0244bef51aa00a0f96a3124ed833cab066b`）已匿名读回逐字节一致，并通过生产公钥（`arrayreader-software-prod-2026`）验签；针对声明的 1.3.1 目标的正式预检 72/72 项全部通过（含安装版与便携版）。已安装的 1.3.1 可打开“软件更新”、启用联网检查并使用官方清单；未实际执行已安装客户端的提示/下载。
 
 未验证：真实 L1 板卡、USB/UART 传输、物理热插拔、测量精度或长期稳定性；实际运行安装器安装/升级/卸载和 SmartScreen 行为；原生向导的各 DPI、长路径、键盘/静默/取消/卸载与首次启动语言；真实 Restart Manager、多实例/多用户关闭交接及更多跨进程文件协议残余竞态窗口；真实显示器上的混合 DPI；macOS/Linux/arm64；真实 HTTPS 目录重定向/证书边界；实板组件更新；已安装 1.3.1 客户端经官方 Stable 目录端到端发现并下载 1.3.2（以及 1.3.2 客户端不再提示新版）；工作台 01 轮的真实设备/用户界面联调，包括真实划线手势与线阻/R₀/调零的物理语义（补偿保持关闭）；数小时/数天长期运行；本轮未重跑历史外部 C 共享夹具套件。此前记录的未关闭问题 H03、H04（上位机）与 F06、F07（固件）本轮未单独复测。
 
