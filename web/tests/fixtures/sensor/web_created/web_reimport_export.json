@@ -1,0 +1,536 @@
+{
+  "schema_version": 1,
+  "kind": "arrayreader.sensor.device_export",
+  "exported_utc": "2026-06-05T00:00:00Z",
+  "app_version": "arrayreader-web 1.0.0",
+  "device": {
+    "schema_version": 1,
+    "kind": "arrayreader.sensor.device",
+    "device_id": "aaaaaaaa-2222-4222-8222-222222222222",
+    "name": "Web 合成样片 W01（2×3）",
+    "model": "SYN-WEB",
+    "vendor": "Synthetic Web",
+    "batch": "BATCH-W",
+    "serial": "SN-W-001",
+    "tags": [
+      "synthetic",
+      "web-created"
+    ],
+    "notes": "Web-created synthetic sample for round-trip; no real sensor data.",
+    "array_rows": 2,
+    "array_cols": 3,
+    "created_utc": "2026-06-05T00:00:00Z",
+    "updated_utc": "2026-06-01T08:00:00Z",
+    "default_revision_id": "rev-web-0001",
+    "archived": false,
+    "archived_utc": "",
+    "revisions": [
+      {
+        "revision_id": "rev-web-0001",
+        "display_version": "v1",
+        "label": "web load curve",
+        "calibration_id": "SYN-WEB-01",
+        "method": "pchip",
+        "direction_code": "load",
+        "direction_raw": "",
+        "input_unit_r": "kΩ",
+        "input_unit_p": "MPa",
+        "unit_r": "Ω",
+        "unit_p": "kPa",
+        "points": [
+          [
+            120000,
+            0
+          ],
+          [
+            30000,
+            250
+          ],
+          [
+            9000,
+            600
+          ],
+          [
+            2500,
+            1000
+          ]
+        ],
+        "usable_range": {
+          "resistance_ohm": [
+            2500,
+            120000
+          ],
+          "pressure_kpa": [
+            0,
+            1000
+          ]
+        },
+        "data_digest": "sha256:6ddd4717c1aad11868a124076248abaa1823fd9e3a15aa1e4cae960cc60324ca",
+        "source_name": "synthetic_web.csv",
+        "source_date": "2026-02-01",
+        "created_utc": "2026-06-05T00:00:00Z",
+        "notes": "Synthetic web-created curve; no real sensor data.",
+        "resistance_basis": "raw_combo_with_path",
+        "basis_note": "Synthetic web-created basis",
+        "compat": {
+          "note": "web-created synthetic compatibility"
+        },
+        "linked_model": {
+          "model": "SYN-WEB-LINK"
+        }
+      }
+    ],
+    "short_code": "W01",
+    "adapter": "SYN-WEB-ADAPTER",
+    "profile_version": 1,
+    "zero_load": {
+      "state": "recorded",
+      "active_version_id": "z-web-0001",
+      "versions": [
+        {
+          "version_id": "z-web-0001",
+          "label": "web R0",
+          "acquired_utc": "2026-06-05T00:00:00Z",
+          "recorded_utc": "2026-06-05T00:00:00Z",
+          "source": "explicit_no_pressure_acquisition",
+          "explicit": true,
+          "units": "Ω",
+          "conditions": {
+            "note": "synthetic",
+            "temperature_c": 25
+          },
+          "applicability": "synthetic only",
+          "note": "web-created R0 baseline",
+          "overrange": false,
+          "range_ohm": [
+            2000,
+            150000
+          ],
+          "baseline": [
+            {
+              "sensor_row": 1,
+              "sensor_col": 1,
+              "r_ohm": 120000,
+              "r_min": 119950,
+              "r_max": 120050
+            },
+            {
+              "sensor_row": 2,
+              "sensor_col": 3,
+              "r_ohm": 9000,
+              "r_min": 8950,
+              "r_max": 9050
+            }
+          ],
+          "auto_subtract": false
+        }
+      ],
+      "note": "Synthetic R0 baseline (record only; never auto-subtracted)."
+    },
+    "line_resistances": {
+      "unit": "Ω",
+      "method": "four_wire_web",
+      "terminals": "row/col ends",
+      "measured_utc": "2026-06-05T00:00:00Z",
+      "source": "synthetic_web_line.csv",
+      "note": "Synthetic line resistance (record only; not applied).",
+      "rows": [
+        {
+          "line": 1,
+          "ohm": 20,
+          "method": "four_wire_web",
+          "terminals": "row/col ends",
+          "note": "row 1"
+        },
+        {
+          "line": 2,
+          "ohm": 21.5,
+          "method": "four_wire_web",
+          "terminals": "row/col ends",
+          "note": "row 2"
+        }
+      ],
+      "cols": [
+        {
+          "line": 1,
+          "ohm": 18.5,
+          "method": "four_wire_web",
+          "terminals": "row/col ends",
+          "note": "col 1"
+        },
+        {
+          "line": 2,
+          "ohm": 19.25,
+          "method": "four_wire_web",
+          "terminals": "row/col ends",
+          "note": "col 2"
+        },
+        {
+          "line": 3,
+          "ohm": 20.75,
+          "method": "four_wire_web",
+          "terminals": "row/col ends",
+          "note": "col 3"
+        }
+      ],
+      "state": "recorded"
+    },
+    "combos": [
+      {
+        "combo_id": "combo-web-2x3-0001",
+        "name": "2×3 组合（Web 合成）",
+        "revision_id": "rev-web-0001",
+        "curve_basis": "raw_combo_with_path",
+        "wiring": {
+          "preset_id": "wp_web_2x3",
+          "preset_version": 1,
+          "name": "Web 合成 2×3 预设",
+          "source": "preset",
+          "adapter": "SYN-WEB-ADAPTER",
+          "verified_utc": "2026-06-05T00:00:00Z",
+          "coordinate_system": "sensor",
+          "snapshot": {
+            "absolute_pins_inferred": false,
+            "active_channels_known": true,
+            "axis_swap": false,
+            "board": {
+              "bidirectional": false,
+              "board_id": "custom_synth_4x5",
+              "can_apply_roles": false,
+              "cols": 5,
+              "interfaces": [],
+              "label": "Synthetic 4x5 carrier",
+              "map_id": 1,
+              "model": null,
+              "pin_source": "logical",
+              "profile_id": null,
+              "profile_rev": null,
+              "qualified_revisions": [],
+              "revision": null,
+              "rows": 4
+            },
+            "board_cols": 5,
+            "board_coordinate_system": "board_raw",
+            "board_id": "custom_synth_4x5",
+            "board_label": "Synthetic 4x5 carrier",
+            "board_model": null,
+            "board_revision": null,
+            "board_rows": 4,
+            "board_size": [
+              4,
+              5
+            ],
+            "channel_source": "board_logical",
+            "channels": [
+              {
+                "board": 1,
+                "channel": "R1",
+                "group": "row",
+                "state": "mapped",
+                "target": 2,
+                "wire_name": ""
+              },
+              {
+                "board": 2,
+                "channel": "R2",
+                "group": "row",
+                "state": "unused",
+                "target": null,
+                "wire_name": ""
+              },
+              {
+                "board": 3,
+                "channel": "R3",
+                "group": "row",
+                "state": "mapped",
+                "target": 1,
+                "wire_name": ""
+              },
+              {
+                "board": 4,
+                "channel": "R4",
+                "group": "row",
+                "state": "unused",
+                "target": null,
+                "wire_name": ""
+              },
+              {
+                "board": 1,
+                "channel": "C1",
+                "group": "col",
+                "state": "mapped",
+                "target": 3,
+                "wire_name": ""
+              },
+              {
+                "board": 2,
+                "channel": "C2",
+                "group": "col",
+                "state": "unused",
+                "target": null,
+                "wire_name": ""
+              },
+              {
+                "board": 3,
+                "channel": "C3",
+                "group": "col",
+                "state": "mapped",
+                "target": 1,
+                "wire_name": ""
+              },
+              {
+                "board": 4,
+                "channel": "C4",
+                "group": "col",
+                "state": "mapped",
+                "target": 2,
+                "wire_name": ""
+              },
+              {
+                "board": 5,
+                "channel": "C5",
+                "group": "col",
+                "state": "unused",
+                "target": null,
+                "wire_name": ""
+              }
+            ],
+            "col_connector": {
+              "name": "P",
+              "p_known": false,
+              "p_ports": [],
+              "pin_known": false,
+              "pins": [],
+              "qualified_revisions": [],
+              "role": "col",
+              "source": ""
+            },
+            "col_to_sensor": [
+              3,
+              null,
+              1,
+              2,
+              null
+            ],
+            "col_to_sensor0": [
+              2,
+              null,
+              0,
+              1,
+              null
+            ],
+            "col_wire_names": [
+              "",
+              "",
+              "",
+              "",
+              ""
+            ],
+            "coordinate_base": 1,
+            "coordinate_system": "sensor",
+            "created_utc": "2026-06-05T00:00:00Z",
+            "direction_note": "FWD/REV DATA is already normalized by the protocol; mapping never transposes for REV",
+            "display_cols": 3,
+            "display_rows": 2,
+            "frozen_utc": "2026-06-05T00:00:00Z",
+            "interfaces": [],
+            "kind": "wiring_snapshot",
+            "map_id": 1,
+            "mapping_complete": true,
+            "mapping_id": "wp_web_2x3",
+            "mapping_version": 1,
+            "modified_utc": "2026-06-05T00:00:00Z",
+            "name": "Web 合成 2×3 预设",
+            "notes": "Synthetic web-created wiring mapping; no real sensor data.",
+            "pin_facts": {
+              "board_id": "custom_synth_4x5",
+              "col_connector": {
+                "name": "P",
+                "p_known": false,
+                "p_ports": [],
+                "pin_known": false,
+                "pins": [],
+                "qualified_revisions": [],
+                "role": "col",
+                "source": ""
+              },
+              "pin_source": "logical",
+              "qualified_revisions": [],
+              "row_connector": {
+                "name": "P",
+                "p_known": false,
+                "p_ports": [],
+                "pin_known": false,
+                "pins": [],
+                "qualified_revisions": [],
+                "role": "row",
+                "source": ""
+              }
+            },
+            "pin_source": "logical",
+            "pose": {
+              "mirror": false,
+              "rotation": 0
+            },
+            "profile_id": null,
+            "profile_rev": null,
+            "qualified_revisions": [],
+            "recommendation": {},
+            "record_source": "",
+            "rotation_does_not_change_export": true,
+            "row_connector": {
+              "name": "P",
+              "p_known": false,
+              "p_ports": [],
+              "pin_known": false,
+              "pins": [],
+              "qualified_revisions": [],
+              "role": "row",
+              "source": ""
+            },
+            "row_to_sensor": [
+              2,
+              null,
+              1,
+              null
+            ],
+            "row_to_sensor0": [
+              1,
+              null,
+              0,
+              null
+            ],
+            "row_wire_names": [
+              "",
+              "",
+              "",
+              ""
+            ],
+            "schema": "arrayreader.wiring.snapshot.v1",
+            "sensor_col_to_board": [
+              3,
+              4,
+              1
+            ],
+            "sensor_col_to_board0": [
+              2,
+              3,
+              0
+            ],
+            "sensor_cols": 3,
+            "sensor_row_to_board": [
+              3,
+              1
+            ],
+            "sensor_row_to_board0": [
+              2,
+              0
+            ],
+            "sensor_rows": 2,
+            "sensor_size": [
+              2,
+              3
+            ],
+            "source": "manual",
+            "tags": [
+              "synthetic",
+              "web-created"
+            ],
+            "undetermined_board_cols": [],
+            "undetermined_board_rows": [],
+            "undetermined_cols0": [],
+            "undetermined_rows0": [],
+            "unused_board_cols": [
+              2,
+              5
+            ],
+            "unused_board_rows": [
+              2,
+              4
+            ],
+            "unused_cols0": [
+              1,
+              4
+            ],
+            "unused_confirmed": true,
+            "unused_note": "unused board lines are not indexed; they are excluded from logical points, stats, alarms and pressure conversion",
+            "unused_rows0": [
+              1,
+              3
+            ],
+            "version": 1
+          },
+          "geometry": {
+            "board_cols": 5,
+            "board_rows": 4,
+            "mapping_version": 1,
+            "sensor_cols": 3,
+            "sensor_rows": 2
+          },
+          "confirmed": true,
+          "note": "Web-created wiring snapshot"
+        },
+        "geometry": {
+          "board_cols": 5,
+          "board_rows": 4,
+          "mapping_version": 1,
+          "sensor_cols": 3,
+          "sensor_rows": 2
+        },
+        "path": {
+          "coordinate_system": "sensor",
+          "status": "measured",
+          "components": {
+            "cable_ohm": {
+              "state": "measured",
+              "value_ohm": 1.25,
+              "source": "synthetic",
+              "note": "synthetic cable"
+            },
+            "adapter_ohm": {
+              "state": "measured",
+              "value_ohm": 0.2,
+              "source": "synthetic",
+              "note": "synthetic adapter"
+            },
+            "contact_ohm": {
+              "state": "unknown",
+              "value_ohm": null,
+              "source": "",
+              "note": ""
+            },
+            "board_offset_ohm": {
+              "state": "unknown",
+              "value_ohm": null,
+              "source": "",
+              "note": ""
+            }
+          },
+          "equivalent_series_ohm": 1.45,
+          "source": "synthetic_web_path.csv",
+          "measured_utc": "2026-06-05T00:00:00Z",
+          "note": "External path recorded only; compensation disabled.",
+          "applicability": {
+            "note": "synthetic"
+          }
+        },
+        "compensation": {
+          "enabled": false,
+          "model_id": "",
+          "model_version": "",
+          "params": {},
+          "basis": "legacy_unspecified",
+          "note": "disabled; no validated model"
+        },
+        "compatibility": {
+          "note": "synthetic web-created"
+        },
+        "adapter": "SYN-WEB-ADAPTER",
+        "note": "Web-created combo",
+        "created_utc": "2026-06-05T00:00:00Z",
+        "updated_utc": "2026-06-05T00:00:00Z",
+        "last_used_utc": ""
+      }
+    ]
+  }
+}

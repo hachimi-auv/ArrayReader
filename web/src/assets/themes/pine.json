@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "pine",
+  "name": "深色 · 松林",
+  "name_en": "Dark · Pine",
+  "kind": "dark",
+  "colors": {
+    "bg": "#111F1D",
+    "panel": "#172926",
+    "nav": "#0D1918",
+    "top": "#1E3430",
+    "border": "#314D46",
+    "text": "#E1F4EB",
+    "weak": "#A2C6B8",
+    "accent": "#70D9B4",
+    "onAccent": "#092A20",
+    "selected": "#244A40",
+    "ok": "#9DE7A9",
+    "warn": "#F4CF83",
+    "error": "#FF9E93",
+    "status": "#155542",
+    "onStatus": "#E7FFF5"
+  }
+}

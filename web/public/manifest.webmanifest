@@ -1,0 +1,44 @@
+{
+  "name": "ArrayReader Web · 阵列读出工作台",
+  "short_name": "ArrayReader",
+  "description": "阵列读出工作台网页版：模拟板、传感器档案、接线映射、记录回放与 CSV 导出；实验数据默认留在本机浏览器。 / Browser array readout workbench with simulator, sensor profiles, wiring, replay and CSV export; data stays in the local browser.",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": [
+    "window-controls-overlay",
+    "standalone",
+    "minimal-ui"
+  ],
+  "orientation": "any",
+  "background_color": "#F2F2F2",
+  "theme_color": "#705697",
+  "categories": [
+    "productivity",
+    "utilities",
+    "science"
+  ],
+  "icons": [
+    {
+      "src": "assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

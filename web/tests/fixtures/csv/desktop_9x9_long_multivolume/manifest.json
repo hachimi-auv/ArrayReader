@@ -1,0 +1,1246 @@
+{
+  "schema": "arrayreader.csv_export/1",
+  "kind": "manifest",
+  "export_id": "677c58b01d3542f1bc4b3a6075f7220d",
+  "exported_utc": "2026-12-29T17:28:48Z",
+  "record": {
+    "kind": "formal_record",
+    "name": "main",
+    "sim": true,
+    "record_id": "",
+    "geometry": {
+      "rows": 12,
+      "cols": 12
+    },
+    "direction": "FWD",
+    "board": {
+      "alias": "Sim 12x12",
+      "board_id": "L1V1",
+      "model": 65281,
+      "uid_hex": "0000A1B2",
+      "source": "sim",
+      "key": "sim:12x12",
+      "app_version": null,
+      "hw_revision": null,
+      "revision": null
+    },
+    "session": {
+      "mode": 2,
+      "mhz_req": 500000,
+      "mhz_ack": 500000,
+      "direction": "FWD",
+      "direction_code": 1,
+      "started_utc": "2026-12-29T07:00:00Z",
+      "owner_port": ""
+    },
+    "calibration": {
+      "present": true,
+      "sensor_id": "S09",
+      "version": "v2",
+      "method": "pchip",
+      "method_raw": "pchip",
+      "direction": "FWD",
+      "unit_p": "kPa",
+      "point_count": 4,
+      "resistance_range_ohm": [
+        100.0,
+        2000.0
+      ],
+      "pressure_range_kPa": [
+        0.0,
+        200.0
+      ]
+    },
+    "status": "complete",
+    "incomplete": false,
+    "created_utc": "2026-12-29T17:28:47Z",
+    "ended_utc": "2026-12-29T17:28:47Z",
+    "started_utc": "2026-12-29T07:00:00Z",
+    "manifest_frames": 10,
+    "temperature_available": true,
+    "source_kind_label": "formal_record",
+    "frames_total": 10,
+    "experiment_duration_s": 0.02,
+    "board_raw_size": {
+      "rows": 12,
+      "cols": 12
+    },
+    "output_size": {
+      "rows": 9,
+      "cols": 9
+    },
+    "sensor_size": {
+      "rows": 9,
+      "cols": 9
+    },
+    "coordinate_space": "sensor",
+    "mapping_applied": true,
+    "mapping": {
+      "schema": "arrayreader.export.mapping/1",
+      "present": true,
+      "injected": false,
+      "source": "sensor_context.mapping",
+      "version": "m3",
+      "name": "m3",
+      "direction": "FWD",
+      "coordinate_space": "sensor",
+      "diagnostic": false,
+      "identity": false,
+      "applied": true,
+      "valid": true,
+      "reason": "",
+      "board_raw_size": {
+        "rows": 12,
+        "cols": 12
+      },
+      "sensor_size": {
+        "rows": 9,
+        "cols": 9
+      },
+      "output_size": {
+        "rows": 9,
+        "cols": 9
+      },
+      "axis_swap": false,
+      "mapping_complete": true,
+      "sensor_row_to_board_1based": [
+        5,
+        1,
+        12,
+        3,
+        7,
+        8,
+        4,
+        10,
+        2
+      ],
+      "sensor_col_to_board_1based": [
+        9,
+        2,
+        6,
+        12,
+        1,
+        7,
+        4,
+        5,
+        10
+      ],
+      "used_board_rows_1based": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        7,
+        8,
+        10,
+        12
+      ],
+      "used_board_cols_1based": [
+        1,
+        2,
+        4,
+        5,
+        6,
+        7,
+        9,
+        10,
+        12
+      ],
+      "unused_board_rows_1based": [
+        6,
+        9,
+        11
+      ],
+      "unused_board_cols_1based": [
+        3,
+        8,
+        11
+      ],
+      "undetermined_board_rows_1based": [],
+      "undetermined_board_cols_1based": [],
+      "undetermined_sensor_rows_1based": [],
+      "undetermined_sensor_cols_1based": [],
+      "rules": [
+        "mapping is applied exactly once between raw board frames and output rows; REV frames are already logical and are never transposed again",
+        "raw R16 codes and quality flags move with the same index; no value is recomputed or masked",
+        "unused board channels are not bad points; mapped sensor points that decode invalid/reserved/saturated/over-range stay in place with ohm blank and a stable quality enum",
+        "no silent mask/trim: sensor-coordinate output is the default when a mapping snapshot exists; raw board diagnostics require the explicit coordinate_space=board option"
+      ],
+      "raw_mapping_snapshot": {
+        "schema": "arrayreader.array_geometry.v1",
+        "mapping_version": "m3",
+        "version": "m3",
+        "source": "manual",
+        "name": "m3",
+        "direction": "FWD",
+        "board_rows": 12,
+        "board_cols": 12,
+        "sensor_rows": 9,
+        "sensor_cols": 9,
+        "axis_swap": false,
+        "mapping_complete": true,
+        "sensor_row_to_board": [
+          5,
+          1,
+          12,
+          3,
+          7,
+          8,
+          4,
+          10,
+          2
+        ],
+        "sensor_col_to_board": [
+          9,
+          2,
+          6,
+          12,
+          1,
+          7,
+          4,
+          5,
+          10
+        ],
+        "unused_board_rows": [
+          6,
+          9,
+          11
+        ],
+        "unused_board_cols": [
+          3,
+          8,
+          11
+        ]
+      },
+      "sensor_context": {
+        "schema": "arrayreader.sensor_context/1",
+        "sensor": {
+          "id": "S09",
+          "short_id": "S09",
+          "label": "Sample 9x9",
+          "rows": 9,
+          "cols": 9,
+          "model": "M9",
+          "batch": "B1"
+        },
+        "profile": {
+          "id": "PROF-9",
+          "version": "1.0",
+          "name": "9x9 CTIA",
+          "board_id": "L1"
+        },
+        "curve": {
+          "present": true,
+          "sensor_id": "S09",
+          "version": "v2",
+          "method": "pchip",
+          "direction": "FWD",
+          "point_count": 4,
+          "source": "recording-time calibration snapshot"
+        },
+        "wiring": {
+          "preset_id": "W-9",
+          "version": "2",
+          "connector": "FPC-9",
+          "adapter": "ADP-9"
+        },
+        "path": {
+          "cable_ohm": 0.8,
+          "adapter_ohm": 0.2,
+          "contact_ohm": 0.05,
+          "status": "recorded_not_compensated"
+        },
+        "compensation": {
+          "applied": false,
+          "enabled": false,
+          "exported_resistance": "raw R16 code decoded through R16 LUT to ohm; no line/path compensation subtracted",
+          "model": null,
+          "version": null,
+          "note": "derived/compensated resistance is never produced here; if the source snapshot records compensation it is reported but raw resistance is exported unchanged",
+          "snapshot_present": true
+        },
+        "rate": {
+          "requested_hz": 500.0,
+          "ack_hz": 500.0,
+          "mode": 2,
+          "raw_frame": {
+            "rows": 12,
+            "cols": 12,
+            "wire_bytes": 306,
+            "note": "raw recorded frames remain at board size (e.g. 12x12 payload 288 B + header/CRC = 306 B); small-sensor output does not reduce scan/transfer rate"
+          },
+          "source": "recording manifest session (mhz_req/mhz_ack are milli-Hz)"
+        },
+        "unused_vs_bad": {
+          "mapped_sensor_points": 81,
+          "board_points": 144,
+          "unused_channels_excluded_from_sensor_output": true,
+          "unused_board_rows_1based": [
+            6,
+            9,
+            11
+          ],
+          "unused_board_cols_1based": [
+            3,
+            8,
+            11
+          ],
+          "undetermined_board_rows_1based": [],
+          "undetermined_board_cols_1based": [],
+          "unused_vs_bad": "unused board rows/cols have no physical sensor connection and are excluded from sensor-coordinate output; they are never marked as bad points. Mapped sensor points with invalid/reserved/saturated/over-range R16 codes stay at their coordinates with ohm blank and a quality enum."
+        },
+        "resistance_compensation_applied": false,
+        "identity_note": ""
+      },
+      "used_board_rows": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        7,
+        8,
+        10,
+        12
+      ],
+      "used_board_cols": [
+        1,
+        2,
+        4,
+        5,
+        6,
+        7,
+        9,
+        10,
+        12
+      ],
+      "unused_board_rows": [
+        6,
+        9,
+        11
+      ],
+      "unused_board_cols": [
+        3,
+        8,
+        11
+      ],
+      "undetermined_board_rows": [],
+      "undetermined_board_cols": [],
+      "undetermined_sensor_rows": [],
+      "undetermined_sensor_cols": [],
+      "sensor_row_to_board": [
+        5,
+        1,
+        12,
+        3,
+        7,
+        8,
+        4,
+        10,
+        2
+      ],
+      "sensor_col_to_board": [
+        9,
+        2,
+        6,
+        12,
+        1,
+        7,
+        4,
+        5,
+        10
+      ],
+      "warnings": [],
+      "coordinate_note": "sensor-coordinate output 9x9 (81 points) mapped once from raw board 12x12; R/C are 1-based sensor logical indices; raw codes/quality move with the same index; unused board channels are excluded and are not bad points"
+    },
+    "sensor": {
+      "id": "S09",
+      "short_id": "S09",
+      "label": "Sample 9x9",
+      "rows": 9,
+      "cols": 9,
+      "model": "M9",
+      "batch": "B1"
+    },
+    "profile": {
+      "id": "PROF-9",
+      "version": "1.0",
+      "name": "9x9 CTIA",
+      "board_id": "L1"
+    },
+    "curve": {
+      "present": true,
+      "sensor_id": "S09",
+      "version": "v2",
+      "method": "pchip",
+      "direction": "FWD",
+      "point_count": 4,
+      "source": "recording-time calibration snapshot"
+    },
+    "wiring": {
+      "preset_id": "W-9",
+      "version": "2",
+      "connector": "FPC-9",
+      "adapter": "ADP-9"
+    },
+    "path": {
+      "cable_ohm": 0.8,
+      "adapter_ohm": 0.2,
+      "contact_ohm": 0.05,
+      "status": "recorded_not_compensated"
+    },
+    "compensation": {
+      "applied": false,
+      "enabled": false,
+      "exported_resistance": "raw R16 code decoded through R16 LUT to ohm; no line/path compensation subtracted",
+      "model": null,
+      "version": null,
+      "note": "derived/compensated resistance is never produced here; if the source snapshot records compensation it is reported but raw resistance is exported unchanged",
+      "snapshot_present": true
+    },
+    "rate": {
+      "requested_hz": 500.0,
+      "ack_hz": 500.0,
+      "mode": 2,
+      "raw_frame": {
+        "rows": 12,
+        "cols": 12,
+        "wire_bytes": 306,
+        "note": "raw recorded frames remain at board size (e.g. 12x12 payload 288 B + header/CRC = 306 B); small-sensor output does not reduce scan/transfer rate"
+      },
+      "source": "recording manifest session (mhz_req/mhz_ack are milli-Hz)"
+    },
+    "unused_vs_bad": {
+      "mapped_sensor_points": 81,
+      "board_points": 144,
+      "unused_channels_excluded_from_sensor_output": true,
+      "unused_board_rows_1based": [
+        6,
+        9,
+        11
+      ],
+      "unused_board_cols_1based": [
+        3,
+        8,
+        11
+      ],
+      "undetermined_board_rows_1based": [],
+      "undetermined_board_cols_1based": [],
+      "unused_vs_bad": "unused board rows/cols have no physical sensor connection and are excluded from sensor-coordinate output; they are never marked as bad points. Mapped sensor points with invalid/reserved/saturated/over-range R16 codes stay at their coordinates with ohm blank and a quality enum."
+    },
+    "resistance_compensation_applied": false
+  },
+  "naming_time_zone": {
+    "mode": "local",
+    "basis": "record start (started_utc/created_utc converted from UTC to local time)",
+    "local_time": "20261229_150000",
+    "utc_offset_seconds": 28800,
+    "record_start_utc": "2026-12-29T07:00:00Z"
+  },
+  "export": {
+    "content": "full_array",
+    "layout": "long",
+    "measures": [
+      "ohm"
+    ],
+    "include_unwrapped": false,
+    "coordinate_space": "sensor",
+    "mapping_applied": true,
+    "raw_geometry": {
+      "rows": 12,
+      "cols": 12
+    },
+    "output_geometry": {
+      "rows": 9,
+      "cols": 9
+    },
+    "mapping_ref": "record.mapping",
+    "unused_vs_bad": {
+      "mapped_sensor_points": 81,
+      "board_points": 144,
+      "unused_channels_excluded_from_sensor_output": true,
+      "unused_board_rows_1based": [
+        6,
+        9,
+        11
+      ],
+      "unused_board_cols_1based": [
+        3,
+        8,
+        11
+      ],
+      "undetermined_board_rows_1based": [],
+      "undetermined_board_cols_1based": [],
+      "unused_vs_bad": "unused board rows/cols have no physical sensor connection and are excluded from sensor-coordinate output; they are never marked as bad points. Mapped sensor points with invalid/reserved/saturated/over-range R16 codes stay at their coordinates with ohm blank and a quality enum."
+    },
+    "rate": {
+      "requested_hz": 500.0,
+      "ack_hz": 500.0,
+      "mode": 2,
+      "raw_frame": {
+        "rows": 12,
+        "cols": 12,
+        "wire_bytes": 306,
+        "note": "raw recorded frames remain at board size (e.g. 12x12 payload 288 B + header/CRC = 306 B); small-sensor output does not reduce scan/transfer rate"
+      },
+      "source": "recording manifest session (mhz_req/mhz_ack are milli-Hz)"
+    },
+    "selection": {
+      "content": "full_array",
+      "layout": "long",
+      "points_count": 81,
+      "points": null,
+      "rows": null,
+      "cols": null,
+      "frame_index": null,
+      "requested": {
+        "mode": "all",
+        "start_s": null,
+        "end_s": null,
+        "end_inclusive": false,
+        "start_frame": null,
+        "end_frame": null,
+        "seconds": null,
+        "duration_s": null
+      }
+    },
+    "range": {
+      "mode": "all",
+      "requested": {
+        "mode": "all",
+        "start_s": null,
+        "end_s": null,
+        "end_inclusive": false,
+        "start_frame": null,
+        "end_frame": null,
+        "seconds": null,
+        "duration_s": null
+      },
+      "first_frame_index": 0,
+      "last_frame_index": 9,
+      "first_seq": 10,
+      "last_seq": 20,
+      "first_host_rel_s": 0.0,
+      "last_host_rel_s": 0.02,
+      "first_host_utc": "2023-11-14T22:13:20.000000Z",
+      "last_host_utc": "2023-11-14T22:13:20.020000Z",
+      "covered_duration_s": 0.02,
+      "experiment_duration_s": 0.02,
+      "frames_total": 10,
+      "frames_total_source": "stream",
+      "range_hit_frames": 10,
+      "output_frames": 10,
+      "range_first_frame_index": 0,
+      "range_last_frame_index": 9,
+      "seq_gaps": 1,
+      "missing_frames_est": 1,
+      "identical_timestamps": 1,
+      "nonuniform_timestamps": true
+    },
+    "extraction": {
+      "mode": "none",
+      "every_n": 1,
+      "dt_s": null,
+      "sampled": false,
+      "label": "all selected frames",
+      "note": "extraction is sampling, not averaging; intervals created by extraction are not dropped frames"
+    },
+    "sampling": {
+      "label": "all selected frames",
+      "sampled": false,
+      "note": "sampled, not averaged; extraction intervals are not dropped frames"
+    },
+    "chunk_policy": {
+      "mode": "custom",
+      "max_bytes": 268435456,
+      "max_data_rows": 1000000,
+      "custom_bytes": null,
+      "custom_frames": 3,
+      "custom_seconds": null,
+      "effective": {
+        "mode": "custom",
+        "bytes": null,
+        "data_rows": null,
+        "frames": 3,
+        "seconds": null
+      }
+    },
+    "format": {
+      "encoding": "utf-8-sig",
+      "bom": true,
+      "delimiter": ",",
+      "line_ending": "CRLF",
+      "decimal": "dot",
+      "csv_quoting": "RFC4180-style; data cells are numeric/ASCII/ISO and never free text",
+      "header_rows_per_chunk": 1
+    },
+    "time_definitions": {
+      "frame_index": "0-based original frame ordinal in the source record index; never renumbered by range/extraction",
+      "seq": "device frame sequence number as recorded",
+      "device_us_raw": "raw 32-bit wrapping device microsecond counter, preserved unchanged",
+      "device_us_unwrapped": "optional: device microseconds unwrapped across 32-bit rollover relative to the original first frame (per session)",
+      "host_rel_s": "host receive monotonic time relative to the ORIGINAL first frame of the record, in seconds with 6 fractional digits (microseconds)",
+      "host_utc": "host receive wall clock in ISO 8601 UTC with 6 fractional digits"
+    },
+    "column_groups": {
+      "frame_keys": [
+        "frame_index",
+        "seq",
+        "device_us_raw",
+        "host_rel_s",
+        "host_utc"
+      ],
+      "coordinate_keys": [
+        "row1",
+        "col1"
+      ],
+      "coordinate_note": "sensor-coordinate output 9x9 (81 points) mapped once from raw board 12x12; R/C are 1-based sensor logical indices; raw codes/quality move with the same index; unused board channels are excluded and are not bad points; row1/col1 are 1-based logical row/column numbers in the exported coordinate space",
+      "measures": {
+        "ohm": {
+          "wide_suffix": "ohm",
+          "long_column": "resistance_ohm",
+          "unit": "ohm",
+          "decimals": "at most 3, trimmed",
+          "source": "R16 LUT decode; blank for invalid/reserved/saturated/over-range; 0 ohm is valid"
+        },
+        "code": {
+          "wide_suffix": "code",
+          "long_column": "code",
+          "unit": "u16",
+          "source": "raw R16 code as unsigned integer"
+        },
+        "quality": {
+          "wide_suffix": "quality",
+          "long_column": "quality",
+          "unit": "enum",
+          "values": [
+            "ok",
+            "reserved",
+            "saturated",
+            "over_range",
+            "invalid"
+          ],
+          "source": "stable ASCII enum, independent of UI language"
+        },
+        "pressure": {
+          "wide_suffix": "kPa",
+          "long_column": "pressure_kPa",
+          "unit": "kPa",
+          "decimals": "at most 6, trimmed",
+          "source": "recording-time calibration snapshot + recorded method; blank when invalid/out of range/no calibration"
+        }
+      }
+    },
+    "tables": [
+      {
+        "table": 1,
+        "kind": "all_points",
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            1
+          ],
+          [
+            0,
+            2
+          ],
+          [
+            0,
+            3
+          ],
+          [
+            0,
+            4
+          ],
+          [
+            0,
+            5
+          ],
+          [
+            0,
+            6
+          ],
+          [
+            0,
+            7
+          ],
+          [
+            0,
+            8
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            1,
+            3
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            5
+          ],
+          [
+            1,
+            6
+          ],
+          [
+            1,
+            7
+          ],
+          [
+            1,
+            8
+          ],
+          [
+            2,
+            0
+          ],
+          [
+            2,
+            1
+          ],
+          [
+            2,
+            2
+          ],
+          [
+            2,
+            3
+          ],
+          [
+            2,
+            4
+          ],
+          [
+            2,
+            5
+          ],
+          [
+            2,
+            6
+          ],
+          [
+            2,
+            7
+          ],
+          [
+            2,
+            8
+          ],
+          [
+            3,
+            0
+          ],
+          [
+            3,
+            1
+          ],
+          [
+            3,
+            2
+          ],
+          [
+            3,
+            3
+          ],
+          [
+            3,
+            4
+          ],
+          [
+            3,
+            5
+          ],
+          [
+            3,
+            6
+          ],
+          [
+            3,
+            7
+          ],
+          [
+            3,
+            8
+          ],
+          [
+            4,
+            0
+          ],
+          [
+            4,
+            1
+          ],
+          [
+            4,
+            2
+          ],
+          [
+            4,
+            3
+          ],
+          [
+            4,
+            4
+          ],
+          [
+            4,
+            5
+          ],
+          [
+            4,
+            6
+          ],
+          [
+            4,
+            7
+          ],
+          [
+            4,
+            8
+          ],
+          [
+            5,
+            0
+          ],
+          [
+            5,
+            1
+          ],
+          [
+            5,
+            2
+          ],
+          [
+            5,
+            3
+          ],
+          [
+            5,
+            4
+          ],
+          [
+            5,
+            5
+          ],
+          [
+            5,
+            6
+          ],
+          [
+            5,
+            7
+          ],
+          [
+            5,
+            8
+          ],
+          [
+            6,
+            0
+          ],
+          [
+            6,
+            1
+          ],
+          [
+            6,
+            2
+          ],
+          [
+            6,
+            3
+          ],
+          [
+            6,
+            4
+          ],
+          [
+            6,
+            5
+          ],
+          [
+            6,
+            6
+          ],
+          [
+            6,
+            7
+          ],
+          [
+            6,
+            8
+          ],
+          [
+            7,
+            0
+          ],
+          [
+            7,
+            1
+          ],
+          [
+            7,
+            2
+          ],
+          [
+            7,
+            3
+          ],
+          [
+            7,
+            4
+          ],
+          [
+            7,
+            5
+          ],
+          [
+            7,
+            6
+          ],
+          [
+            7,
+            7
+          ],
+          [
+            7,
+            8
+          ],
+          [
+            8,
+            0
+          ],
+          [
+            8,
+            1
+          ],
+          [
+            8,
+            2
+          ],
+          [
+            8,
+            3
+          ],
+          [
+            8,
+            4
+          ],
+          [
+            8,
+            5
+          ],
+          [
+            8,
+            6
+          ],
+          [
+            8,
+            7
+          ],
+          [
+            8,
+            8
+          ]
+        ],
+        "column_count": 8,
+        "columns": [
+          "frame_index",
+          "seq",
+          "device_us_raw",
+          "host_rel_s",
+          "host_utc",
+          "row1",
+          "col1",
+          "resistance_ohm"
+        ],
+        "first_column": "row1",
+        "last_column": "resistance_ohm",
+        "frame_keys": [
+          "frame_index",
+          "seq",
+          "device_us_raw",
+          "host_rel_s",
+          "host_utc"
+        ]
+      }
+    ],
+    "row_count": {
+      "formula": {
+        "kind": "long",
+        "formula": "long: data_rows = frames x exported points",
+        "frames": 10,
+        "points": 81,
+        "rows_per_frame": 81,
+        "data_rows": 810,
+        "range_hit_frames": 10
+      },
+      "data_rows": 810,
+      "frames": 10,
+      "range_hit_frames": 10,
+      "note": "wide: frames; long: frames x exported points; matrix: frames x selected rows x tables; gaps are never filled and extraction never adds rows"
+    },
+    "quality_definitions": {
+      "ok": "valid R16 code (0..65000); ohm column carries the decoded value (0 ohm is valid)",
+      "reserved": "reserved R16 status code (65001..65532); ohm/pressure blank",
+      "saturated": "saturated R16 code 65533; ohm/pressure blank",
+      "over_range": "over-range R16 code 65534; ohm/pressure blank",
+      "invalid": "invalid R16 code 65535; ohm/pressure blank"
+    },
+    "pressure": {
+      "calibration_present": true,
+      "sensor_id": "S09",
+      "version": "v2",
+      "method": "pchip",
+      "unit": "kPa",
+      "decimals": 6,
+      "source": "recording-time calibration snapshot in the source manifest; never the current library",
+      "blank_rules": [
+        "no calibration snapshot or fewer than 2 valid points -> blank",
+        "invalid/reserved/saturated/over-range R16 code -> blank",
+        "decoded resistance outside the recorded calibration resistance range (or 0 ohm) -> blank"
+      ],
+      "reason": ""
+    },
+    "missing_frames": {
+      "seq_gaps": 1,
+      "estimated_missing_frames": 1,
+      "identical_timestamps": 1,
+      "nonuniform_timestamps": true,
+      "note": "drops are described by seq/time/quality; no rows are inserted, no zero filling, no carry-forward; intervals produced by extraction are NOT dropped frames"
+    },
+    "excel": {
+      "row_limit": 1048576,
+      "column_limit": 16384,
+      "row_warning": false,
+      "column_warning": false,
+      "any_warning": false,
+      "max_table_columns": 8,
+      "table_count": 1,
+      "chunk_mode": "custom",
+      "note": "Excel limits apply to one worksheet (header counts as a row). A single CSV for Python/MATLAB may exceed them after explicit confirmation; wide tables over 16,384 columns are split by point/column by default so every table keeps the same frame keys."
+    },
+    "warnings": [
+      {
+        "code": "seq_gaps",
+        "detail": "1 seq gap(s), estimated missing frames 1; gaps are never filled",
+        "seq_gaps": 1,
+        "missing_frames_est": 1
+      },
+      {
+        "code": "identical_timestamps",
+        "detail": "1 frame(s) share the previous frame receive timestamp; kept in original order, never sorted by device counter",
+        "count": 1
+      },
+      {
+        "code": "nonuniform_timestamps",
+        "detail": "receive timestamps are non-uniform; ranges are evaluated on actual receive timestamps, never duration x configured rate"
+      }
+    ]
+  },
+  "estimate": {
+    "estimate_only": true,
+    "method": "sampled_first_mid_last",
+    "samples": 5,
+    "estimated_frames": 10,
+    "estimated_data_rows": 810,
+    "estimated_columns": 8,
+    "estimated_chunks": 4,
+    "estimated_tables": 1,
+    "estimated_data_bytes": 48856,
+    "estimated_header_bytes": 316,
+    "estimated_metadata_bytes": 5924,
+    "estimated_bytes": 55096,
+    "estimated_bytes_low": 51913,
+    "estimated_bytes_high": 60960,
+    "avg_frame_bytes": [
+      4885.6
+    ],
+    "avg_rows_per_frame": [
+      81.0
+    ],
+    "chunks_per_table": [
+      4
+    ],
+    "coordinate_space": "sensor",
+    "raw_geometry": {
+      "rows": 12,
+      "cols": 12
+    },
+    "output_geometry": {
+      "rows": 9,
+      "cols": 9
+    },
+    "raw_frame": {
+      "rows": 12,
+      "cols": 12,
+      "wire_bytes": 306,
+      "note": "raw recorded frames remain at board size; small-sensor output does not reduce scan/transfer rate"
+    },
+    "margin_ratio": 0.1,
+    "required_bytes": 60606,
+    "peak_temp_bytes": 55096,
+    "free_bytes": 147952582656,
+    "sufficient": true,
+    "note": "estimate-only: sampled serialization extrapolated to all output units plus headers/metadata; actual bytes and rows are reported by the export result. Chunking does not reduce total size."
+  },
+  "actual": {
+    "frames": 10,
+    "data_rows": 810,
+    "chunks": 4,
+    "csv_files": 4,
+    "files": 5,
+    "csv_bytes": 48635,
+    "metadata_bytes": 29981,
+    "total_bytes": 78616,
+    "elapsed_s": 0.0218,
+    "exported_utc": "2026-12-29T17:28:48Z",
+    "experiment_duration_s": 0.02,
+    "throughput_frames_per_s": 459.55,
+    "throughput_bytes_per_s": 2235013.0,
+    "estimated_bytes": 55096,
+    "estimate_only": true,
+    "estimate_error_ratio": 0.42689
+  },
+  "output": {
+    "mode": "directory",
+    "name": "desktop_9x9_long_multivolume",
+    "directory": "desktop_9x9_long_multivolume",
+    "csv_files": [
+      "part_0001.csv",
+      "part_0002.csv",
+      "part_0003.csv",
+      "part_0004.csv"
+    ],
+    "metadata_file": "manifest.json"
+  },
+  "chunks": [
+    {
+      "part": 1,
+      "file": "part_0001.csv",
+      "table": 1,
+      "bytes": 14823,
+      "data_rows": 243,
+      "frames": 3,
+      "header_rows": 1,
+      "sha256": "e151a0da45375fa58787af2f61abfbdd10a1706bf9d6d73c3d298f5fb8e657f3",
+      "first_frame_index": 0,
+      "last_frame_index": 2,
+      "first_seq": 10,
+      "last_seq": 12,
+      "first_host_rel_s": 0.0,
+      "last_host_rel_s": 0.004,
+      "index": 1,
+      "key_range": {
+        "frame_index": [
+          0,
+          2
+        ],
+        "seq": [
+          10,
+          12
+        ]
+      }
+    },
+    {
+      "part": 2,
+      "file": "part_0002.csv",
+      "table": 1,
+      "bytes": 14312,
+      "data_rows": 243,
+      "frames": 3,
+      "header_rows": 1,
+      "sha256": "18232bd3504efb271dc434817bc10ad6a4c56bb168be7d05743a865cc9fea9e1",
+      "first_frame_index": 3,
+      "last_frame_index": 5,
+      "first_seq": 14,
+      "last_seq": 16,
+      "first_host_rel_s": 0.006,
+      "last_host_rel_s": 0.008,
+      "index": 2,
+      "key_range": {
+        "frame_index": [
+          3,
+          5
+        ],
+        "seq": [
+          14,
+          16
+        ]
+      }
+    },
+    {
+      "part": 3,
+      "file": "part_0003.csv",
+      "table": 1,
+      "bytes": 14604,
+      "data_rows": 243,
+      "frames": 3,
+      "header_rows": 1,
+      "sha256": "8d1586fbad631a8ac6853c66fff971e9bb003c2fe2c192b5c114b7f496d5f7e1",
+      "first_frame_index": 6,
+      "last_frame_index": 8,
+      "first_seq": 17,
+      "last_seq": 19,
+      "first_host_rel_s": 0.012,
+      "last_host_rel_s": 0.016,
+      "index": 3,
+      "key_range": {
+        "frame_index": [
+          6,
+          8
+        ],
+        "seq": [
+          17,
+          19
+        ]
+      }
+    },
+    {
+      "part": 4,
+      "file": "part_0004.csv",
+      "table": 1,
+      "bytes": 4896,
+      "data_rows": 81,
+      "frames": 1,
+      "header_rows": 1,
+      "sha256": "1c9e6ae44f38b04fb522c01723122dc6da4a0c8d72628819bcaaee982a83d7a9",
+      "first_frame_index": 9,
+      "last_frame_index": 9,
+      "first_seq": 20,
+      "last_seq": 20,
+      "first_host_rel_s": 0.02,
+      "last_host_rel_s": 0.02,
+      "index": 4,
+      "key_range": {
+        "frame_index": [
+          9,
+          9
+        ],
+        "seq": [
+          20,
+          20
+        ]
+      }
+    }
+  ]
+}

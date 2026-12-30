@@ -1,0 +1,88 @@
+{
+ "schema": "arrayreader.recording/1",
+ "status": "complete",
+ "created_utc": "2026-12-29T17:28:47Z",
+ "app_version": "1.3.1",
+ "board": {
+  "key": "sim:12x12",
+  "board_id": "L1V1",
+  "model": 65281,
+  "source": "sim",
+  "alias": "Sim 12x12",
+  "uid_hex": "0000A1B2",
+  "direction": "FWD"
+ },
+ "session": {
+  "started_utc": "2026-12-29T07:00:00Z",
+  "mhz_req": 500000,
+  "mhz_ack": 500000,
+  "mode": 2,
+  "direction": "FWD",
+  "direction_code": 1,
+  "source": "sim"
+ },
+ "info_by_role": {
+  "1": {
+   "minor": 1,
+   "role": 1,
+   "model": 65281,
+   "uid_hex": "0000A1B2",
+   "boot": 123,
+   "rows": 32,
+   "cols": 32,
+   "fmt": 1,
+   "map_id": 0,
+   "max_acq": 500000,
+   "max_port": 0,
+   "caps": 3,
+   "app_version": "1.3.1",
+   "hw_revision": "A",
+   "version_state": "ok",
+   "version_problem": "",
+   "temp_sources": [],
+   "temp_problem": "",
+   "bidir": null,
+   "bidir_problem": "",
+   "tlvs_hex": [],
+   "data_len": 2048
+  }
+ },
+ "calibration": null,
+ "wiring": null,
+ "sensor_context": null,
+ "sensor_profile": null,
+ "components": null,
+ "time_base": {
+  "host": "monotonic_ns",
+  "device": "microseconds_u32_wrapping"
+ },
+ "counts": {
+  "frames": 3,
+  "gaps": 0,
+  "duplicates": 0,
+  "stale": 0,
+  "bad_crc": 0,
+  "temp_events": 0,
+  "index_rows": 3,
+  "data_frames": 3,
+  "index_lines": 3
+ },
+ "files": {
+  "frames": "frames.bin",
+  "index": "index.jsonl",
+  "temps": "temps.jsonl"
+ },
+ "recovery": {
+  "in_progress": false,
+  "recoverable_prefix": true
+ },
+ "end_reason": "golden_fixture",
+ "ended_utc": "2026-12-29T17:28:47Z",
+ "integrity": {
+  "index_matches": true,
+  "ok": true,
+  "frames": 3,
+  "index_rows": 3,
+  "crc_checked_on_read": true
+ }
+}

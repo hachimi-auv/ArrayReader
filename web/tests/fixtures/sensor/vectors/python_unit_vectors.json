@@ -1,0 +1,482 @@
+{
+  "detections": [
+    {
+      "kind": "resistance",
+      "text": "Ω",
+      "problem": null,
+      "scale": 1.0,
+      "unit": "Ω",
+      "label": "Ω"
+    },
+    {
+      "kind": "resistance",
+      "text": "ohm",
+      "problem": null,
+      "scale": 1.0,
+      "unit": "Ω",
+      "label": "Ω"
+    },
+    {
+      "kind": "resistance",
+      "text": "Ohm",
+      "problem": null,
+      "scale": 1.0,
+      "unit": "Ω",
+      "label": "Ω"
+    },
+    {
+      "kind": "resistance",
+      "text": "OHM",
+      "problem": null,
+      "scale": 1.0,
+      "unit": "Ω",
+      "label": "Ω"
+    },
+    {
+      "kind": "resistance",
+      "text": "kΩ",
+      "problem": null,
+      "scale": 1000.0,
+      "unit": "kΩ",
+      "label": "kΩ"
+    },
+    {
+      "kind": "resistance",
+      "text": "kOhm",
+      "problem": null,
+      "scale": 1000.0,
+      "unit": "kΩ",
+      "label": "kΩ"
+    },
+    {
+      "kind": "resistance",
+      "text": "KΩ",
+      "problem": null,
+      "scale": 1000.0,
+      "unit": "kΩ",
+      "label": "kΩ"
+    },
+    {
+      "kind": "resistance",
+      "text": "MΩ",
+      "problem": null,
+      "scale": 1000000.0,
+      "unit": "MΩ",
+      "label": "MΩ"
+    },
+    {
+      "kind": "resistance",
+      "text": "MOhm",
+      "problem": null,
+      "scale": 1000000.0,
+      "unit": "MΩ",
+      "label": "MΩ"
+    },
+    {
+      "kind": "resistance",
+      "text": "mΩ",
+      "problem": null,
+      "scale": 0.001,
+      "unit": "mΩ",
+      "label": "mΩ"
+    },
+    {
+      "kind": "resistance",
+      "text": "mOhm",
+      "problem": null,
+      "scale": 0.001,
+      "unit": "mΩ",
+      "label": "mΩ"
+    },
+    {
+      "kind": "resistance",
+      "text": "兆欧",
+      "problem": null,
+      "scale": 1000000.0,
+      "unit": "MΩ",
+      "label": "MΩ"
+    },
+    {
+      "kind": "resistance",
+      "text": "千欧",
+      "problem": null,
+      "scale": 1000.0,
+      "unit": "kΩ",
+      "label": "kΩ"
+    },
+    {
+      "kind": "resistance",
+      "text": "毫欧",
+      "problem": null,
+      "scale": 0.001,
+      "unit": "mΩ",
+      "label": "mΩ"
+    },
+    {
+      "kind": "resistance",
+      "text": "GΩ",
+      "problem": "unsupported",
+      "scale": null,
+      "unit": null,
+      "label": ""
+    },
+    {
+      "kind": "resistance",
+      "text": "uΩ",
+      "problem": "unsupported",
+      "scale": null,
+      "unit": null,
+      "label": ""
+    },
+    {
+      "kind": "resistance",
+      "text": "µΩ",
+      "problem": "unsupported",
+      "scale": null,
+      "unit": null,
+      "label": ""
+    },
+    {
+      "kind": "resistance",
+      "text": "mω",
+      "problem": "ambiguous",
+      "scale": null,
+      "unit": null,
+      "label": ""
+    },
+    {
+      "kind": "resistance",
+      "text": "mohm",
+      "problem": "ambiguous",
+      "scale": null,
+      "unit": null,
+      "label": ""
+    },
+    {
+      "kind": "resistance",
+      "text": "m_ohm",
+      "problem": "ambiguous",
+      "scale": null,
+      "unit": null,
+      "label": ""
+    },
+    {
+      "kind": "resistance",
+      "text": "kΩ/MΩ",
+      "problem": "ambiguous",
+      "scale": null,
+      "unit": null,
+      "label": ""
+    },
+    {
+      "kind": "resistance",
+      "text": "MPa/mPa",
+      "problem": "unsupported",
+      "scale": null,
+      "unit": null,
+      "label": ""
+    },
+    {
+      "kind": "resistance",
+      "text": "",
+      "problem": "unsupported",
+      "scale": null,
+      "unit": null,
+      "label": ""
+    },
+    {
+      "kind": "resistance",
+      "text": "resistance",
+      "problem": "unsupported",
+      "scale": null,
+      "unit": null,
+      "label": ""
+    },
+    {
+      "kind": "pressure",
+      "text": "Pa",
+      "problem": null,
+      "scale": 0.001,
+      "unit": "kPa",
+      "label": "Pa"
+    },
+    {
+      "kind": "pressure",
+      "text": "kPa",
+      "problem": null,
+      "scale": 1.0,
+      "unit": "kPa",
+      "label": "kPa"
+    },
+    {
+      "kind": "pressure",
+      "text": "KPa",
+      "problem": null,
+      "scale": 1.0,
+      "unit": "kPa",
+      "label": "kPa"
+    },
+    {
+      "kind": "pressure",
+      "text": "kpa",
+      "problem": null,
+      "scale": 1.0,
+      "unit": "kPa",
+      "label": "kPa"
+    },
+    {
+      "kind": "pressure",
+      "text": "MPa",
+      "problem": null,
+      "scale": 1000.0,
+      "unit": "kPa",
+      "label": "MPa"
+    },
+    {
+      "kind": "pressure",
+      "text": "Mpa",
+      "problem": null,
+      "scale": 1000.0,
+      "unit": "kPa",
+      "label": "MPa"
+    },
+    {
+      "kind": "pressure",
+      "text": "mPa",
+      "problem": null,
+      "scale": 1e-06,
+      "unit": "kPa",
+      "label": "mPa"
+    },
+    {
+      "kind": "pressure",
+      "text": "hPa",
+      "problem": null,
+      "scale": 0.1,
+      "unit": "kPa",
+      "label": "hPa"
+    },
+    {
+      "kind": "pressure",
+      "text": "bar",
+      "problem": null,
+      "scale": 100.0,
+      "unit": "kPa",
+      "label": "bar"
+    },
+    {
+      "kind": "pressure",
+      "text": "mBar",
+      "problem": null,
+      "scale": 0.1,
+      "unit": "kPa",
+      "label": "mbar"
+    },
+    {
+      "kind": "pressure",
+      "text": "mbar",
+      "problem": "ambiguous",
+      "scale": null,
+      "unit": null,
+      "label": ""
+    },
+    {
+      "kind": "pressure",
+      "text": "兆帕",
+      "problem": null,
+      "scale": 1000.0,
+      "unit": "kPa",
+      "label": "MPa"
+    },
+    {
+      "kind": "pressure",
+      "text": "千帕",
+      "problem": null,
+      "scale": 1.0,
+      "unit": "kPa",
+      "label": "kPa"
+    },
+    {
+      "kind": "pressure",
+      "text": "百帕",
+      "problem": null,
+      "scale": 0.1,
+      "unit": "kPa",
+      "label": "hPa"
+    },
+    {
+      "kind": "pressure",
+      "text": "毫帕",
+      "problem": null,
+      "scale": 1e-06,
+      "unit": "kPa",
+      "label": "mPa"
+    },
+    {
+      "kind": "pressure",
+      "text": "兆巴",
+      "problem": null,
+      "scale": 100000000.0,
+      "unit": "kPa",
+      "label": "Mbar"
+    },
+    {
+      "kind": "pressure",
+      "text": "千巴",
+      "problem": null,
+      "scale": 100000.0,
+      "unit": "kPa",
+      "label": "kbar"
+    },
+    {
+      "kind": "pressure",
+      "text": "毫巴",
+      "problem": null,
+      "scale": 0.1,
+      "unit": "kPa",
+      "label": "mbar"
+    },
+    {
+      "kind": "pressure",
+      "text": "psi",
+      "problem": "unsupported",
+      "scale": null,
+      "unit": null,
+      "label": ""
+    },
+    {
+      "kind": "pressure",
+      "text": "GPa",
+      "problem": "unsupported",
+      "scale": null,
+      "unit": null,
+      "label": ""
+    },
+    {
+      "kind": "pressure",
+      "text": "mpa",
+      "problem": "ambiguous",
+      "scale": null,
+      "unit": null,
+      "label": ""
+    },
+    {
+      "kind": "pressure",
+      "text": "MPa/mPa",
+      "problem": "ambiguous",
+      "scale": null,
+      "unit": null,
+      "label": ""
+    },
+    {
+      "kind": "pressure",
+      "text": "mPa/kPa",
+      "problem": "ambiguous",
+      "scale": null,
+      "unit": null,
+      "label": ""
+    },
+    {
+      "kind": "pressure",
+      "text": "",
+      "problem": "unsupported",
+      "scale": null,
+      "unit": null,
+      "label": ""
+    },
+    {
+      "kind": "pressure",
+      "text": "pressure",
+      "problem": "unsupported",
+      "scale": null,
+      "unit": null,
+      "label": ""
+    }
+  ],
+  "resistance_conversions": [
+    {
+      "value": 100,
+      "unit": "kΩ",
+      "ohm": 100000.0
+    },
+    {
+      "value": 2,
+      "unit": "MΩ",
+      "ohm": 2000000.0
+    },
+    {
+      "value": 500,
+      "unit": "mΩ",
+      "ohm": 0.5
+    },
+    {
+      "value": 1000,
+      "unit": "Ω",
+      "ohm": 1000.0
+    },
+    {
+      "value": 1,
+      "unit": "mOhm",
+      "ohm": 0.001
+    },
+    {
+      "value": 1,
+      "unit": "兆欧",
+      "ohm": 1000000.0
+    },
+    {
+      "value": 0.5,
+      "unit": "ohm",
+      "ohm": 0.5
+    }
+  ],
+  "pressure_conversions": [
+    {
+      "value": 0.05,
+      "unit": "MPa",
+      "kpa": 50.0
+    },
+    {
+      "value": 500,
+      "unit": "kPa",
+      "kpa": 500.0
+    },
+    {
+      "value": 1000,
+      "unit": "mPa",
+      "kpa": 0.001
+    },
+    {
+      "value": 1,
+      "unit": "bar",
+      "kpa": 100.0
+    },
+    {
+      "value": 1,
+      "unit": "兆帕",
+      "kpa": 1000.0
+    },
+    {
+      "value": 500,
+      "unit": "Pa",
+      "kpa": 0.5
+    }
+  ],
+  "pressure_displays": [
+    {
+      "kpa": 500,
+      "unit": "MPa",
+      "value": 0.5
+    },
+    {
+      "kpa": 500,
+      "unit": "kPa",
+      "value": 500.0
+    },
+    {
+      "kpa": 500,
+      "unit": "mPa",
+      "value": 500000000.0
+    }
+  ]
+}

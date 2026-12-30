@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "celadon",
+  "name": "浅色 · 青瓷",
+  "name_en": "Light · Celadon",
+  "kind": "light",
+  "colors": {
+    "bg": "#EFF6F2",
+    "panel": "#FBFDFB",
+    "nav": "#E2EFE8",
+    "top": "#C7E1D5",
+    "border": "#C1D4CA",
+    "text": "#173A32",
+    "weak": "#466459",
+    "accent": "#146552",
+    "onAccent": "#FFFFFF",
+    "selected": "#CBE9DE",
+    "ok": "#11603D",
+    "warn": "#824904",
+    "error": "#A02A3A",
+    "status": "#115846",
+    "onStatus": "#FFFFFF"
+  }
+}

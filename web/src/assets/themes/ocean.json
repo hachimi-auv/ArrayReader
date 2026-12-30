@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "ocean",
+  "name": "深色 · 深海",
+  "name_en": "Dark · Deep Ocean",
+  "kind": "dark",
+  "colors": {
+    "bg": "#0F1B29",
+    "panel": "#132334",
+    "nav": "#0A1520",
+    "top": "#0F1B29",
+    "border": "#2D475B",
+    "text": "#DDEAF7",
+    "weak": "#A1BECF",
+    "accent": "#107477",
+    "onAccent": "#FFFFFF",
+    "selected": "#164457",
+    "ok": "#72DFB0",
+    "warn": "#F6C674",
+    "error": "#FF9F9F",
+    "status": "#10555D",
+    "onStatus": "#FFFFFF"
+  }
+}

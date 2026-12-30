@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "kind": "arrayreader.sensor.device_export",
+  "exported_utc": "2026-12-30T01:40:04Z",
+  "app_version": "1.3.2",
+  "device": {
+    "schema_version": 1,
+    "kind": "arrayreader.sensor.device",
+    "device_id": "20ccb383-d16f-46eb-91a2-d2d5457dba4b",
+    "name": "验收空白09",
+    "model": "",
+    "vendor": "",
+    "batch": "",
+    "serial": "",
+    "tags": [],
+    "notes": "",
+    "array_rows": 9,
+    "array_cols": 9,
+    "created_utc": "2026-12-30T01:40:04Z",
+    "updated_utc": "2026-12-30T01:40:04Z",
+    "default_revision_id": "",
+    "archived": false,
+    "archived_utc": "",
+    "revisions": [],
+    "short_code": "S02",
+    "profile_version": 1
+  }
+}

@@ -1,0 +1,276 @@
+{
+  "schema": "arrayreader.wiring.snapshot.v1",
+  "kind": "wiring_snapshot",
+  "mapping_id": "wp_syn_2x3",
+  "mapping_version": 1,
+  "version": 1,
+  "name": "合成预设 2×3 非对称",
+  "tags": [
+    "synthetic",
+    "2x3"
+  ],
+  "notes": "Synthetic wiring preset; no real hardware data.",
+  "source": "manual",
+  "record_source": "",
+  "created_utc": "2026-06-01T08:00:00Z",
+  "modified_utc": "2026-06-01T08:00:00Z",
+  "frozen_utc": "2026-06-01T08:00:00Z",
+  "board_id": "custom_synth_4x5",
+  "board_label": "Synthetic 4x5 carrier",
+  "board_model": null,
+  "board_rows": 4,
+  "board_cols": 5,
+  "board_revision": null,
+  "interfaces": [],
+  "profile_id": null,
+  "profile_rev": null,
+  "map_id": 1,
+  "board": {
+    "board_id": "custom_synth_4x5",
+    "label": "Synthetic 4x5 carrier",
+    "model": null,
+    "rows": 4,
+    "cols": 5,
+    "revision": null,
+    "interfaces": [],
+    "map_id": 1,
+    "profile_id": null,
+    "profile_rev": null,
+    "pin_source": "logical",
+    "qualified_revisions": [],
+    "bidirectional": false,
+    "can_apply_roles": false
+  },
+  "pin_facts": {
+    "board_id": "custom_synth_4x5",
+    "row_connector": {
+      "name": "P",
+      "role": "row",
+      "pins": [],
+      "p_ports": [],
+      "pin_known": false,
+      "p_known": false,
+      "qualified_revisions": [],
+      "source": ""
+    },
+    "col_connector": {
+      "name": "P",
+      "role": "col",
+      "pins": [],
+      "p_ports": [],
+      "pin_known": false,
+      "p_known": false,
+      "qualified_revisions": [],
+      "source": ""
+    },
+    "qualified_revisions": [],
+    "pin_source": "logical"
+  },
+  "row_connector": {
+    "name": "P",
+    "role": "row",
+    "pins": [],
+    "p_ports": [],
+    "pin_known": false,
+    "p_known": false,
+    "qualified_revisions": [],
+    "source": ""
+  },
+  "col_connector": {
+    "name": "P",
+    "role": "col",
+    "pins": [],
+    "p_ports": [],
+    "pin_known": false,
+    "p_known": false,
+    "qualified_revisions": [],
+    "source": ""
+  },
+  "qualified_revisions": [],
+  "pin_source": "logical",
+  "channel_source": "board_logical",
+  "coordinate_base": 1,
+  "coordinate_system": "sensor",
+  "board_coordinate_system": "board_raw",
+  "sensor_rows": 2,
+  "sensor_cols": 3,
+  "sensor_size": [
+    2,
+    3
+  ],
+  "board_size": [
+    4,
+    5
+  ],
+  "axis_swap": false,
+  "pose": {
+    "rotation": 0,
+    "mirror": false
+  },
+  "display_rows": 2,
+  "display_cols": 3,
+  "row_to_sensor": [
+    2,
+    null,
+    1,
+    null
+  ],
+  "col_to_sensor": [
+    3,
+    null,
+    1,
+    2,
+    null
+  ],
+  "row_to_sensor0": [
+    1,
+    null,
+    0,
+    null
+  ],
+  "col_to_sensor0": [
+    2,
+    null,
+    0,
+    1,
+    null
+  ],
+  "sensor_row_to_board": [
+    3,
+    1
+  ],
+  "sensor_col_to_board": [
+    3,
+    4,
+    1
+  ],
+  "sensor_row_to_board0": [
+    2,
+    0
+  ],
+  "sensor_col_to_board0": [
+    2,
+    3,
+    0
+  ],
+  "unused_rows0": [
+    1,
+    3
+  ],
+  "unused_cols0": [
+    1,
+    4
+  ],
+  "unused_board_rows": [
+    2,
+    4
+  ],
+  "unused_board_cols": [
+    2,
+    5
+  ],
+  "undetermined_rows0": [],
+  "undetermined_cols0": [],
+  "undetermined_board_rows": [],
+  "undetermined_board_cols": [],
+  "unused_confirmed": true,
+  "active_channels_known": true,
+  "mapping_complete": false,
+  "row_wire_names": [
+    "",
+    "",
+    "",
+    ""
+  ],
+  "col_wire_names": [
+    "",
+    "",
+    "",
+    "",
+    ""
+  ],
+  "channels": [
+    {
+      "group": "row",
+      "board": 1,
+      "target": 2,
+      "state": "mapped",
+      "channel": "R1",
+      "wire_name": ""
+    },
+    {
+      "group": "row",
+      "board": 2,
+      "target": null,
+      "state": "unused",
+      "channel": "R2",
+      "wire_name": ""
+    },
+    {
+      "group": "row",
+      "board": 3,
+      "target": 1,
+      "state": "mapped",
+      "channel": "R3",
+      "wire_name": ""
+    },
+    {
+      "group": "row",
+      "board": 4,
+      "target": null,
+      "state": "unused",
+      "channel": "R4",
+      "wire_name": ""
+    },
+    {
+      "group": "col",
+      "board": 1,
+      "target": 3,
+      "state": "mapped",
+      "channel": "C1",
+      "wire_name": ""
+    },
+    {
+      "group": "col",
+      "board": 2,
+      "target": null,
+      "state": "unused",
+      "channel": "C2",
+      "wire_name": ""
+    },
+    {
+      "group": "col",
+      "board": 3,
+      "target": 1,
+      "state": "mapped",
+      "channel": "C3",
+      "wire_name": ""
+    },
+    {
+      "group": "col",
+      "board": 4,
+      "target": 2,
+      "state": "mapped",
+      "channel": "C4",
+      "wire_name": ""
+    },
+    {
+      "group": "col",
+      "board": 5,
+      "target": null,
+      "state": "unused",
+      "channel": "C5",
+      "wire_name": ""
+    }
+  ],
+  "recommendation": {
+    "sensor_device_id": "",
+    "sensor_revision": "",
+    "sensor_short_id": "S04",
+    "note": "synthetic recommendation"
+  },
+  "direction_note": "FWD/REV DATA is already normalized by the protocol; mapping never transposes for REV",
+  "rotation_does_not_change_export": true,
+  "absolute_pins_inferred": false,
+  "unused_note": "unused board lines are not indexed; they are excluded from logical points, stats, alarms and pressure conversion"
+}

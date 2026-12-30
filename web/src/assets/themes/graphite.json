@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "graphite",
+  "name": "深色 · 石墨",
+  "name_en": "Dark · Graphite",
+  "kind": "dark",
+  "colors": {
+    "bg": "#181818",
+    "panel": "#1F1F1F",
+    "nav": "#181818",
+    "top": "#181818",
+    "border": "#363636",
+    "text": "#E1E1E1",
+    "weak": "#B1B1B1",
+    "accent": "#0078D4",
+    "onAccent": "#FFFFFF",
+    "selected": "#094771",
+    "ok": "#67D49C",
+    "warn": "#F3C277",
+    "error": "#FF8686",
+    "status": "#0071B9",
+    "onStatus": "#FFFFFF"
+  }
+}

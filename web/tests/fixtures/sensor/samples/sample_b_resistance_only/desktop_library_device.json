@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "kind": "arrayreader.sensor.device",
+  "device_id": "22222222-2222-4222-8222-222222222222",
+  "name": "合成样片 B（仅电阻）",
+  "model": "SYN-B",
+  "vendor": "Synthetic Labs",
+  "batch": "BATCH-B",
+  "serial": "SN-B-002",
+  "tags": [
+    "synthetic",
+    "resistance-only"
+  ],
+  "notes": "Resistance-only sample; no curve is fabricated.",
+  "array_rows": 9,
+  "array_cols": 9,
+  "created_utc": "2026-06-01T08:00:00Z",
+  "updated_utc": "2026-06-01T08:00:00Z",
+  "default_revision_id": "",
+  "archived": false,
+  "archived_utc": "",
+  "revisions": [],
+  "short_code": "S02",
+  "adapter": "SYN-ADAPTER-B",
+  "profile_version": 1
+}

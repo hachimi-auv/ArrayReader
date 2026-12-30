@@ -1,0 +1,1220 @@
+{
+  "schema": "arrayreader.wiring.preset.v1",
+  "kind": "wiring_snapshot",
+  "mapping_id": "wp_syn_9x9",
+  "mapping_version": 1,
+  "version": 1,
+  "name": "合成预设 9×9 子集",
+  "tags": [
+    "synthetic",
+    "9x9"
+  ],
+  "notes": "Synthetic wiring preset; no real hardware data.",
+  "source": "preset",
+  "record_source": "",
+  "created_utc": "2026-06-01T08:00:00Z",
+  "modified_utc": "2026-06-01T08:00:00Z",
+  "frozen_utc": "2026-12-29T17:27:51Z",
+  "board_id": "l1_v1_mini",
+  "board_label": "L1 V1-mini",
+  "board_model": 1,
+  "board_rows": 12,
+  "board_cols": 12,
+  "board_revision": null,
+  "interfaces": [
+    "FPC1",
+    "FPC2"
+  ],
+  "profile_id": null,
+  "profile_rev": null,
+  "map_id": 1,
+  "board": {
+    "board_id": "l1_v1_mini",
+    "label": "L1 V1-mini",
+    "model": 1,
+    "rows": 12,
+    "cols": 12,
+    "revision": null,
+    "interfaces": [
+      "FPC1",
+      "FPC2"
+    ],
+    "map_id": 1,
+    "profile_id": null,
+    "profile_rev": null,
+    "pin_source": "03_板卡/L1/V1-mini/02_固件编写指南.md L32-45 (V1-mini): FPC2 row pins 5 8 7 6 1 3 4 2 10 12 11 9; FPC1 col pins 5 8 7 6 11 12 10 9 1 3 4 2; P numbers not declared -> blank",
+    "qualified_revisions": [
+      "V1-mini"
+    ],
+    "bidirectional": false,
+    "can_apply_roles": false
+  },
+  "pin_facts": {
+    "board_id": "l1_v1_mini",
+    "row_connector": {
+      "name": "FPC2",
+      "role": "row",
+      "pins": [
+        5,
+        8,
+        7,
+        6,
+        1,
+        3,
+        4,
+        2,
+        10,
+        12,
+        11,
+        9
+      ],
+      "p_ports": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "pin_known": true,
+      "p_known": false,
+      "qualified_revisions": [
+        "V1-mini"
+      ],
+      "source": "03_板卡/L1/V1-mini/02_固件编写指南.md L32-45 (V1-mini): FPC2 row pins 5 8 7 6 1 3 4 2 10 12 11 9; FPC1 col pins 5 8 7 6 11 12 10 9 1 3 4 2; P numbers not declared -> blank"
+    },
+    "col_connector": {
+      "name": "FPC1",
+      "role": "col",
+      "pins": [
+        5,
+        8,
+        7,
+        6,
+        11,
+        12,
+        10,
+        9,
+        1,
+        3,
+        4,
+        2
+      ],
+      "p_ports": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "pin_known": true,
+      "p_known": false,
+      "qualified_revisions": [
+        "V1-mini"
+      ],
+      "source": "03_板卡/L1/V1-mini/02_固件编写指南.md L32-45 (V1-mini): FPC2 row pins 5 8 7 6 1 3 4 2 10 12 11 9; FPC1 col pins 5 8 7 6 11 12 10 9 1 3 4 2; P numbers not declared -> blank"
+    },
+    "qualified_revisions": [
+      "V1-mini"
+    ],
+    "pin_source": "03_板卡/L1/V1-mini/02_固件编写指南.md L32-45 (V1-mini): FPC2 row pins 5 8 7 6 1 3 4 2 10 12 11 9; FPC1 col pins 5 8 7 6 11 12 10 9 1 3 4 2; P numbers not declared -> blank"
+  },
+  "row_connector": {
+    "name": "FPC2",
+    "role": "row",
+    "pins": [
+      5,
+      8,
+      7,
+      6,
+      1,
+      3,
+      4,
+      2,
+      10,
+      12,
+      11,
+      9
+    ],
+    "p_ports": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    "pin_known": true,
+    "p_known": false,
+    "qualified_revisions": [
+      "V1-mini"
+    ],
+    "source": "03_板卡/L1/V1-mini/02_固件编写指南.md L32-45 (V1-mini): FPC2 row pins 5 8 7 6 1 3 4 2 10 12 11 9; FPC1 col pins 5 8 7 6 11 12 10 9 1 3 4 2; P numbers not declared -> blank"
+  },
+  "col_connector": {
+    "name": "FPC1",
+    "role": "col",
+    "pins": [
+      5,
+      8,
+      7,
+      6,
+      11,
+      12,
+      10,
+      9,
+      1,
+      3,
+      4,
+      2
+    ],
+    "p_ports": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    "pin_known": true,
+    "p_known": false,
+    "qualified_revisions": [
+      "V1-mini"
+    ],
+    "source": "03_板卡/L1/V1-mini/02_固件编写指南.md L32-45 (V1-mini): FPC2 row pins 5 8 7 6 1 3 4 2 10 12 11 9; FPC1 col pins 5 8 7 6 11 12 10 9 1 3 4 2; P numbers not declared -> blank"
+  },
+  "qualified_revisions": [
+    "V1-mini"
+  ],
+  "pin_source": "logical",
+  "channel_source": "board_logical",
+  "coordinate_base": 1,
+  "coordinate_system": "sensor",
+  "board_coordinate_system": "board_raw",
+  "sensor_rows": 9,
+  "sensor_cols": 9,
+  "sensor_size": [
+    9,
+    9
+  ],
+  "board_size": [
+    12,
+    12
+  ],
+  "axis_swap": false,
+  "pose": {
+    "rotation": 0,
+    "mirror": false
+  },
+  "display_rows": 9,
+  "display_cols": 9,
+  "row_to_sensor": [
+    2,
+    9,
+    4,
+    7,
+    1,
+    null,
+    5,
+    6,
+    null,
+    8,
+    null,
+    3
+  ],
+  "col_to_sensor": [
+    5,
+    2,
+    null,
+    7,
+    8,
+    3,
+    6,
+    null,
+    1,
+    9,
+    null,
+    4
+  ],
+  "row_to_sensor0": [
+    1,
+    8,
+    3,
+    6,
+    0,
+    null,
+    4,
+    5,
+    null,
+    7,
+    null,
+    2
+  ],
+  "col_to_sensor0": [
+    4,
+    1,
+    null,
+    6,
+    7,
+    2,
+    5,
+    null,
+    0,
+    8,
+    null,
+    3
+  ],
+  "sensor_row_to_board": [
+    5,
+    1,
+    12,
+    3,
+    7,
+    8,
+    4,
+    10,
+    2
+  ],
+  "sensor_col_to_board": [
+    9,
+    2,
+    6,
+    12,
+    1,
+    7,
+    4,
+    5,
+    10
+  ],
+  "sensor_row_to_board0": [
+    4,
+    0,
+    11,
+    2,
+    6,
+    7,
+    3,
+    9,
+    1
+  ],
+  "sensor_col_to_board0": [
+    8,
+    1,
+    5,
+    11,
+    0,
+    6,
+    3,
+    4,
+    9
+  ],
+  "unused_rows0": [
+    5,
+    8,
+    10
+  ],
+  "unused_cols0": [
+    2,
+    7,
+    10
+  ],
+  "unused_board_rows": [
+    6,
+    9,
+    11
+  ],
+  "unused_board_cols": [
+    3,
+    8,
+    11
+  ],
+  "undetermined_rows0": [],
+  "undetermined_cols0": [],
+  "undetermined_board_rows": [],
+  "undetermined_board_cols": [],
+  "unused_confirmed": true,
+  "active_channels_known": true,
+  "mapping_complete": true,
+  "row_wire_names": [
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    ""
+  ],
+  "col_wire_names": [
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    ""
+  ],
+  "channels": [
+    {
+      "group": "row",
+      "board": 1,
+      "target": 2,
+      "state": "mapped",
+      "channel": "R1",
+      "wire_name": ""
+    },
+    {
+      "group": "row",
+      "board": 2,
+      "target": 9,
+      "state": "mapped",
+      "channel": "R2",
+      "wire_name": ""
+    },
+    {
+      "group": "row",
+      "board": 3,
+      "target": 4,
+      "state": "mapped",
+      "channel": "R3",
+      "wire_name": ""
+    },
+    {
+      "group": "row",
+      "board": 4,
+      "target": 7,
+      "state": "mapped",
+      "channel": "R4",
+      "wire_name": ""
+    },
+    {
+      "group": "row",
+      "board": 5,
+      "target": 1,
+      "state": "mapped",
+      "channel": "R5",
+      "wire_name": ""
+    },
+    {
+      "group": "row",
+      "board": 6,
+      "target": null,
+      "state": "unused",
+      "channel": "R6",
+      "wire_name": ""
+    },
+    {
+      "group": "row",
+      "board": 7,
+      "target": 5,
+      "state": "mapped",
+      "channel": "R7",
+      "wire_name": ""
+    },
+    {
+      "group": "row",
+      "board": 8,
+      "target": 6,
+      "state": "mapped",
+      "channel": "R8",
+      "wire_name": ""
+    },
+    {
+      "group": "row",
+      "board": 9,
+      "target": null,
+      "state": "unused",
+      "channel": "R9",
+      "wire_name": ""
+    },
+    {
+      "group": "row",
+      "board": 10,
+      "target": 8,
+      "state": "mapped",
+      "channel": "R10",
+      "wire_name": ""
+    },
+    {
+      "group": "row",
+      "board": 11,
+      "target": null,
+      "state": "unused",
+      "channel": "R11",
+      "wire_name": ""
+    },
+    {
+      "group": "row",
+      "board": 12,
+      "target": 3,
+      "state": "mapped",
+      "channel": "R12",
+      "wire_name": ""
+    },
+    {
+      "group": "col",
+      "board": 1,
+      "target": 5,
+      "state": "mapped",
+      "channel": "C1",
+      "wire_name": ""
+    },
+    {
+      "group": "col",
+      "board": 2,
+      "target": 2,
+      "state": "mapped",
+      "channel": "C2",
+      "wire_name": ""
+    },
+    {
+      "group": "col",
+      "board": 3,
+      "target": null,
+      "state": "unused",
+      "channel": "C3",
+      "wire_name": ""
+    },
+    {
+      "group": "col",
+      "board": 4,
+      "target": 7,
+      "state": "mapped",
+      "channel": "C4",
+      "wire_name": ""
+    },
+    {
+      "group": "col",
+      "board": 5,
+      "target": 8,
+      "state": "mapped",
+      "channel": "C5",
+      "wire_name": ""
+    },
+    {
+      "group": "col",
+      "board": 6,
+      "target": 3,
+      "state": "mapped",
+      "channel": "C6",
+      "wire_name": ""
+    },
+    {
+      "group": "col",
+      "board": 7,
+      "target": 6,
+      "state": "mapped",
+      "channel": "C7",
+      "wire_name": ""
+    },
+    {
+      "group": "col",
+      "board": 8,
+      "target": null,
+      "state": "unused",
+      "channel": "C8",
+      "wire_name": ""
+    },
+    {
+      "group": "col",
+      "board": 9,
+      "target": 1,
+      "state": "mapped",
+      "channel": "C9",
+      "wire_name": ""
+    },
+    {
+      "group": "col",
+      "board": 10,
+      "target": 9,
+      "state": "mapped",
+      "channel": "C10",
+      "wire_name": ""
+    },
+    {
+      "group": "col",
+      "board": 11,
+      "target": null,
+      "state": "unused",
+      "channel": "C11",
+      "wire_name": ""
+    },
+    {
+      "group": "col",
+      "board": 12,
+      "target": 4,
+      "state": "mapped",
+      "channel": "C12",
+      "wire_name": ""
+    }
+  ],
+  "recommendation": {
+    "sensor_device_id": "",
+    "sensor_revision": "",
+    "sensor_short_id": "S04",
+    "note": "synthetic recommendation"
+  },
+  "direction_note": "FWD/REV DATA is already normalized by the protocol; mapping never transposes for REV",
+  "rotation_does_not_change_export": true,
+  "absolute_pins_inferred": false,
+  "unused_note": "unused board lines are not indexed; they are excluded from logical points, stats, alarms and pressure conversion",
+  "id": "wp_syn_9x9",
+  "compat": {
+    "board_id": "l1_v1_mini",
+    "board_model": 1,
+    "board_rows": 12,
+    "board_cols": 12,
+    "board_revision": null,
+    "interfaces": [
+      "FPC1",
+      "FPC2"
+    ],
+    "profile_id": null,
+    "profile_rev": null,
+    "map_id": 1,
+    "pin_source": "logical",
+    "channel_source": "board_logical",
+    "requires_pin_facts": false,
+    "sensor_rows": 9,
+    "sensor_cols": 9,
+    "unused_board_rows": [
+      6,
+      9,
+      11
+    ],
+    "unused_board_cols": [
+      3,
+      8,
+      11
+    ]
+  },
+  "mapping": {
+    "schema": "arrayreader.wiring.snapshot.v1",
+    "kind": "wiring_snapshot",
+    "mapping_id": "wp_syn_9x9",
+    "mapping_version": 1,
+    "version": 1,
+    "name": "合成预设 9×9 子集",
+    "tags": [
+      "synthetic",
+      "9x9"
+    ],
+    "notes": "Synthetic wiring preset; no real hardware data.",
+    "source": "preset",
+    "record_source": "",
+    "created_utc": "2026-06-01T08:00:00Z",
+    "modified_utc": "2026-06-01T08:00:00Z",
+    "frozen_utc": "2026-12-29T17:27:51Z",
+    "board_id": "l1_v1_mini",
+    "board_label": "L1 V1-mini",
+    "board_model": 1,
+    "board_rows": 12,
+    "board_cols": 12,
+    "board_revision": null,
+    "interfaces": [
+      "FPC1",
+      "FPC2"
+    ],
+    "profile_id": null,
+    "profile_rev": null,
+    "map_id": 1,
+    "board": {
+      "board_id": "l1_v1_mini",
+      "label": "L1 V1-mini",
+      "model": 1,
+      "rows": 12,
+      "cols": 12,
+      "revision": null,
+      "interfaces": [
+        "FPC1",
+        "FPC2"
+      ],
+      "map_id": 1,
+      "profile_id": null,
+      "profile_rev": null,
+      "pin_source": "03_板卡/L1/V1-mini/02_固件编写指南.md L32-45 (V1-mini): FPC2 row pins 5 8 7 6 1 3 4 2 10 12 11 9; FPC1 col pins 5 8 7 6 11 12 10 9 1 3 4 2; P numbers not declared -> blank",
+      "qualified_revisions": [
+        "V1-mini"
+      ],
+      "bidirectional": false,
+      "can_apply_roles": false
+    },
+    "pin_facts": {
+      "board_id": "l1_v1_mini",
+      "row_connector": {
+        "name": "FPC2",
+        "role": "row",
+        "pins": [
+          5,
+          8,
+          7,
+          6,
+          1,
+          3,
+          4,
+          2,
+          10,
+          12,
+          11,
+          9
+        ],
+        "p_ports": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "pin_known": true,
+        "p_known": false,
+        "qualified_revisions": [
+          "V1-mini"
+        ],
+        "source": "03_板卡/L1/V1-mini/02_固件编写指南.md L32-45 (V1-mini): FPC2 row pins 5 8 7 6 1 3 4 2 10 12 11 9; FPC1 col pins 5 8 7 6 11 12 10 9 1 3 4 2; P numbers not declared -> blank"
+      },
+      "col_connector": {
+        "name": "FPC1",
+        "role": "col",
+        "pins": [
+          5,
+          8,
+          7,
+          6,
+          11,
+          12,
+          10,
+          9,
+          1,
+          3,
+          4,
+          2
+        ],
+        "p_ports": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "pin_known": true,
+        "p_known": false,
+        "qualified_revisions": [
+          "V1-mini"
+        ],
+        "source": "03_板卡/L1/V1-mini/02_固件编写指南.md L32-45 (V1-mini): FPC2 row pins 5 8 7 6 1 3 4 2 10 12 11 9; FPC1 col pins 5 8 7 6 11 12 10 9 1 3 4 2; P numbers not declared -> blank"
+      },
+      "qualified_revisions": [
+        "V1-mini"
+      ],
+      "pin_source": "03_板卡/L1/V1-mini/02_固件编写指南.md L32-45 (V1-mini): FPC2 row pins 5 8 7 6 1 3 4 2 10 12 11 9; FPC1 col pins 5 8 7 6 11 12 10 9 1 3 4 2; P numbers not declared -> blank"
+    },
+    "row_connector": {
+      "name": "FPC2",
+      "role": "row",
+      "pins": [
+        5,
+        8,
+        7,
+        6,
+        1,
+        3,
+        4,
+        2,
+        10,
+        12,
+        11,
+        9
+      ],
+      "p_ports": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "pin_known": true,
+      "p_known": false,
+      "qualified_revisions": [
+        "V1-mini"
+      ],
+      "source": "03_板卡/L1/V1-mini/02_固件编写指南.md L32-45 (V1-mini): FPC2 row pins 5 8 7 6 1 3 4 2 10 12 11 9; FPC1 col pins 5 8 7 6 11 12 10 9 1 3 4 2; P numbers not declared -> blank"
+    },
+    "col_connector": {
+      "name": "FPC1",
+      "role": "col",
+      "pins": [
+        5,
+        8,
+        7,
+        6,
+        11,
+        12,
+        10,
+        9,
+        1,
+        3,
+        4,
+        2
+      ],
+      "p_ports": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "pin_known": true,
+      "p_known": false,
+      "qualified_revisions": [
+        "V1-mini"
+      ],
+      "source": "03_板卡/L1/V1-mini/02_固件编写指南.md L32-45 (V1-mini): FPC2 row pins 5 8 7 6 1 3 4 2 10 12 11 9; FPC1 col pins 5 8 7 6 11 12 10 9 1 3 4 2; P numbers not declared -> blank"
+    },
+    "qualified_revisions": [
+      "V1-mini"
+    ],
+    "pin_source": "logical",
+    "channel_source": "board_logical",
+    "coordinate_base": 1,
+    "coordinate_system": "sensor",
+    "board_coordinate_system": "board_raw",
+    "sensor_rows": 9,
+    "sensor_cols": 9,
+    "sensor_size": [
+      9,
+      9
+    ],
+    "board_size": [
+      12,
+      12
+    ],
+    "axis_swap": false,
+    "pose": {
+      "rotation": 0,
+      "mirror": false
+    },
+    "display_rows": 9,
+    "display_cols": 9,
+    "row_to_sensor": [
+      2,
+      9,
+      4,
+      7,
+      1,
+      null,
+      5,
+      6,
+      null,
+      8,
+      null,
+      3
+    ],
+    "col_to_sensor": [
+      5,
+      2,
+      null,
+      7,
+      8,
+      3,
+      6,
+      null,
+      1,
+      9,
+      null,
+      4
+    ],
+    "row_to_sensor0": [
+      1,
+      8,
+      3,
+      6,
+      0,
+      null,
+      4,
+      5,
+      null,
+      7,
+      null,
+      2
+    ],
+    "col_to_sensor0": [
+      4,
+      1,
+      null,
+      6,
+      7,
+      2,
+      5,
+      null,
+      0,
+      8,
+      null,
+      3
+    ],
+    "sensor_row_to_board": [
+      5,
+      1,
+      12,
+      3,
+      7,
+      8,
+      4,
+      10,
+      2
+    ],
+    "sensor_col_to_board": [
+      9,
+      2,
+      6,
+      12,
+      1,
+      7,
+      4,
+      5,
+      10
+    ],
+    "sensor_row_to_board0": [
+      4,
+      0,
+      11,
+      2,
+      6,
+      7,
+      3,
+      9,
+      1
+    ],
+    "sensor_col_to_board0": [
+      8,
+      1,
+      5,
+      11,
+      0,
+      6,
+      3,
+      4,
+      9
+    ],
+    "unused_rows0": [
+      5,
+      8,
+      10
+    ],
+    "unused_cols0": [
+      2,
+      7,
+      10
+    ],
+    "unused_board_rows": [
+      6,
+      9,
+      11
+    ],
+    "unused_board_cols": [
+      3,
+      8,
+      11
+    ],
+    "undetermined_rows0": [],
+    "undetermined_cols0": [],
+    "undetermined_board_rows": [],
+    "undetermined_board_cols": [],
+    "unused_confirmed": true,
+    "active_channels_known": true,
+    "mapping_complete": true,
+    "row_wire_names": [
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
+    "col_wire_names": [
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
+    "channels": [
+      {
+        "group": "row",
+        "board": 1,
+        "target": 2,
+        "state": "mapped",
+        "channel": "R1",
+        "wire_name": ""
+      },
+      {
+        "group": "row",
+        "board": 2,
+        "target": 9,
+        "state": "mapped",
+        "channel": "R2",
+        "wire_name": ""
+      },
+      {
+        "group": "row",
+        "board": 3,
+        "target": 4,
+        "state": "mapped",
+        "channel": "R3",
+        "wire_name": ""
+      },
+      {
+        "group": "row",
+        "board": 4,
+        "target": 7,
+        "state": "mapped",
+        "channel": "R4",
+        "wire_name": ""
+      },
+      {
+        "group": "row",
+        "board": 5,
+        "target": 1,
+        "state": "mapped",
+        "channel": "R5",
+        "wire_name": ""
+      },
+      {
+        "group": "row",
+        "board": 6,
+        "target": null,
+        "state": "unused",
+        "channel": "R6",
+        "wire_name": ""
+      },
+      {
+        "group": "row",
+        "board": 7,
+        "target": 5,
+        "state": "mapped",
+        "channel": "R7",
+        "wire_name": ""
+      },
+      {
+        "group": "row",
+        "board": 8,
+        "target": 6,
+        "state": "mapped",
+        "channel": "R8",
+        "wire_name": ""
+      },
+      {
+        "group": "row",
+        "board": 9,
+        "target": null,
+        "state": "unused",
+        "channel": "R9",
+        "wire_name": ""
+      },
+      {
+        "group": "row",
+        "board": 10,
+        "target": 8,
+        "state": "mapped",
+        "channel": "R10",
+        "wire_name": ""
+      },
+      {
+        "group": "row",
+        "board": 11,
+        "target": null,
+        "state": "unused",
+        "channel": "R11",
+        "wire_name": ""
+      },
+      {
+        "group": "row",
+        "board": 12,
+        "target": 3,
+        "state": "mapped",
+        "channel": "R12",
+        "wire_name": ""
+      },
+      {
+        "group": "col",
+        "board": 1,
+        "target": 5,
+        "state": "mapped",
+        "channel": "C1",
+        "wire_name": ""
+      },
+      {
+        "group": "col",
+        "board": 2,
+        "target": 2,
+        "state": "mapped",
+        "channel": "C2",
+        "wire_name": ""
+      },
+      {
+        "group": "col",
+        "board": 3,
+        "target": null,
+        "state": "unused",
+        "channel": "C3",
+        "wire_name": ""
+      },
+      {
+        "group": "col",
+        "board": 4,
+        "target": 7,
+        "state": "mapped",
+        "channel": "C4",
+        "wire_name": ""
+      },
+      {
+        "group": "col",
+        "board": 5,
+        "target": 8,
+        "state": "mapped",
+        "channel": "C5",
+        "wire_name": ""
+      },
+      {
+        "group": "col",
+        "board": 6,
+        "target": 3,
+        "state": "mapped",
+        "channel": "C6",
+        "wire_name": ""
+      },
+      {
+        "group": "col",
+        "board": 7,
+        "target": 6,
+        "state": "mapped",
+        "channel": "C7",
+        "wire_name": ""
+      },
+      {
+        "group": "col",
+        "board": 8,
+        "target": null,
+        "state": "unused",
+        "channel": "C8",
+        "wire_name": ""
+      },
+      {
+        "group": "col",
+        "board": 9,
+        "target": 1,
+        "state": "mapped",
+        "channel": "C9",
+        "wire_name": ""
+      },
+      {
+        "group": "col",
+        "board": 10,
+        "target": 9,
+        "state": "mapped",
+        "channel": "C10",
+        "wire_name": ""
+      },
+      {
+        "group": "col",
+        "board": 11,
+        "target": null,
+        "state": "unused",
+        "channel": "C11",
+        "wire_name": ""
+      },
+      {
+        "group": "col",
+        "board": 12,
+        "target": 4,
+        "state": "mapped",
+        "channel": "C12",
+        "wire_name": ""
+      }
+    ],
+    "recommendation": {
+      "sensor_device_id": "",
+      "sensor_revision": "",
+      "sensor_short_id": "S04",
+      "note": "synthetic recommendation"
+    },
+    "direction_note": "FWD/REV DATA is already normalized by the protocol; mapping never transposes for REV",
+    "rotation_does_not_change_export": true,
+    "absolute_pins_inferred": false,
+    "unused_note": "unused board lines are not indexed; they are excluded from logical points, stats, alarms and pressure conversion"
+  }
+}

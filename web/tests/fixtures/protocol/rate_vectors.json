@@ -1,0 +1,954 @@
+{
+  "generatedBy": "tests/fixtures/protocol/generate_python_truth.py",
+  "sources": {
+    "desktopRateConfig": {
+      "path": "01_通用上位机/源码/arrayreader/rate_config.py",
+      "sha256": "25bee6d623bf56f7610b95c130fd1b25194cc59dd63f9bc603ae9f8ee7edba0f"
+    },
+    "desktopProtocol": {
+      "path": "01_通用上位机/源码/arrayreader/protocol.py",
+      "sha256": "b3117ba0430cf56af811361e6a7a0036481269f1f8419dda202072804b7fddce"
+    }
+  },
+  "constants": {
+    "mhzPerHz": 1000,
+    "protocolResolutionMhz": 1,
+    "protocolMaxMhz": 4294967295,
+    "minContinuousMhz": 1,
+    "defaultRateMhz": 10000,
+    "commonRateMhz": [
+      100,
+      200,
+      500,
+      1000,
+      2000,
+      5000,
+      10000,
+      20000,
+      50000,
+      100000,
+      200000,
+      500000,
+      1000000
+    ],
+    "l1TimerTicksPerFrame": 24,
+    "l1ModeTickUs": {
+      "1": 80,
+      "2": 80,
+      "3": 41
+    }
+  },
+  "parseCases": [
+    {
+      "text": "123.456",
+      "expected": {
+        "ok": true,
+        "mhz": 123456
+      }
+    },
+    {
+      "text": "123.456",
+      "lang": "en-US",
+      "expected": {
+        "ok": true,
+        "mhz": 123456
+      }
+    },
+    {
+      "text": "500",
+      "expected": {
+        "ok": true,
+        "mhz": 500000
+      }
+    },
+    {
+      "text": "520.833",
+      "expected": {
+        "ok": true,
+        "mhz": 520833
+      }
+    },
+    {
+      "text": "0.001",
+      "expected": {
+        "ok": true,
+        "mhz": 1
+      }
+    },
+    {
+      "text": "0",
+      "expected": {
+        "ok": false,
+        "code": "zero"
+      }
+    },
+    {
+      "text": "0",
+      "allow_zero": true,
+      "expected": {
+        "ok": true,
+        "mhz": 0
+      }
+    },
+    {
+      "text": "0.000",
+      "expected": {
+        "ok": false,
+        "code": "zero"
+      }
+    },
+    {
+      "text": "0.000",
+      "allow_zero": true,
+      "expected": {
+        "ok": true,
+        "mhz": 0
+      }
+    },
+    {
+      "text": "123.450",
+      "expected": {
+        "ok": true,
+        "mhz": 123450
+      }
+    },
+    {
+      "text": ".5",
+      "expected": {
+        "ok": true,
+        "mhz": 500
+      }
+    },
+    {
+      "text": "5.",
+      "expected": {
+        "ok": false,
+        "code": "format"
+      }
+    },
+    {
+      "text": "5.0000",
+      "expected": {
+        "ok": true,
+        "mhz": 5000
+      }
+    },
+    {
+      "text": "5.0001",
+      "expected": {
+        "ok": false,
+        "code": "over_precision"
+      }
+    },
+    {
+      "text": "+5",
+      "expected": {
+        "ok": true,
+        "mhz": 5000
+      }
+    },
+    {
+      "text": "+.5",
+      "expected": {
+        "ok": true,
+        "mhz": 500
+      }
+    },
+    {
+      "text": " 5 ",
+      "expected": {
+        "ok": true,
+        "mhz": 5000
+      }
+    },
+    {
+      "text": "1e3",
+      "expected": {
+        "ok": false,
+        "code": "exponent"
+      }
+    },
+    {
+      "text": "1E3",
+      "expected": {
+        "ok": false,
+        "code": "exponent"
+      }
+    },
+    {
+      "text": "1e-3",
+      "expected": {
+        "ok": false,
+        "code": "exponent"
+      }
+    },
+    {
+      "text": "NaN",
+      "expected": {
+        "ok": false,
+        "code": "nonfinite"
+      }
+    },
+    {
+      "text": "nan",
+      "expected": {
+        "ok": false,
+        "code": "nonfinite"
+      }
+    },
+    {
+      "text": "Infinity",
+      "expected": {
+        "ok": false,
+        "code": "nonfinite"
+      }
+    },
+    {
+      "text": "-Infinity",
+      "expected": {
+        "ok": false,
+        "code": "nonfinite"
+      }
+    },
+    {
+      "text": "-1",
+      "expected": {
+        "ok": false,
+        "code": "negative"
+      }
+    },
+    {
+      "text": "-0",
+      "expected": {
+        "ok": false,
+        "code": "negative"
+      }
+    },
+    {
+      "text": "1,000",
+      "expected": {
+        "ok": false,
+        "code": "ambiguous_thousands"
+      }
+    },
+    {
+      "text": "1 000",
+      "expected": {
+        "ok": false,
+        "code": "ambiguous_thousands"
+      }
+    },
+    {
+      "text": "1_000",
+      "expected": {
+        "ok": false,
+        "code": "ambiguous_thousands"
+      }
+    },
+    {
+      "text": "1'000",
+      "expected": {
+        "ok": false,
+        "code": "ambiguous_thousands"
+      }
+    },
+    {
+      "text": "1’000",
+      "expected": {
+        "ok": false,
+        "code": "ambiguous_thousands"
+      }
+    },
+    {
+      "text": "1，000",
+      "expected": {
+        "ok": false,
+        "code": "ambiguous_thousands"
+      }
+    },
+    {
+      "text": "1.2.3",
+      "expected": {
+        "ok": false,
+        "code": "ambiguous_thousands"
+      }
+    },
+    {
+      "text": "..5",
+      "expected": {
+        "ok": false,
+        "code": "ambiguous_thousands"
+      }
+    },
+    {
+      "text": "1.2345",
+      "expected": {
+        "ok": false,
+        "code": "over_precision"
+      }
+    },
+    {
+      "text": "1.2340",
+      "expected": {
+        "ok": true,
+        "mhz": 1234
+      }
+    },
+    {
+      "text": "123456789012345678901234567890",
+      "expected": {
+        "ok": false,
+        "code": "out_of_range"
+      }
+    },
+    {
+      "text": "4294967.295",
+      "expected": {
+        "ok": true,
+        "mhz": 4294967295
+      }
+    },
+    {
+      "text": "4294967.296",
+      "expected": {
+        "ok": false,
+        "code": "out_of_range"
+      }
+    },
+    {
+      "text": "4294967.2959",
+      "expected": {
+        "ok": false,
+        "code": "over_precision"
+      }
+    },
+    {
+      "text": "abc",
+      "expected": {
+        "ok": false,
+        "code": "format"
+      }
+    },
+    {
+      "text": "",
+      "expected": {
+        "ok": false,
+        "code": "empty"
+      }
+    },
+    {
+      "text": "   ",
+      "expected": {
+        "ok": false,
+        "code": "empty"
+      }
+    },
+    {
+      "text": "5,5",
+      "lang": "de",
+      "expected": {
+        "ok": true,
+        "mhz": 5500
+      }
+    },
+    {
+      "text": "123,456",
+      "lang": "de",
+      "expected": {
+        "ok": true,
+        "mhz": 123456
+      }
+    },
+    {
+      "text": "1.234,5",
+      "lang": "de",
+      "expected": {
+        "ok": false,
+        "code": "ambiguous_thousands"
+      }
+    },
+    {
+      "text": "123.456",
+      "lang": "de",
+      "expected": {
+        "ok": false,
+        "code": "ambiguous_thousands"
+      }
+    },
+    {
+      "text": "5,",
+      "lang": "de",
+      "expected": {
+        "ok": false,
+        "code": "format"
+      }
+    },
+    {
+      "text": "5.5",
+      "lang": "de",
+      "expected": {
+        "ok": false,
+        "code": "ambiguous_thousands"
+      }
+    },
+    {
+      "text": "\t5",
+      "expected": {
+        "ok": true,
+        "mhz": 5000
+      }
+    },
+    {
+      "text": "5\n",
+      "expected": {
+        "ok": true,
+        "mhz": 5000
+      }
+    },
+    {
+      "text": "0x10",
+      "expected": {
+        "ok": false,
+        "code": "format"
+      }
+    },
+    {
+      "text": "1/2",
+      "expected": {
+        "ok": false,
+        "code": "format"
+      }
+    },
+    {
+      "text": "--5",
+      "expected": {
+        "ok": false,
+        "code": "negative"
+      }
+    }
+  ],
+  "formatCases": [
+    {
+      "mhz": 0,
+      "expected": "0"
+    },
+    {
+      "mhz": 1,
+      "expected": "0.001"
+    },
+    {
+      "mhz": 2,
+      "expected": "0.002"
+    },
+    {
+      "mhz": 3,
+      "expected": "0.003"
+    },
+    {
+      "mhz": 4,
+      "expected": "0.004"
+    },
+    {
+      "mhz": 5,
+      "expected": "0.005"
+    },
+    {
+      "mhz": 6,
+      "expected": "0.006"
+    },
+    {
+      "mhz": 7,
+      "expected": "0.007"
+    },
+    {
+      "mhz": 8,
+      "expected": "0.008"
+    },
+    {
+      "mhz": 9,
+      "expected": "0.009"
+    },
+    {
+      "mhz": 10,
+      "expected": "0.01"
+    },
+    {
+      "mhz": 11,
+      "expected": "0.011"
+    },
+    {
+      "mhz": 99,
+      "expected": "0.099"
+    },
+    {
+      "mhz": 100,
+      "expected": "0.1"
+    },
+    {
+      "mhz": 101,
+      "expected": "0.101"
+    },
+    {
+      "mhz": 110,
+      "expected": "0.11"
+    },
+    {
+      "mhz": 500,
+      "expected": "0.5"
+    },
+    {
+      "mhz": 999,
+      "expected": "0.999"
+    },
+    {
+      "mhz": 1000,
+      "expected": "1"
+    },
+    {
+      "mhz": 1001,
+      "expected": "1.001"
+    },
+    {
+      "mhz": 1010,
+      "expected": "1.01"
+    },
+    {
+      "mhz": 1100,
+      "expected": "1.1"
+    },
+    {
+      "mhz": 7500,
+      "expected": "7.5"
+    },
+    {
+      "mhz": 10000,
+      "expected": "10"
+    },
+    {
+      "mhz": 12345,
+      "expected": "12.345"
+    },
+    {
+      "mhz": 123450,
+      "expected": "123.45"
+    },
+    {
+      "mhz": 123456,
+      "expected": "123.456"
+    },
+    {
+      "mhz": 122549,
+      "expected": "122.549"
+    },
+    {
+      "mhz": 333300,
+      "expected": "333.3"
+    },
+    {
+      "mhz": 500000,
+      "expected": "500"
+    },
+    {
+      "mhz": 520833,
+      "expected": "520.833"
+    },
+    {
+      "mhz": 1000000,
+      "expected": "1000"
+    },
+    {
+      "mhz": 4294967295,
+      "expected": "4294967.295"
+    },
+    {
+      "mhz": 4294966,
+      "expected": "4294.966"
+    },
+    {
+      "mhz": 100000,
+      "expected": "100"
+    },
+    {
+      "mhz": 200000,
+      "expected": "200"
+    },
+    {
+      "mhz": -1000,
+      "expected": "-1"
+    },
+    {
+      "mhz": -1,
+      "expected": "-0.001"
+    }
+  ],
+  "framePeriodCases": [
+    {
+      "mhz": 1,
+      "expected": "1000 s"
+    },
+    {
+      "mhz": 10,
+      "expected": "100 s"
+    },
+    {
+      "mhz": 100,
+      "expected": "10 s"
+    },
+    {
+      "mhz": 200,
+      "expected": "5 s"
+    },
+    {
+      "mhz": 500,
+      "expected": "2 s"
+    },
+    {
+      "mhz": 750,
+      "expected": "1.333 s"
+    },
+    {
+      "mhz": 1000,
+      "expected": "1 s"
+    },
+    {
+      "mhz": 1001,
+      "expected": "999 ms"
+    },
+    {
+      "mhz": 2000,
+      "expected": "500 ms"
+    },
+    {
+      "mhz": 3333,
+      "expected": "300 ms"
+    },
+    {
+      "mhz": 7500,
+      "expected": "133.3 ms"
+    },
+    {
+      "mhz": 10000,
+      "expected": "100 ms"
+    },
+    {
+      "mhz": 10001,
+      "expected": "100 ms"
+    },
+    {
+      "mhz": 20000,
+      "expected": "50 ms"
+    },
+    {
+      "mhz": 50000,
+      "expected": "20 ms"
+    },
+    {
+      "mhz": 100000,
+      "expected": "10 ms"
+    },
+    {
+      "mhz": 500000,
+      "expected": "2 ms"
+    },
+    {
+      "mhz": 520833,
+      "expected": "1.9 ms"
+    },
+    {
+      "mhz": 1000000,
+      "expected": "1 ms"
+    },
+    {
+      "mhz": 123456,
+      "expected": "8.1 ms"
+    },
+    {
+      "mhz": 1234567,
+      "expected": "0.8 ms"
+    },
+    {
+      "mhz": 4294967295,
+      "expected": "0 ms"
+    }
+  ],
+  "l1PreviewCases": [
+    {
+      "mode": 1,
+      "requestedMhz": 0,
+      "expectedActualMhz": 0,
+      "expectedTicks": 0
+    },
+    {
+      "mode": 1,
+      "requestedMhz": 1,
+      "expectedActualMhz": 1,
+      "expectedTicks": 12500000
+    },
+    {
+      "mode": 1,
+      "requestedMhz": 100,
+      "expectedActualMhz": 100,
+      "expectedTicks": 125000
+    },
+    {
+      "mode": 1,
+      "requestedMhz": 10000,
+      "expectedActualMhz": 10000,
+      "expectedTicks": 1250
+    },
+    {
+      "mode": 1,
+      "requestedMhz": 123456,
+      "expectedActualMhz": 122549,
+      "expectedTicks": 102
+    },
+    {
+      "mode": 1,
+      "requestedMhz": 500000,
+      "expectedActualMhz": 500000,
+      "expectedTicks": 25
+    },
+    {
+      "mode": 1,
+      "requestedMhz": 520833,
+      "expectedActualMhz": 520833,
+      "expectedTicks": 24
+    },
+    {
+      "mode": 1,
+      "requestedMhz": 1000000,
+      "expectedActualMhz": 520833,
+      "expectedTicks": 24
+    },
+    {
+      "mode": 2,
+      "requestedMhz": 0,
+      "expectedActualMhz": 0,
+      "expectedTicks": 0
+    },
+    {
+      "mode": 2,
+      "requestedMhz": 1,
+      "expectedActualMhz": 1,
+      "expectedTicks": 12500000
+    },
+    {
+      "mode": 2,
+      "requestedMhz": 100,
+      "expectedActualMhz": 100,
+      "expectedTicks": 125000
+    },
+    {
+      "mode": 2,
+      "requestedMhz": 10000,
+      "expectedActualMhz": 10000,
+      "expectedTicks": 1250
+    },
+    {
+      "mode": 2,
+      "requestedMhz": 123456,
+      "expectedActualMhz": 122549,
+      "expectedTicks": 102
+    },
+    {
+      "mode": 2,
+      "requestedMhz": 500000,
+      "expectedActualMhz": 500000,
+      "expectedTicks": 25
+    },
+    {
+      "mode": 2,
+      "requestedMhz": 520833,
+      "expectedActualMhz": 520833,
+      "expectedTicks": 24
+    },
+    {
+      "mode": 2,
+      "requestedMhz": 1000000,
+      "expectedActualMhz": 520833,
+      "expectedTicks": 24
+    },
+    {
+      "mode": 3,
+      "requestedMhz": 0,
+      "expectedActualMhz": 0,
+      "expectedTicks": 0
+    },
+    {
+      "mode": 3,
+      "requestedMhz": 1,
+      "expectedActualMhz": 1,
+      "expectedTicks": 24390243
+    },
+    {
+      "mode": 3,
+      "requestedMhz": 100,
+      "expectedActualMhz": 100,
+      "expectedTicks": 243902
+    },
+    {
+      "mode": 3,
+      "requestedMhz": 10000,
+      "expectedActualMhz": 10000,
+      "expectedTicks": 2439
+    },
+    {
+      "mode": 3,
+      "requestedMhz": 123456,
+      "expectedActualMhz": 123183,
+      "expectedTicks": 198
+    },
+    {
+      "mode": 3,
+      "requestedMhz": 500000,
+      "expectedActualMhz": 497760,
+      "expectedTicks": 49
+    },
+    {
+      "mode": 3,
+      "requestedMhz": 520833,
+      "expectedActualMhz": 518941,
+      "expectedTicks": 47
+    },
+    {
+      "mode": 3,
+      "requestedMhz": 1000000,
+      "expectedActualMhz": 975609,
+      "expectedTicks": 25
+    }
+  ],
+  "presetCases": [
+    {
+      "capMhz": 520833,
+      "recent": [
+        123456,
+        1000000,
+        500,
+        123456,
+        0,
+        -5
+      ],
+      "expected": [
+        {
+          "mhz": 520833,
+          "kind": "cap"
+        },
+        {
+          "mhz": 123456,
+          "kind": "recent"
+        },
+        {
+          "mhz": 500,
+          "kind": "recent"
+        },
+        {
+          "mhz": 100,
+          "kind": "common"
+        },
+        {
+          "mhz": 200,
+          "kind": "common"
+        },
+        {
+          "mhz": 1000,
+          "kind": "common"
+        },
+        {
+          "mhz": 2000,
+          "kind": "common"
+        },
+        {
+          "mhz": 5000,
+          "kind": "common"
+        },
+        {
+          "mhz": 10000,
+          "kind": "common"
+        },
+        {
+          "mhz": 20000,
+          "kind": "common"
+        },
+        {
+          "mhz": 50000,
+          "kind": "common"
+        },
+        {
+          "mhz": 100000,
+          "kind": "common"
+        },
+        {
+          "mhz": 200000,
+          "kind": "common"
+        },
+        {
+          "mhz": 500000,
+          "kind": "common"
+        }
+      ]
+    },
+    {
+      "capMhz": 10000,
+      "recent": [],
+      "expected": [
+        {
+          "mhz": 10000,
+          "kind": "cap"
+        },
+        {
+          "mhz": 100,
+          "kind": "common"
+        },
+        {
+          "mhz": 200,
+          "kind": "common"
+        },
+        {
+          "mhz": 500,
+          "kind": "common"
+        },
+        {
+          "mhz": 1000,
+          "kind": "common"
+        },
+        {
+          "mhz": 2000,
+          "kind": "common"
+        },
+        {
+          "mhz": 5000,
+          "kind": "common"
+        }
+      ]
+    },
+    {
+      "capMhz": 0,
+      "recent": [
+        100
+      ],
+      "expected": []
+    },
+    {
+      "capMhz": 500,
+      "recent": [
+        500,
+        100,
+        200
+      ],
+      "expected": [
+        {
+          "mhz": 500,
+          "kind": "cap"
+        },
+        {
+          "mhz": 100,
+          "kind": "recent"
+        },
+        {
+          "mhz": 200,
+          "kind": "recent"
+        }
+      ]
+    }
+  ]
+}

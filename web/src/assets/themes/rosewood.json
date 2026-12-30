@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "rosewood",
+  "name": "浅色 · 蔷薇",
+  "name_en": "Light · Rosewood",
+  "kind": "light",
+  "colors": {
+    "bg": "#F9F2F4",
+    "panel": "#FFFBFC",
+    "nav": "#F4E4EA",
+    "top": "#EFD2DD",
+    "border": "#DFC6D1",
+    "text": "#402333",
+    "weak": "#705262",
+    "accent": "#96345F",
+    "onAccent": "#FFFFFF",
+    "selected": "#F3D8E4",
+    "ok": "#206346",
+    "warn": "#824610",
+    "error": "#A21D32",
+    "status": "#79304F",
+    "onStatus": "#FFFFFF"
+  }
+}

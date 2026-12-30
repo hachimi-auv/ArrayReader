@@ -1,0 +1,40 @@
+{
+  "name": "arrayreader-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "ArrayReader Web — browser workbench for simulated and Web Serial array readout",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22 <25",
+    "npm": ">=10"
+  },
+  "scripts": {
+    "dev": "node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173",
+    "build": "node node_modules/vue-tsc/bin/vue-tsc.js --noEmit -p tsconfig.app.json && node node_modules/vite/bin/vite.js build",
+    "preview": "node scripts/preview.mjs",
+    "typecheck": "node node_modules/vue-tsc/bin/vue-tsc.js --noEmit -p tsconfig.app.json",
+    "test": "node node_modules/vitest/vitest.mjs run",
+    "test:e2e": "node node_modules/vue-tsc/bin/vue-tsc.js --noEmit -p tsconfig.app.json && node node_modules/vite/bin/vite.js build && node node_modules/@playwright/test/cli.js test",
+    "test:perf": "node node_modules/vitest/vitest.mjs run --config vitest.perf.config.ts",
+    "test:long": "node scripts/longrun-500hz-10min.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^6.0.1",
+    "fflate": "^0.8.2",
+    "uplot": "^1.6.32",
+    "vue": "^3.5.24"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.57.0",
+    "@types/node": "^24.10.1",
+    "@vitejs/plugin-vue": "^6.0.2",
+    "@vue/test-utils": "^2.4.6",
+    "fake-indexeddb": "^6.2.4",
+    "jsdom": "^27.2.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.2.4",
+    "vitest": "^4.0.13",
+    "vue-tsc": "^3.1.5"
+  }
+}

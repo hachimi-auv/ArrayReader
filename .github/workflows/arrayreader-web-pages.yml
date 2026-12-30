@@ -1,0 +1,170 @@
+# ============================================================================
+# ArrayReader Web · GitHub Pages deployment workflow (W round 6 · C deployment round 3)
+# Intended repository path: .github/workflows/arrayreader-web-pages.yml
+#
+# Status when prepared: LOCAL PREPARATION ONLY — not yet committed/pushed and no Pages site is live.
+# Round 3 prepares the W round-6 fixed delivery; the round-2 410-file manifest is superseded and must not be pushed.
+# Requires explicit owner authorization and a maintainer with admin permission to set:
+#   Settings -> Pages -> Build and deployment -> Source = GitHub Actions
+# and to review Settings -> Environments -> github-pages (deployment branches restricted to main;
+# optional required reviewers). This workflow does not enable Pages (configure-pages enablement: 'false').
+#
+# Round-6 basis: W main acceptance 06 passed (Node 24.x, npm 12.2.3 locally, 221 unit in 10 files, 79 E2E, 23 dist files).
+# C round-3 local verification (2026-12-30): clean build 23/23 dist match, 221/221 unit, 79/79 E2E, subpath checks and an independent capability probe passed. GitHub Actions has not run yet.
+# It runs the documented npm scripts from web/, uploads only web/dist, and deploys via the official Pages actions.
+# First round is manual workflow_dispatch from main only; automatic push deployment is disabled.
+# No secrets/PAT/third-party deployment script are used. Test failures block upload/deploy.
+# Pending at authorization: actual GitHub Actions run (Node/npm/Chrome on ubuntu-latest), Pages enablement,
+# environment protection, and anonymous browser verification of the deployed site.
+# Rollback for a later release: re-run the previous known-good workflow run; first release has no old site.
+# ============================================================================
+name: Deploy ArrayReader Web to GitHub Pages
+
+on:
+  workflow_dispatch:
+  # Future optional auto-deploy (disabled for the first release; enable only with explicit owner approval
+  # after the manual workflow is stable, together with a protected environment):
+  # push:
+  #   branches: [main]
+  #   paths:
+  #     - 'web/**'
+  #     - '.github/workflows/arrayreader-web-pages.yml'
+
+permissions:
+  contents: read
+
+# Serialize Pages deployments and never cancel a production deployment in progress.
+concurrency:
+  group: 'pages'
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build, test and upload web artifact
+    # Only the trusted default branch may build/deploy. Manual runs dispatched from other
+    # branches are skipped (no artifact, no deployment).
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      # actions/configure-pages reads the Pages site (GET /repos/{owner}/{repo}/pages).
+      pages: read
+    env:
+      # vite.config.ts reads process.env.VITE_BASE and defaults production builds to /ArrayReader/.
+      VITE_BASE: /ArrayReader/
+    steps:
+      - name: Checkout trusted main commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # W's package.json engines: node >=22 <25, npm >=10. Local acceptance: Node 24.x, npm 12.2.3.
+          # GitHub-hosted ubuntu-latest will resolve the latest Node 24.x; record actual versions on the first run.
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Show toolchain versions
+        working-directory: web
+        run: |
+          node --version
+          npm --version
+
+      - name: Install dependencies from lockfile
+        working-directory: web
+        run: npm ci
+
+      - name: Typecheck
+        working-directory: web
+        run: npm run typecheck
+
+      - name: Unit and interoperability tests
+        working-directory: web
+        run: npm test
+
+      - name: Ensure Google Chrome for Playwright
+        working-directory: web
+        # playwright.config.ts uses channel: 'chrome'. GitHub-hosted ubuntu runners normally provide
+        # Google Chrome; fall back to Playwright's own installer if it is absent. Record the actual
+        # browser/channel on the first authorized run.
+        run: |
+          if ! command -v google-chrome >/dev/null 2>&1; then
+            node node_modules/@playwright/test/cli.js install --with-deps chrome
+          fi
+
+      - name: Browser end-to-end tests
+        working-directory: web
+        # The documented script runs typecheck + Vite build + Playwright tests. Three workers match
+        # the lead-acceptance run (79 tests; ~301 s in W round 6 and 346.7 s in C round 3 locally) and keep the job within its timeout.
+        run: npm run test:e2e -- --workers=3
+
+      - name: Build production static site for /ArrayReader/
+        working-directory: web
+        # Rebuild after E2E so the uploaded artifact is always a fresh production build (the PWA
+        # update test temporarily edits dist/sw.js and restores it in a finally block).
+        run: npm run build
+
+      - name: Verify static artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s web/dist/index.html
+          test -s web/dist/manifest.webmanifest
+          test -s web/dist/sw.js
+          # No symlinks in the artifact; only static site files are uploaded.
+          if find web/dist -type l | grep -q .; then
+            echo 'Symlink found in web/dist' >&2
+            exit 1
+          fi
+          # No root-absolute src/href outside the project base in index.html.
+          if grep -Eq '(src|href)="/' web/dist/index.html; then
+            if grep -Eo '(src|href)="/[^"]*' web/dist/index.html | grep -Ev '="/ArrayReader/'; then
+              echo 'Root-absolute asset outside /ArrayReader/ found in web/dist/index.html' >&2
+              exit 1
+            fi
+          fi
+          # Keep env files, logs, source maps and source/test material out of the Pages artifact.
+          if find web/dist \( -name '.env*' -o -name '*.map' -o -name '*.log' -o -name 'package.json' \) | grep -q .; then
+            echo 'Unexpected env/source map/log/package file in Pages artifact' >&2
+            exit 1
+          fi
+          # The artifact must not depend on a Service-Worker-Allowed header (GitHub Pages cannot set it).
+          if grep -R --include='sw.js' -n 'Service-Worker-Allowed' web/dist | grep -q .; then
+            echo 'Unexpected Service-Worker-Allowed dependency in sw.js' >&2
+            exit 1
+          fi
+          echo 'Artifact files:'
+          find web/dist -type f | sort
+
+      - name: Configure Pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+        with:
+          # Pages must be enabled by an admin (Source = GitHub Actions); never try to enable with GITHUB_TOKEN.
+          enablement: 'false'
+
+      - name: Upload static site artifact
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          # Repository-root-relative path; only the built static site is uploaded.
+          path: web/dist
+
+  deploy:
+    name: Deploy artifact to GitHub Pages
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

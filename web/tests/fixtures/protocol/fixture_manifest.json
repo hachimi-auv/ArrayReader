@@ -1,0 +1,61 @@
+{
+  "generatedBy": "tests/fixtures/protocol/generate_python_truth.py",
+  "platformRoot": "<platform-root>",
+  "sources": {
+    "desktopProtocol": "b3117ba0430cf56af811361e6a7a0036481269f1f8419dda202072804b7fddce",
+    "desktopR16": "6bdd0de44e5629ac41d2b6f4014072eade10e55ddda8cc801770f316a7d3591f",
+    "desktopRateConfig": "25bee6d623bf56f7610b95c130fd1b25194cc59dd63f9bc603ae9f8ee7edba0f",
+    "sharedProtocolV1": "a80b4946d8a2408acae87e63cb4c84e3fa3f163e87d0bd9b36c58fdb40c922fe",
+    "sharedResistance16": "ea183fc9adeeaf79551cbeeebc73ec0a13dea0355080565b93245ad8fe11b46d",
+    "matrix_306.bin": "9f78dc0421a1d59f4f5f56d75380e398203cb326d8ce738ce5daee91eec92ee3",
+    "dialogue.bin": "82a6e32ca49415d08637a416360c6118254c85d9fc486dcd93fb894e7493b30d",
+    "sim_2x3_both.bin": "b1d42a7097170d67f9aeb49c1f24d4a6cbc4a758deb4518dd74712744d0e7e70",
+    "sim_24x40_both.bin": "7c64762bf7ed9f183fedd8e475c4431b651acce1ee0d64ec9db58f53c25d87f3"
+  },
+  "files": {
+    "caps_vectors.json": {
+      "bytes": 195348,
+      "sha256": "d087bfe71770b8cf6656d6f118aabd605487152d5546275ee1d3e132183c07b4"
+    },
+    "dialogue.bin": {
+      "bytes": 602,
+      "sha256": "82a6e32ca49415d08637a416360c6118254c85d9fc486dcd93fb894e7493b30d"
+    },
+    "frame_vectors.json": {
+      "bytes": 33603,
+      "sha256": "71c61f1f722ec1e8c6dd13f6e1ef1f73c72e39211244c6b86edde9d4a2d98d9e"
+    },
+    "generate_python_truth.py": {
+      "bytes": 42848,
+      "sha256": "d039353737289587f72d00cd5a38fe1505d273cda85592a3e9ef031b39a32c86"
+    },
+    "matrix_306.bin": {
+      "bytes": 306,
+      "sha256": "9f78dc0421a1d59f4f5f56d75380e398203cb326d8ce738ce5daee91eec92ee3"
+    },
+    "r16_decode_eighth_ohm.bin": {
+      "bytes": 260004,
+      "sha256": "c4caf28669d4b6af463d579ea1599dca409e180abe42083d49e3dd7eb6fe0623"
+    },
+    "r16_quality_id.bin": {
+      "bytes": 65536,
+      "sha256": "cbfdb275fbd66cf33dba31e74616e01b1733448bc00062f617c5abe03d58f3c1"
+    },
+    "r16_vectors.json": {
+      "bytes": 8068,
+      "sha256": "bc0cae929119142b0e7e79fc6d2d74f372a063a5cbc43a3552c4aef5e17058d4"
+    },
+    "rate_vectors.json": {
+      "bytes": 15787,
+      "sha256": "e93cba46d0cba7e7a78a7482bebfe40b2f8197fb605a109e27fa7103c180b981"
+    },
+    "sim_24x40_both.bin": {
+      "bytes": 4480,
+      "sha256": "7c64762bf7ed9f183fedd8e475c4431b651acce1ee0d64ec9db58f53c25d87f3"
+    },
+    "sim_2x3_both.bin": {
+      "bytes": 428,
+      "sha256": "b1d42a7097170d67f9aeb49c1f24d4a6cbc4a758deb4518dd74712744d0e7e70"
+    }
+  }
+}

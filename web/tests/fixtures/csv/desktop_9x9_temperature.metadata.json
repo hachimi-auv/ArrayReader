@@ -1,0 +1,816 @@
+{
+  "schema": "arrayreader.csv_export/1",
+  "kind": "metadata",
+  "export_id": "eab58c441b774c13b896c80b656092be",
+  "exported_utc": "2026-12-29T17:28:48Z",
+  "record": {
+    "kind": "formal_record",
+    "name": "main",
+    "sim": true,
+    "record_id": "",
+    "geometry": {
+      "rows": 12,
+      "cols": 12
+    },
+    "direction": "FWD",
+    "board": {
+      "alias": "Sim 12x12",
+      "board_id": "L1V1",
+      "model": 65281,
+      "uid_hex": "0000A1B2",
+      "source": "sim",
+      "key": "sim:12x12",
+      "app_version": null,
+      "hw_revision": null,
+      "revision": null
+    },
+    "session": {
+      "mode": 2,
+      "mhz_req": 500000,
+      "mhz_ack": 500000,
+      "direction": "FWD",
+      "direction_code": 1,
+      "started_utc": "2026-12-29T07:00:00Z",
+      "owner_port": ""
+    },
+    "calibration": {
+      "present": true,
+      "sensor_id": "S09",
+      "version": "v2",
+      "method": "pchip",
+      "method_raw": "pchip",
+      "direction": "FWD",
+      "unit_p": "kPa",
+      "point_count": 4,
+      "resistance_range_ohm": [
+        100.0,
+        2000.0
+      ],
+      "pressure_range_kPa": [
+        0.0,
+        200.0
+      ]
+    },
+    "status": "complete",
+    "incomplete": false,
+    "created_utc": "2026-12-29T17:28:47Z",
+    "ended_utc": "2026-12-29T17:28:47Z",
+    "started_utc": "2026-12-29T07:00:00Z",
+    "manifest_frames": 10,
+    "temperature_available": true,
+    "source_kind_label": "formal_record",
+    "frames_total": 10,
+    "experiment_duration_s": 0.02,
+    "board_raw_size": {
+      "rows": 12,
+      "cols": 12
+    },
+    "output_size": {
+      "rows": 12,
+      "cols": 12
+    },
+    "sensor_size": {
+      "rows": 9,
+      "cols": 9
+    },
+    "coordinate_space": "temperature_event_stream",
+    "mapping_applied": false,
+    "mapping": {
+      "schema": "arrayreader.export.mapping/1",
+      "present": true,
+      "injected": false,
+      "source": "sensor_context.mapping",
+      "version": "m3",
+      "name": "m3",
+      "direction": "FWD",
+      "coordinate_space": "board_diagnostic",
+      "diagnostic": true,
+      "identity": false,
+      "applied": false,
+      "valid": true,
+      "reason": "",
+      "board_raw_size": {
+        "rows": 12,
+        "cols": 12
+      },
+      "sensor_size": {
+        "rows": 9,
+        "cols": 9
+      },
+      "output_size": {
+        "rows": 12,
+        "cols": 12
+      },
+      "axis_swap": false,
+      "mapping_complete": true,
+      "sensor_row_to_board_1based": [
+        5,
+        1,
+        12,
+        3,
+        7,
+        8,
+        4,
+        10,
+        2
+      ],
+      "sensor_col_to_board_1based": [
+        9,
+        2,
+        6,
+        12,
+        1,
+        7,
+        4,
+        5,
+        10
+      ],
+      "used_board_rows_1based": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        7,
+        8,
+        10,
+        12
+      ],
+      "used_board_cols_1based": [
+        1,
+        2,
+        4,
+        5,
+        6,
+        7,
+        9,
+        10,
+        12
+      ],
+      "unused_board_rows_1based": [
+        6,
+        9,
+        11
+      ],
+      "unused_board_cols_1based": [
+        3,
+        8,
+        11
+      ],
+      "undetermined_board_rows_1based": [],
+      "undetermined_board_cols_1based": [],
+      "undetermined_sensor_rows_1based": [],
+      "undetermined_sensor_cols_1based": [],
+      "rules": [
+        "mapping is applied exactly once between raw board frames and output rows; REV frames are already logical and are never transposed again",
+        "raw R16 codes and quality flags move with the same index; no value is recomputed or masked",
+        "unused board channels are not bad points; mapped sensor points that decode invalid/reserved/saturated/over-range stay in place with ohm blank and a stable quality enum",
+        "no silent mask/trim: sensor-coordinate output is the default when a mapping snapshot exists; raw board diagnostics require the explicit coordinate_space=board option"
+      ],
+      "raw_mapping_snapshot": {
+        "schema": "arrayreader.array_geometry.v1",
+        "mapping_version": "m3",
+        "version": "m3",
+        "source": "manual",
+        "name": "m3",
+        "direction": "FWD",
+        "board_rows": 12,
+        "board_cols": 12,
+        "sensor_rows": 9,
+        "sensor_cols": 9,
+        "axis_swap": false,
+        "mapping_complete": true,
+        "sensor_row_to_board": [
+          5,
+          1,
+          12,
+          3,
+          7,
+          8,
+          4,
+          10,
+          2
+        ],
+        "sensor_col_to_board": [
+          9,
+          2,
+          6,
+          12,
+          1,
+          7,
+          4,
+          5,
+          10
+        ],
+        "unused_board_rows": [
+          6,
+          9,
+          11
+        ],
+        "unused_board_cols": [
+          3,
+          8,
+          11
+        ]
+      },
+      "sensor_context": {
+        "schema": "arrayreader.sensor_context/1",
+        "sensor": {
+          "id": "S09",
+          "short_id": "S09",
+          "label": "Sample 9x9",
+          "rows": 9,
+          "cols": 9,
+          "model": "M9",
+          "batch": "B1"
+        },
+        "profile": {
+          "id": "PROF-9",
+          "version": "1.0",
+          "name": "9x9 CTIA",
+          "board_id": "L1"
+        },
+        "curve": {
+          "present": true,
+          "sensor_id": "S09",
+          "version": "v2",
+          "method": "pchip",
+          "direction": "FWD",
+          "point_count": 4,
+          "source": "recording-time calibration snapshot"
+        },
+        "wiring": {
+          "preset_id": "W-9",
+          "version": "2",
+          "connector": "FPC-9",
+          "adapter": "ADP-9"
+        },
+        "path": {
+          "cable_ohm": 0.8,
+          "adapter_ohm": 0.2,
+          "contact_ohm": 0.05,
+          "status": "recorded_not_compensated"
+        },
+        "compensation": {
+          "applied": false,
+          "enabled": false,
+          "exported_resistance": "raw R16 code decoded through R16 LUT to ohm; no line/path compensation subtracted",
+          "model": null,
+          "version": null,
+          "note": "derived/compensated resistance is never produced here; if the source snapshot records compensation it is reported but raw resistance is exported unchanged",
+          "snapshot_present": true
+        },
+        "rate": {
+          "requested_hz": 500.0,
+          "ack_hz": 500.0,
+          "mode": 2,
+          "raw_frame": {
+            "rows": 12,
+            "cols": 12,
+            "wire_bytes": 306,
+            "note": "raw recorded frames remain at board size (e.g. 12x12 payload 288 B + header/CRC = 306 B); small-sensor output does not reduce scan/transfer rate"
+          },
+          "source": "recording manifest session (mhz_req/mhz_ack are milli-Hz)"
+        },
+        "unused_vs_bad": {
+          "mapped_sensor_points": 81,
+          "board_points": 144,
+          "unused_channels_excluded_from_sensor_output": false,
+          "unused_board_rows_1based": [
+            6,
+            9,
+            11
+          ],
+          "unused_board_cols_1based": [
+            3,
+            8,
+            11
+          ],
+          "undetermined_board_rows_1based": [],
+          "undetermined_board_cols_1based": [],
+          "unused_vs_bad": "unused board rows/cols have no physical sensor connection and are excluded from sensor-coordinate output; they are never marked as bad points. Mapped sensor points with invalid/reserved/saturated/over-range R16 codes stay at their coordinates with ohm blank and a quality enum."
+        },
+        "resistance_compensation_applied": false,
+        "identity_note": ""
+      },
+      "used_board_rows": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        7,
+        8,
+        10,
+        12
+      ],
+      "used_board_cols": [
+        1,
+        2,
+        4,
+        5,
+        6,
+        7,
+        9,
+        10,
+        12
+      ],
+      "unused_board_rows": [
+        6,
+        9,
+        11
+      ],
+      "unused_board_cols": [
+        3,
+        8,
+        11
+      ],
+      "undetermined_board_rows": [],
+      "undetermined_board_cols": [],
+      "undetermined_sensor_rows": [],
+      "undetermined_sensor_cols": [],
+      "sensor_row_to_board": [
+        5,
+        1,
+        12,
+        3,
+        7,
+        8,
+        4,
+        10,
+        2
+      ],
+      "sensor_col_to_board": [
+        9,
+        2,
+        6,
+        12,
+        1,
+        7,
+        4,
+        5,
+        10
+      ],
+      "warnings": [
+        {
+          "code": "board_diagnostic_export",
+          "detail": "explicit board diagnostic export: raw board 12x12 coordinates (144 points); unmapped channels are included as raw readings and are NOT sensor bad points"
+        }
+      ],
+      "coordinate_note": "board diagnostic output 12x12 (144 points) in raw board logical coordinates; includes unmapped channels as raw readings; unused channels are not sensor bad points; mapping snapshot recorded in metadata"
+    },
+    "sensor": {
+      "id": "S09",
+      "short_id": "S09",
+      "label": "Sample 9x9",
+      "rows": 9,
+      "cols": 9,
+      "model": "M9",
+      "batch": "B1"
+    },
+    "profile": {
+      "id": "PROF-9",
+      "version": "1.0",
+      "name": "9x9 CTIA",
+      "board_id": "L1"
+    },
+    "curve": {
+      "present": true,
+      "sensor_id": "S09",
+      "version": "v2",
+      "method": "pchip",
+      "direction": "FWD",
+      "point_count": 4,
+      "source": "recording-time calibration snapshot"
+    },
+    "wiring": {
+      "preset_id": "W-9",
+      "version": "2",
+      "connector": "FPC-9",
+      "adapter": "ADP-9"
+    },
+    "path": {
+      "cable_ohm": 0.8,
+      "adapter_ohm": 0.2,
+      "contact_ohm": 0.05,
+      "status": "recorded_not_compensated"
+    },
+    "compensation": {
+      "applied": false,
+      "enabled": false,
+      "exported_resistance": "raw R16 code decoded through R16 LUT to ohm; no line/path compensation subtracted",
+      "model": null,
+      "version": null,
+      "note": "derived/compensated resistance is never produced here; if the source snapshot records compensation it is reported but raw resistance is exported unchanged",
+      "snapshot_present": true
+    },
+    "rate": {
+      "requested_hz": 500.0,
+      "ack_hz": 500.0,
+      "mode": 2,
+      "raw_frame": {
+        "rows": 12,
+        "cols": 12,
+        "wire_bytes": 306,
+        "note": "raw recorded frames remain at board size (e.g. 12x12 payload 288 B + header/CRC = 306 B); small-sensor output does not reduce scan/transfer rate"
+      },
+      "source": "recording manifest session (mhz_req/mhz_ack are milli-Hz)"
+    },
+    "unused_vs_bad": {
+      "mapped_sensor_points": 81,
+      "board_points": 144,
+      "unused_channels_excluded_from_sensor_output": false,
+      "unused_board_rows_1based": [
+        6,
+        9,
+        11
+      ],
+      "unused_board_cols_1based": [
+        3,
+        8,
+        11
+      ],
+      "undetermined_board_rows_1based": [],
+      "undetermined_board_cols_1based": [],
+      "unused_vs_bad": "unused board rows/cols have no physical sensor connection and are excluded from sensor-coordinate output; they are never marked as bad points. Mapped sensor points with invalid/reserved/saturated/over-range R16 codes stay at their coordinates with ohm blank and a quality enum."
+    },
+    "resistance_compensation_applied": false
+  },
+  "naming_time_zone": {
+    "mode": "local",
+    "basis": "record start (started_utc/created_utc converted from UTC to local time)",
+    "local_time": "20261229_150000",
+    "utc_offset_seconds": 28800,
+    "record_start_utc": "2026-12-29T07:00:00Z"
+  },
+  "export": {
+    "content": "temperature",
+    "layout": "events",
+    "measures": [
+      "ohm"
+    ],
+    "include_unwrapped": false,
+    "coordinate_space": "temperature_event_stream",
+    "mapping_applied": false,
+    "raw_geometry": {
+      "rows": 12,
+      "cols": 12
+    },
+    "output_geometry": {
+      "rows": 12,
+      "cols": 12
+    },
+    "mapping_ref": "record.mapping",
+    "unused_vs_bad": {
+      "mapped_sensor_points": 81,
+      "board_points": 144,
+      "unused_channels_excluded_from_sensor_output": false,
+      "unused_board_rows_1based": [
+        6,
+        9,
+        11
+      ],
+      "unused_board_cols_1based": [
+        3,
+        8,
+        11
+      ],
+      "undetermined_board_rows_1based": [],
+      "undetermined_board_cols_1based": [],
+      "unused_vs_bad": "unused board rows/cols have no physical sensor connection and are excluded from sensor-coordinate output; they are never marked as bad points. Mapped sensor points with invalid/reserved/saturated/over-range R16 codes stay at their coordinates with ohm blank and a quality enum."
+    },
+    "rate": {
+      "requested_hz": 500.0,
+      "ack_hz": 500.0,
+      "mode": 2,
+      "raw_frame": {
+        "rows": 12,
+        "cols": 12,
+        "wire_bytes": 306,
+        "note": "raw recorded frames remain at board size (e.g. 12x12 payload 288 B + header/CRC = 306 B); small-sensor output does not reduce scan/transfer rate"
+      },
+      "source": "recording manifest session (mhz_req/mhz_ack are milli-Hz)"
+    },
+    "selection": {
+      "content": "temperature",
+      "layout": "events",
+      "points_count": 0,
+      "points": null,
+      "rows": null,
+      "cols": null,
+      "frame_index": null,
+      "requested": {
+        "mode": "all",
+        "start_s": null,
+        "end_s": null,
+        "end_inclusive": false,
+        "start_frame": null,
+        "end_frame": null,
+        "seconds": null,
+        "duration_s": null
+      }
+    },
+    "range": {
+      "mode": "all",
+      "requested": {
+        "mode": "all",
+        "start_s": null,
+        "end_s": null,
+        "end_inclusive": false,
+        "start_frame": null,
+        "end_frame": null,
+        "seconds": null,
+        "duration_s": null
+      },
+      "first_frame_index": null,
+      "last_frame_index": null,
+      "first_seq": null,
+      "last_seq": null,
+      "first_host_rel_s": 0.0,
+      "last_host_rel_s": 0.025,
+      "first_host_utc": "2023-11-14T22:13:20.000000Z",
+      "last_host_utc": "2023-11-14T22:13:20.025000Z",
+      "covered_duration_s": 0.025,
+      "experiment_duration_s": 0.02,
+      "frames_total": 10,
+      "frames_total_source": "stream",
+      "range_hit_frames": 5,
+      "output_frames": 5,
+      "hit_entries": 13,
+      "hit_events": 5,
+      "seq_gaps": 0,
+      "missing_frames_est": 0,
+      "identical_timestamps": 0,
+      "nonuniform_timestamps": false
+    },
+    "extraction": {
+      "mode": "none",
+      "every_n": 1,
+      "dt_s": null,
+      "sampled": false,
+      "label": "temperature event stream (no frame extraction)",
+      "note": "extraction does not apply to independent temperature events"
+    },
+    "sampling": {
+      "label": "temperature event stream (no frame extraction)",
+      "sampled": false,
+      "note": "sampled, not averaged; extraction intervals are not dropped frames"
+    },
+    "chunk_policy": {
+      "mode": "auto",
+      "max_bytes": 268435456,
+      "max_data_rows": 1000000,
+      "custom_bytes": null,
+      "custom_frames": null,
+      "custom_seconds": null,
+      "effective": {
+        "mode": "auto",
+        "bytes": 268435456,
+        "data_rows": 1000000,
+        "frames": null,
+        "seconds": null
+      }
+    },
+    "format": {
+      "encoding": "utf-8-sig",
+      "bom": true,
+      "delimiter": ",",
+      "line_ending": "CRLF",
+      "decimal": "dot",
+      "csv_quoting": "RFC4180-style; data cells are numeric/ASCII/ISO and never free text",
+      "header_rows_per_chunk": 1
+    },
+    "time_definitions": {
+      "frame_index": "0-based original frame ordinal in the source record index; never renumbered by range/extraction",
+      "seq": "device frame sequence number as recorded",
+      "device_us_raw": "raw 32-bit wrapping device microsecond counter, preserved unchanged",
+      "device_us_unwrapped": "optional: device microseconds unwrapped across 32-bit rollover relative to the original first frame (per session)",
+      "host_rel_s": "host receive monotonic time relative to the ORIGINAL first frame of the record, in seconds with 6 fractional digits (microseconds)",
+      "host_utc": "host receive wall clock in ISO 8601 UTC with 6 fractional digits"
+    },
+    "column_groups": {
+      "frame_keys": [],
+      "coordinate_keys": [],
+      "coordinate_note": "board diagnostic output 12x12 (144 points) in raw board logical coordinates; includes unmapped channels as raw readings; unused channels are not sensor bad points; mapping snapshot recorded in metadata; wide column names use R{row:02d}C{col:02d} 1-based logical coordinates with the same row-major order as the exported matrix (direction FWD/REV is preserved, never transposed)",
+      "measures": {
+        "ohm": {
+          "wide_suffix": "ohm",
+          "long_column": "resistance_ohm",
+          "unit": "ohm",
+          "decimals": "at most 3, trimmed",
+          "source": "R16 LUT decode; blank for invalid/reserved/saturated/over-range; 0 ohm is valid"
+        },
+        "code": {
+          "wide_suffix": "code",
+          "long_column": "code",
+          "unit": "u16",
+          "source": "raw R16 code as unsigned integer"
+        },
+        "quality": {
+          "wide_suffix": "quality",
+          "long_column": "quality",
+          "unit": "enum",
+          "values": [
+            "ok",
+            "reserved",
+            "saturated",
+            "over_range",
+            "invalid"
+          ],
+          "source": "stable ASCII enum, independent of UI language"
+        },
+        "pressure": {
+          "wide_suffix": "kPa",
+          "long_column": "pressure_kPa",
+          "unit": "kPa",
+          "decimals": "at most 6, trimmed",
+          "source": "recording-time calibration snapshot + recorded method; blank when invalid/out of range/no calibration"
+        }
+      }
+    },
+    "tables": [
+      {
+        "table": 1,
+        "kind": "events",
+        "columns": [
+          "host_utc",
+          "host_rel_s",
+          "frame_us",
+          "boot",
+          "source_id",
+          "kind",
+          "status",
+          "value_c",
+          "value_centi_c",
+          "sample_us",
+          "age_us"
+        ],
+        "column_count": 11,
+        "first_column": "host_utc",
+        "last_column": "age_us",
+        "frame_keys": []
+      }
+    ],
+    "row_count": {
+      "formula": {
+        "kind": "temperature_events",
+        "formula": "data_rows = temperature entries in range",
+        "data_rows": 13,
+        "events": 5,
+        "note": "temperature is an independent event stream; it is never repeated per pixel"
+      },
+      "data_rows": 13,
+      "frames": 5,
+      "range_hit_frames": 5,
+      "note": "wide: frames; long: frames x exported points; matrix: frames x selected rows x tables; gaps are never filled and extraction never adds rows"
+    },
+    "quality_definitions": {
+      "ok": "valid R16 code (0..65000); ohm column carries the decoded value (0 ohm is valid)",
+      "reserved": "reserved R16 status code (65001..65532); ohm/pressure blank",
+      "saturated": "saturated R16 code 65533; ohm/pressure blank",
+      "over_range": "over-range R16 code 65534; ohm/pressure blank",
+      "invalid": "invalid R16 code 65535; ohm/pressure blank"
+    },
+    "pressure": {
+      "calibration_present": true,
+      "sensor_id": "S09",
+      "version": "v2",
+      "method": "pchip",
+      "unit": "kPa",
+      "decimals": 6,
+      "source": "recording-time calibration snapshot in the source manifest; never the current library",
+      "blank_rules": [
+        "no calibration snapshot or fewer than 2 valid points -> blank",
+        "invalid/reserved/saturated/over-range R16 code -> blank",
+        "decoded resistance outside the recorded calibration resistance range (or 0 ohm) -> blank"
+      ],
+      "reason": ""
+    },
+    "missing_frames": {
+      "seq_gaps": 0,
+      "estimated_missing_frames": 0,
+      "identical_timestamps": 0,
+      "nonuniform_timestamps": false,
+      "note": "drops are described by seq/time/quality; no rows are inserted, no zero filling, no carry-forward; intervals produced by extraction are NOT dropped frames"
+    },
+    "excel": {
+      "row_limit": 1048576,
+      "column_limit": 16384,
+      "row_warning": false,
+      "column_warning": false,
+      "any_warning": false,
+      "max_table_columns": 11,
+      "table_count": 1,
+      "chunk_mode": "auto",
+      "note": "Excel limits apply to one worksheet (header counts as a row). A single CSV for Python/MATLAB may exceed them after explicit confirmation; wide tables over 16,384 columns are split by point/column by default so every table keeps the same frame keys."
+    },
+    "warnings": [
+      {
+        "code": "temperature_event_stream",
+        "detail": "temperature is exported as an independent event stream (source/status/time/age), never repeated per pixel; host_rel_s is relative to the original first frame"
+      }
+    ]
+  },
+  "estimate": {
+    "estimate_only": true,
+    "method": "sampled_first_mid_last",
+    "samples": 5,
+    "estimated_frames": 5,
+    "estimated_data_rows": 13,
+    "estimated_columns": 11,
+    "estimated_chunks": 1,
+    "estimated_tables": 1,
+    "estimated_data_bytes": 906,
+    "estimated_header_bytes": 99,
+    "estimated_metadata_bytes": 4319,
+    "estimated_bytes": 5324,
+    "estimated_bytes_low": 4029,
+    "estimated_bytes_high": 7052,
+    "avg_frame_bytes": [
+      181.2
+    ],
+    "avg_rows_per_frame": [
+      2.6
+    ],
+    "chunks_per_table": [
+      1
+    ],
+    "coordinate_space": "temperature_event_stream",
+    "raw_geometry": {
+      "rows": 12,
+      "cols": 12
+    },
+    "output_geometry": {
+      "rows": 12,
+      "cols": 12
+    },
+    "raw_frame": {
+      "rows": 12,
+      "cols": 12,
+      "wire_bytes": 306,
+      "note": "raw recorded frames remain at board size; small-sensor output does not reduce scan/transfer rate"
+    },
+    "margin_ratio": 0.1,
+    "required_bytes": 5857,
+    "peak_temp_bytes": 5324,
+    "free_bytes": 147952693248,
+    "sufficient": true,
+    "note": "estimate-only: sampled serialization extrapolated to all output units plus headers/metadata; actual bytes and rows are reported by the export result. Chunking does not reduce total size."
+  },
+  "actual": {
+    "frames": 5,
+    "data_rows": 13,
+    "chunks": 1,
+    "csv_files": 1,
+    "files": 2,
+    "csv_bytes": 1005,
+    "metadata_bytes": 23640,
+    "total_bytes": 24645,
+    "elapsed_s": 0.014,
+    "exported_utc": "2026-12-29T17:28:48Z",
+    "experiment_duration_s": 0.02,
+    "throughput_frames_per_s": 357.72,
+    "throughput_bytes_per_s": 71902.3,
+    "estimated_bytes": 5324,
+    "estimate_only": true,
+    "estimate_error_ratio": 3.62904
+  },
+  "output": {
+    "mode": "single_file",
+    "name": "desktop_9x9_temperature",
+    "directory": "",
+    "csv_files": [
+      "desktop_9x9_temperature.csv"
+    ],
+    "metadata_file": "desktop_9x9_temperature.metadata.json"
+  },
+  "chunks": [
+    {
+      "part": 1,
+      "file": "desktop_9x9_temperature.csv",
+      "table": 1,
+      "bytes": 1005,
+      "data_rows": 13,
+      "frames": 5,
+      "header_rows": 1,
+      "sha256": "9fe93f7b1e3c44206ca5d1ddc9ca79f11068cd94e19f43e2909de11e0b473f55",
+      "first_frame_index": null,
+      "last_frame_index": null,
+      "first_seq": null,
+      "last_seq": null,
+      "first_host_rel_s": 0.0,
+      "last_host_rel_s": 0.025,
+      "index": 1,
+      "key_range": {
+        "frame_index": [
+          null,
+          null
+        ],
+        "seq": [
+          null,
+          null
+        ]
+      }
+    }
+  ]
+}

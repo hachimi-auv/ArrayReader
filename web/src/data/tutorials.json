@@ -1,0 +1,2431 @@
+{
+  "schema": "arrayreader.web.tutorials/1",
+  "meta": {
+    "generated": "2026-12-30",
+    "desktopBaseline": "ArrayReader 1.3.1",
+    "tutorialVersion": "1.3.1-2",
+    "source": "01_通用上位机/源码/arrayreader/tutorial.py (curriculum, modes, policy) + arrayreader/ui/tutorial.py (entry hooks/card) + i18n_data/{zh-CN,en-US}.json (all texts)",
+    "defaultTopic": "quick_start",
+    "defaultMode": "demo",
+    "modes": [
+      "demo",
+      "follow"
+    ],
+    "totalTopics": 8,
+    "totalSteps": 50,
+    "totalTargets": 33,
+    "totalCompletionSignals": 37,
+    "textPolicy": "Topic/step/target/completion copy is verbatim desktop zh-CN/en-US. Placeholders such as {_0} are preserved as-is; resolve them in the web layer. No user paths, UIDs, profiles or measured data are included.",
+    "included": "All 8 topics and all 50 steps (title/body/hint/completion), target labels, entry labels, first-run hint, mode/read-only/close/fallback UI copy.",
+    "excluded": "ui.tutorial.demo.* (desktop in-memory demo canvas captions) are not copied; the web tutorial may render its own live simulated workbench. ui.tutorial.topic.*/step.* are embedded above instead of repeated in ui."
+  },
+  "entryPoints": {
+    "welcome": {
+      "label": {
+        "zh": "使用教程",
+        "en": "Tutorial"
+      },
+      "tip": {
+        "zh": "首次使用可跳过；欢迎页、帮助菜单和命令面板可随时重播。",
+        "en": "Skippable on first run; replay anytime from welcome, Help menu or the palette."
+      },
+      "placement": "TutorialEntryHooks inserts the button immediately after the first welcome action (选择板卡仿真…) at runtime; it is not part of the static welcome builder.",
+      "runtimeAddsToStaticWelcome": true
+    },
+    "helpMenu": {
+      "label": {
+        "zh": "使用教程…",
+        "en": "Tutorial…"
+      },
+      "placement": "Inserted at the top of the Help menu (before 当前页帮助), with a separator, by TutorialEntryHooks."
+    },
+    "helpPage": {
+      "label": {
+        "zh": "使用教程",
+        "en": "Tutorial"
+      }
+    },
+    "palette": {
+      "resume": {
+        "zh": "教程：继续上次 · {_0}（{_1}/{_2}）",
+        "en": "Tutorial: resume {_0} ({_1}/{_2})"
+      },
+      "quick": {
+        "zh": "教程：快速上手 · 模拟板",
+        "en": "Tutorial: Quick start · simulated board"
+      },
+      "more": {
+        "zh": "教程：选择专题…",
+        "en": "Tutorial: choose a topic…"
+      },
+      "placement": "Appended to CommandPalette._collect at runtime by TutorialEntryHooks."
+    },
+    "firstRunHint": {
+      "welcome": {
+        "zh": "第一次使用？用模拟板认识采集流程",
+        "en": "First time here? Learn capture with a simulated board"
+      },
+      "nonWelcome": {
+        "zh": "第一次使用？可在“帮助 → 使用教程”中打开教程",
+        "en": "First time here? Open Tutorial from Help → Tutorial"
+      },
+      "start": {
+        "zh": "开始教程",
+        "en": "Start tutorial"
+      },
+      "open": {
+        "zh": "打开教程",
+        "en": "Open tutorial"
+      },
+      "skip": {
+        "zh": "跳过",
+        "en": "Skip"
+      },
+      "dismiss": {
+        "zh": "知道了",
+        "en": "Got it"
+      },
+      "startTip": {
+        "zh": "打开快速上手；不会连接设备或开始采集。",
+        "en": "Opens Quick start; never connects a device or starts capture."
+      },
+      "skipTip": {
+        "zh": "不再显示此提示；欢迎页、帮助菜单和命令面板入口始终保留。",
+        "en": "Hides this hint; welcome, Help menu and palette entries always remain."
+      },
+      "behavior": "Non-modal, no focus, non-blocking; shown after the main window is shown; skipping/starting persists only ui/tutorial/first_run=\"1\"; entries always remain."
+    },
+    "resume": {
+      "item": {
+        "zh": "继续上次：{_0}（步骤 {_1}/{_2}）",
+        "en": "Resume: {_0} (step {_1}/{_2})"
+      },
+      "restartTopic": {
+        "zh": "重新开始：{_0}",
+        "en": "Restart: {_0}"
+      },
+      "startTopic": {
+        "zh": "开始：{_0}",
+        "en": "Start: {_0}"
+      }
+    }
+  },
+  "modes": {
+    "demo": {
+      "label": {
+        "zh": "只看演示",
+        "en": "Demo only"
+      },
+      "badge": {
+        "zh": "教程演示",
+        "en": "Tutorial demo"
+      },
+      "notice": {
+        "zh": "只看演示：所有画面都是内存示意，不会连接设备、发送 START/STOP、录制、改预设或写文件。",
+        "en": "Demo only: every screen is an in-memory schematic; no device connection, START/STOP, recording, preset changes or file writes."
+      },
+      "summary": "Default. Pure in-memory walkthrough: never connects devices, sends START/STOP, records, changes presets or writes files."
+    },
+    "follow": {
+      "label": {
+        "zh": "跟着操作",
+        "en": "Follow along"
+      },
+      "badge": {
+        "zh": "跟着操作",
+        "en": "Follow along"
+      },
+      "notice": {
+        "zh": "跟着操作：请在工作台亲自完成动作；“下一步/跳过”不会代你点击、开始、保存或丢弃。",
+        "en": "Follow along: perform actions yourself in the workbench; Next/Skip never clicks, starts, saves or discards for you."
+      },
+      "summary": "User performs actions in the real workbench; Next/Skip never clicks, starts, saves or discards. Can become read-only."
+    },
+    "readOnly": {
+      "label": {
+        "zh": "只读讲解",
+        "en": "Read-only"
+      },
+      "badge": {
+        "zh": "只读讲解",
+        "en": "Read-only"
+      },
+      "summary": "Follow mode with active capture/recording, open replay or unsaved drafts: explanation only; no page switching, setting changes, record changes or locate action."
+    }
+  },
+  "topics": [
+    {
+      "id": "quick_start",
+      "titleKey": "ui.tutorial.topic.quick_start.title",
+      "title": {
+        "zh": "快速上手 · 模拟板",
+        "en": "Quick start · simulated board"
+      },
+      "summaryKey": "ui.tutorial.topic.quick_start.summary",
+      "summary": {
+        "zh": "用 12×12 模拟板走完选板、连接、配置、接线、看数据、记录导出与结束的完整流程。",
+        "en": "Walk through choosing, connecting, configuring, wiring, viewing data, recording/exporting and finishing with the 12×12 simulator."
+      },
+      "stepCount": 7,
+      "steps": [
+        {
+          "id": "choose_board",
+          "actionId": "sim.choose_board",
+          "targets": [
+            "welcome.select_board",
+            "board_center.list"
+          ],
+          "completionSignal": "board_chosen",
+          "completionKey": "ui.tutorial.completion.board_chosen",
+          "completion": {
+            "zh": "已进入板卡中心或选中板卡",
+            "en": "Boards opened or board selected"
+          },
+          "titleKey": "ui.tutorial.step.quick_start.choose_board.title",
+          "title": {
+            "zh": "选择 12×12 模拟板",
+            "en": "Choose the 12×12 simulator"
+          },
+          "bodyKey": "ui.tutorial.step.quick_start.choose_board.body",
+          "body": {
+            "zh": "打开板卡中心，选择 12×12 L1 并确认“模拟”标记；32×32 标清规划中，也可进入模拟。选板只查看介绍，不会自动连接或开始采集。",
+            "en": "Open Boards, pick 12×12 L1 and confirm the Simulated badge. 32×32 is marked planned and can still run in simulation. Choosing only shows the introduction; it never connects or starts capture."
+          },
+          "hintKey": "ui.tutorial.step.quick_start.choose_board.hint",
+          "hint": {
+            "zh": "L1 的不同 USB 接口对应不同通道能力；先选板，后面的帧率和接线才有依据。",
+            "en": "The L1 USB ports expose different channel capabilities; choosing a board first gives frame rate and wiring their context."
+          }
+        },
+        {
+          "id": "connect_sim",
+          "actionId": "board.connect_sim",
+          "targets": [
+            "board_center.connect"
+          ],
+          "completionSignal": "sim_connected",
+          "completionKey": "ui.tutorial.completion.sim_connected",
+          "completion": {
+            "zh": "已连接模拟板并处于空闲",
+            "en": "Simulator connected and idle"
+          },
+          "titleKey": "ui.tutorial.step.quick_start.connect_sim.title",
+          "title": {
+            "zh": "连接模拟板，确认空闲",
+            "en": "Connect the simulator and confirm idle"
+          },
+          "bodyKey": "ui.tutorial.step.quick_start.connect_sim.body",
+          "body": {
+            "zh": "在板卡详情里点击“连接模拟板”，等待选中对应实例并显示“已连接、空闲”。此时不会自动开始，也不会出现假数据。",
+            "en": "Click Connect simulator in the board details and wait for the matching instance to show Connected and idle. Nothing starts automatically and no fake data appears."
+          },
+          "hintKey": "ui.tutorial.step.quick_start.connect_sim.hint",
+          "hint": {
+            "zh": "连接只是建立通信；真正开始仿真要由你在第 5 步明确点击“开始仿真”。",
+            "en": "Connecting only establishes communication; you explicitly start simulation in step 5."
+          }
+        },
+        {
+          "id": "configure_rate",
+          "actionId": "capture.configure",
+          "targets": [
+            "side.rate",
+            "side.mode"
+          ],
+          "completionSignal": "rate_configured",
+          "completionKey": "ui.tutorial.completion.rate_configured",
+          "completion": {
+            "zh": "已选板并设置模式与可用帧率",
+            "en": "Board chosen with mode and allowed rate"
+          },
+          "titleKey": "ui.tutorial.step.quick_start.configure_rate.title",
+          "title": {
+            "zh": "设置连续模式与帧率",
+            "en": "Set continuous mode and frame rate"
+          },
+          "bodyKey": "ui.tutorial.step.quick_start.configure_rate.body",
+          "body": {
+            "zh": "在左侧选择“连续”与 P2；输入 7.5 Hz 或本板支持的值，必要时试用“当前上限”。未选板时帧率控件不可调，这是为了先确定板卡能力。",
+            "en": "Choose Continuous and P2 on the left; enter 7.5 Hz or a value this board supports, and try Current cap if needed. Frame rate stays disabled without a board so capability comes first."
+          },
+          "hintKey": "ui.tutorial.step.quick_start.configure_rate.hint",
+          "hint": {
+            "zh": "模式决定扫描方式，Hz 是整帧率；两者不同。自定义帧率会按板卡定时量化，以“请求/确认/实收”为准。",
+            "en": "Mode defines scanning and Hz is the whole frame rate; they differ. Custom rates are timer-quantised; trust Request/Ack/Received."
+          }
+        },
+        {
+          "id": "check_wiring",
+          "actionId": "wiring.open",
+          "targets": [
+            "side.wiring",
+            "wiring.panel"
+          ],
+          "completionSignal": "wiring_reviewed",
+          "completionKey": "ui.tutorial.completion.wiring_reviewed",
+          "completion": {
+            "zh": "已查看默认接线或反序预览",
+            "en": "Default wiring or reverse preview reviewed"
+          },
+          "titleKey": "ui.tutorial.step.quick_start.check_wiring.title",
+          "title": {
+            "zh": "核对默认接线与反序预览",
+            "en": "Review default wiring and reverse preview"
+          },
+          "bodyKey": "ui.tutorial.step.quick_start.check_wiring.body",
+          "body": {
+            "zh": "打开端口接线映射，按 FPC 脚号与通道切换查看默认映射。L1 的 R1 与 C1 可以在不同连接器的第 5 脚；试行反序后撤销，或保持默认继续。",
+            "en": "Open port wiring mapping and review the default by FPC pin and channel. On L1, R1 and C1 can sit on pin 5 of different connectors; try reverse then undo, or keep the default."
+          },
+          "hintKey": "ui.tutorial.step.quick_start.check_wiring.hint",
+          "hint": {
+            "zh": "反查预览可以同时看到板端与传感器坐标；仅旋转/镜像不会修复电气混接，最终以核对为准。",
+            "en": "Lookup preview shows both board and sensor coordinates; rotation/mirroring never fixes miswiring, so physical verification wins."
+          }
+        },
+        {
+          "id": "view_data",
+          "actionId": "sim.start",
+          "targets": [
+            "heat.start",
+            "heat.view"
+          ],
+          "completionSignal": "data_visible",
+          "completionKey": "ui.tutorial.completion.data_visible",
+          "completion": {
+            "zh": "已开始仿真并看到实时数据",
+            "en": "Simulation started and live data visible"
+          },
+          "titleKey": "ui.tutorial.step.quick_start.view_data.title",
+          "title": {
+            "zh": "开始仿真并查看热图",
+            "en": "Start simulation and inspect the heatmap"
+          },
+          "bodyKey": "ui.tutorial.step.quick_start.view_data.body",
+          "body": {
+            "zh": "点击“开始仿真”，等待请求、确认和实收帧率出现；在热图上点选一点查看趋势。热图显示的是当前采集数据，不是预置图片。",
+            "en": "Click Start simulation and wait for requested, acknowledged and received rates; click a cell to view its trend. The heatmap shows live capture data, not a canned picture."
+          },
+          "hintKey": "ui.tutorial.step.quick_start.view_data.hint",
+          "hint": {
+            "zh": "“暂停查看”只冻结画面便于观察，不会停止采集；真正停止采集用停止本板。",
+            "en": "Pause view only freezes the display; it never stops capture. Use Stop this board to really stop."
+          }
+        },
+        {
+          "id": "record_export",
+          "actionId": "recording.record",
+          "targets": [
+            "timeline.record",
+            "records.records"
+          ],
+          "completionSignal": "recording_understood",
+          "completionKey": "ui.tutorial.completion.recording_understood",
+          "completion": {
+            "zh": "已理解采集、录制与记录的区别",
+            "en": "Capture, recording and records distinguished"
+          },
+          "titleKey": "ui.tutorial.step.quick_start.record_export.title",
+          "title": {
+            "zh": "理解录制、草稿、保存与 CSV",
+            "en": "Understand recording, drafts, saving and CSV"
+          },
+          "bodyKey": "ui.tutorial.step.quick_start.record_export.body",
+          "body": {
+            "zh": "录制流程是：开始录制 → 结束形成草稿 → 选择位置保存 → 按时段导出 CSV。只查看热图不会生成正式记录，结束录制也不会自动发布。",
+            "en": "The path is Start recording → End to form a draft → choose a location and save → export CSV by time range. Viewing the heatmap creates no formal record, and ending a recording publishes nothing automatically."
+          },
+          "hintKey": "ui.tutorial.step.quick_start.record_export.hint",
+          "hint": {
+            "zh": "导出前可估算大小、选择分卷和单独目录；保存位置由你明确选择，草稿不进入最近记录。",
+            "en": "Before export you can estimate size, choose split volumes and a separate folder; you explicitly choose the save location and drafts never enter Recent."
+          }
+        },
+        {
+          "id": "finish",
+          "actionId": "tutorial.finish",
+          "targets": [
+            "device.stop_all",
+            "side.devices"
+          ],
+          "completionSignal": "finished",
+          "completionKey": "ui.tutorial.completion.finished",
+          "completion": {
+            "zh": "已完成本专题",
+            "en": "Topic completed"
+          },
+          "titleKey": "ui.tutorial.step.quick_start.finish.title",
+          "title": {
+            "zh": "结束：停止本板、断开与停止全部",
+            "en": "Finish: stop this board, disconnect, stop all"
+          },
+          "bodyKey": "ui.tutorial.step.quick_start.finish.body",
+          "body": {
+            "zh": "“停止本板”只结束当前模拟板；“断开本板”释放连接；“停止全部”按快照停止所有运行中的板。完成后可“再学一项”或“返回工作台”；教程入口一直保留。",
+            "en": "Stop this board ends only the current simulator; Disconnect releases it; Stop all stops every running board from a snapshot. Then choose Learn another or Back to workbench; tutorial entries remain forever."
+          },
+          "hintKey": "ui.tutorial.step.quick_start.finish.hint",
+          "hint": {
+            "zh": "教程不会替你停止任何板卡。若在跟着操作中手动开始了模拟会话，关闭教程时只会提醒并提供“返回该模拟板”。",
+            "en": "The tutorial never stops any board. If you manually started a simulated session in Follow, closing only warns and offers Return to that simulated board."
+          }
+        }
+      ]
+    },
+    {
+      "id": "connect_real",
+      "titleKey": "ui.tutorial.topic.connect_real.title",
+      "title": {
+        "zh": "连接实板",
+        "en": "Connect a real board"
+      },
+      "summaryKey": "ui.tutorial.topic.connect_real.summary",
+      "summary": {
+        "zh": "了解板型能力、串口连接、状态核对、控制权与故障排查；教程不会主动探测真实串口。",
+        "en": "Understand board capability, serial connection, status checks, control ownership and troubleshooting; the tutorial never probes real serial ports."
+      },
+      "stepCount": 5,
+      "steps": [
+        {
+          "id": "real_capabilities",
+          "actionId": "device.identify",
+          "targets": [
+            "board_center.list",
+            "device.connect_serial"
+          ],
+          "completionSignal": "board_chosen",
+          "completionKey": "ui.tutorial.completion.board_chosen",
+          "completion": {
+            "zh": "已进入板卡中心或选中板卡",
+            "en": "Boards opened or board selected"
+          },
+          "titleKey": "ui.tutorial.step.connect_real.real_capabilities.title",
+          "title": {
+            "zh": "确认板型与接口能力",
+            "en": "Confirm board model and interface capability"
+          },
+          "bodyKey": "ui.tutorial.step.connect_real.real_capabilities.body",
+          "body": {
+            "zh": "先在板卡中心查看 L1 与规划中 32×32 的介绍、接口与参数来源。只阅读介绍不会打开串口，也不会自动连接任何设备。",
+            "en": "Review L1 and planned 32×32 introduction, interfaces and parameter sources in Boards. Reading never opens a serial port or connects anything."
+          },
+          "hintKey": "ui.tutorial.step.connect_real.real_capabilities.hint",
+          "hint": {
+            "zh": "连接实板前先确认板型、固件版本与接口角色；控制权冲突时应先排查，而不是强行连接。",
+            "en": "Confirm model, firmware and interface role before connecting; resolve control-ownership conflicts instead of forcing a connection."
+          }
+        },
+        {
+          "id": "real_connect",
+          "actionId": "device.connect",
+          "targets": [
+            "device.connect_serial"
+          ],
+          "completionSignal": "real_connected",
+          "completionKey": "ui.tutorial.completion.real_connected",
+          "completion": {
+            "zh": "已找到实板连接入口",
+            "en": "Real-board connect entry located"
+          },
+          "titleKey": "ui.tutorial.step.connect_real.real_connect.title",
+          "title": {
+            "zh": "选择端口并连接实板",
+            "en": "Choose a port and connect the real board"
+          },
+          "bodyKey": "ui.tutorial.step.connect_real.real_connect.body",
+          "body": {
+            "zh": "在“连接实板”中手动选择串口；软件只打开你选中的端口，不自动扫描或探测串口。教程演示也不会访问真实串口。",
+            "en": "Manually choose a serial port in Connect real board; only the selected port is opened, with no automatic port scan or probe. The tutorial demo never touches real serial ports."
+          },
+          "hintKey": "ui.tutorial.step.connect_real.real_connect.hint",
+          "hint": {
+            "zh": "若端口被其他程序占用，先释放控制权；不要为了教程去改动真实设备或账户。",
+            "en": "If another app holds the port, release ownership first; never modify real devices or accounts for the tutorial."
+          }
+        },
+        {
+          "id": "real_status",
+          "actionId": "device.status",
+          "targets": [
+            "device.status",
+            "side.devices"
+          ],
+          "completionSignal": "real_status_checked",
+          "completionKey": "ui.tutorial.completion.real_status_checked",
+          "completion": {
+            "zh": "已核对实板识别信息与状态",
+            "en": "Real-board identity and status reviewed"
+          },
+          "titleKey": "ui.tutorial.step.connect_real.real_status.title",
+          "title": {
+            "zh": "核对识别结果与控制权",
+            "en": "Check identification and control ownership"
+          },
+          "bodyKey": "ui.tutorial.step.connect_real.real_status.body",
+          "body": {
+            "zh": "连接后查看状态栏和设备列表的板型、固件版本、接口与运行状态。真实板不会伪造数据；识别异常时保持只读并记录信息。",
+            "en": "After connecting, check model, firmware, interface and state in the status bar and device tree. Real boards never fake data; if identification is abnormal keep read-only and record details."
+          },
+          "hintKey": "ui.tutorial.step.connect_real.real_status.hint",
+          "hint": {
+            "zh": "控制权以当前握手与信息为准；不确定时先断开其他占用程序，再重试。",
+            "en": "Ownership follows the current handshake/info; when unsure, close other occupying apps and retry."
+          }
+        },
+        {
+          "id": "real_troubleshoot",
+          "actionId": "device.troubleshoot",
+          "targets": [
+            "help.help",
+            "side.devices"
+          ],
+          "completionSignal": "troubleshoot_understood",
+          "completionKey": "ui.tutorial.completion.troubleshoot_understood",
+          "completion": {
+            "zh": "已了解供电/线缆/占用/固件排查",
+            "en": "Power/cable/port/firmware troubleshooting understood"
+          },
+          "titleKey": "ui.tutorial.step.connect_real.real_troubleshoot.title",
+          "title": {
+            "zh": "故障排查：先排查再重连",
+            "en": "Troubleshoot before reconnecting"
+          },
+          "bodyKey": "ui.tutorial.step.connect_real.real_troubleshoot.body",
+          "body": {
+            "zh": "识别失败时依次检查供电、线缆与连接器方向、串口占用、驱动/权限和固件版本；查看帮助页的排查说明，不要盲目反复重连。",
+            "en": "If identification fails, check power, cable and connector orientation, port ownership, driver/permissions and firmware; read the Help troubleshooting notes instead of blindly reconnecting."
+          },
+          "hintKey": "ui.tutorial.step.connect_real.real_troubleshoot.hint",
+          "hint": {
+            "zh": "不要让多个程序同时占用同一串口；也不要在带电时改接排线。",
+            "en": "Never let multiple apps hold one serial port, and never rewire while powered."
+          }
+        },
+        {
+          "id": "real_finish",
+          "actionId": "tutorial.finish",
+          "targets": [
+            "device.stop_all",
+            "device.connect_serial"
+          ],
+          "completionSignal": "finished",
+          "completionKey": "ui.tutorial.completion.finished",
+          "completion": {
+            "zh": "已完成本专题",
+            "en": "Topic completed"
+          },
+          "titleKey": "ui.tutorial.step.connect_real.real_finish.title",
+          "title": {
+            "zh": "结束：停止采集或断开本板",
+            "en": "Finish: stop capture or disconnect this board"
+          },
+          "bodyKey": "ui.tutorial.step.connect_real.real_finish.body",
+          "body": {
+            "zh": "停止本板只结束当前实板采集；断开本板释放连接。其他板卡的运行与录制不受影响；结束教程不会自动停止任何采集。",
+            "en": "Stop this board ends capture only for this real board; Disconnect releases it. Other boards and recordings are unaffected; ending the tutorial never stops capture automatically."
+          },
+          "hintKey": "ui.tutorial.step.connect_real.real_finish.hint",
+          "hint": {
+            "zh": "退出教程前确认是否还要继续采集；教程只讲解，不会替你发 STOP。",
+            "en": "Before leaving, confirm whether capture should continue; the tutorial only explains and never sends STOP."
+          }
+        }
+      ]
+    },
+    {
+      "id": "frame_rate",
+      "titleKey": "ui.tutorial.topic.frame_rate.title",
+      "title": {
+        "zh": "调整帧率",
+        "en": "Adjust frame rate"
+      },
+      "summaryKey": "ui.tutorial.topic.frame_rate.summary",
+      "summary": {
+        "zh": "先选板，再输入整帧率，理解能力上限、量化、请求/确认与慢速超时。",
+        "en": "Choose a board first, enter a whole frame rate, and understand caps, quantisation, request/ack and slow timeouts."
+      },
+      "stepCount": 5,
+      "steps": [
+        {
+          "id": "rate_select",
+          "actionId": "sim.choose_board",
+          "targets": [
+            "board_center.list",
+            "side.rate"
+          ],
+          "completionSignal": "board_chosen",
+          "completionKey": "ui.tutorial.completion.board_chosen",
+          "completion": {
+            "zh": "已进入板卡中心或选中板卡",
+            "en": "Boards opened or board selected"
+          },
+          "titleKey": "ui.tutorial.step.frame_rate.rate_select.title",
+          "title": {
+            "zh": "先选板，帧率才有依据",
+            "en": "Choose a board before setting rate"
+          },
+          "bodyKey": "ui.tutorial.step.frame_rate.rate_select.body",
+          "body": {
+            "zh": "打开板卡中心并连接/选择一块板；未选板时整帧率输入不可用。板卡能力决定可用模式、上限与常用值。",
+            "en": "Open Boards and connect/select a board; frame-rate entry is disabled without a board. Board capability defines modes, caps and presets."
+          },
+          "hintKey": "ui.tutorial.step.frame_rate.rate_select.hint",
+          "hint": {
+            "zh": "先选板不是多余步骤：不同板型与双向接口支持的模式和上限不同。",
+            "en": "Choosing first is essential: board types and bidirectional interfaces expose different modes and caps."
+          }
+        },
+        {
+          "id": "rate_input",
+          "actionId": "capture.configure",
+          "targets": [
+            "side.rate",
+            "side.mode"
+          ],
+          "completionSignal": "rate_configured",
+          "completionKey": "ui.tutorial.completion.rate_configured",
+          "completion": {
+            "zh": "已选板并设置模式与可用帧率",
+            "en": "Board chosen with mode and allowed rate"
+          },
+          "titleKey": "ui.tutorial.step.frame_rate.rate_input.title",
+          "title": {
+            "zh": "输入整帧率（Hz）",
+            "en": "Enter a whole frame rate (Hz)"
+          },
+          "bodyKey": "ui.tutorial.step.frame_rate.rate_input.body",
+          "body": {
+            "zh": "在整帧率输入框键入如 7.5、123.456 Hz；未选板不可调。可先用“当前上限”或常用值，再按确认值生效。",
+            "en": "Type a whole frame rate such as 7.5 or 123.456 Hz; it stays disabled without a board. Try Current cap or a preset, then confirm the acknowledged value."
+          },
+          "hintKey": "ui.tutorial.step.frame_rate.rate_input.hint",
+          "hint": {
+            "zh": "输入的是整帧率，不是单点采样率；“当前上限”来自当前板卡/接口能力。",
+            "en": "This is the whole frame rate, not a per-point sample rate; Current cap comes from the active board/interface."
+          }
+        },
+        {
+          "id": "rate_limits",
+          "actionId": "capture.rate_limits",
+          "targets": [
+            "side.rate"
+          ],
+          "completionSignal": "rate_limits_understood",
+          "completionKey": "ui.tutorial.completion.rate_limits_understood",
+          "completion": {
+            "zh": "已了解板卡帧率上限与档位",
+            "en": "Board rate caps and presets understood"
+          },
+          "titleKey": "ui.tutorial.step.frame_rate.rate_limits.title",
+          "title": {
+            "zh": "看懂上限、常用值与能力",
+            "en": "Understand caps, presets and capability"
+          },
+          "bodyKey": "ui.tutorial.step.frame_rate.rate_limits.body",
+          "body": {
+            "zh": "查看当前板卡可用的模式与帧率上限；某些档位在特定模式下不可用。32×32 规划板可先在模拟中体验 8.125 Hz 等值。",
+            "en": "Review allowed modes and rate caps; some presets are unavailable in certain modes. The planned 32×32 can still be tried in simulation at 8.125 Hz and similar values."
+          },
+          "hintKey": "ui.tutorial.step.frame_rate.rate_limits.hint",
+          "hint": {
+            "zh": "控件被禁用通常表示当前板型/模式不支持，或尚未连接板卡；先检查前提再改值。",
+            "en": "A disabled control usually means the board/mode does not support it or no board is connected; check prerequisites first."
+          }
+        },
+        {
+          "id": "rate_ack",
+          "actionId": "capture.start",
+          "targets": [
+            "status.rate",
+            "heat.start"
+          ],
+          "completionSignal": "rate_acknowledged",
+          "completionKey": "ui.tutorial.completion.rate_acknowledged",
+          "completion": {
+            "zh": "已查看请求/确认/实收帧率",
+            "en": "Request/ack/received rates reviewed"
+          },
+          "titleKey": "ui.tutorial.step.frame_rate.rate_ack.title",
+          "title": {
+            "zh": "核对请求、确认与实收",
+            "en": "Check request, acknowledged and received rates"
+          },
+          "bodyKey": "ui.tutorial.step.frame_rate.rate_ack.body",
+          "body": {
+            "zh": "开始后查看状态栏和数据页的请求/确认/实收帧率。定时器量化可能使确认值接近但不同于请求值；慢速或超时会明确显示。",
+            "en": "After starting, check Requested/Acknowledged/Received in the status bar and data page. Timer quantisation may make Ack close to but different from Request; slow or timeout states are shown explicitly."
+          },
+          "hintKey": "ui.tutorial.step.frame_rate.rate_ack.hint",
+          "hint": {
+            "zh": "帧率不是唯一质量指标；同时留意帧间隔、丢帧与质量码。",
+            "en": "Rate is not the only quality metric; also watch frame gaps, drops and quality codes."
+          }
+        },
+        {
+          "id": "rate_finish",
+          "actionId": "tutorial.finish",
+          "targets": [
+            "side.rate",
+            "heat.view"
+          ],
+          "completionSignal": "finished",
+          "completionKey": "ui.tutorial.completion.finished",
+          "completion": {
+            "zh": "已完成本专题",
+            "en": "Topic completed"
+          },
+          "titleKey": "ui.tutorial.step.frame_rate.rate_finish.title",
+          "title": {
+            "zh": "结束：换速前先停本板",
+            "en": "Finish: stop this board before changing rate"
+          },
+          "bodyKey": "ui.tutorial.step.frame_rate.rate_finish.body",
+          "body": {
+            "zh": "修改采集参数前先停止当前板；不要在录制或会话运行中改帧率。结束教程不会改变你的参数或停止采集。",
+            "en": "Stop the current board before changing capture settings; never change rate during recording or a running session. Ending the tutorial never alters settings or stops capture."
+          },
+          "hintKey": "ui.tutorial.step.frame_rate.rate_finish.hint",
+          "hint": {
+            "zh": "不同板卡独立运行；切换速率只影响当前板卡，其他板继续运行。",
+            "en": "Boards run independently; rate changes affect only the current board while others keep running."
+          }
+        }
+      ]
+    },
+    {
+      "id": "wiring_check",
+      "titleKey": "ui.tutorial.topic.wiring_check.title",
+      "title": {
+        "zh": "核对排线",
+        "en": "Check wiring"
+      },
+      "summaryKey": "ui.tutorial.topic.wiring_check.summary",
+      "summary": {
+        "zh": "理清 FPC 脚号、通道、行列三者关系；反序预览、划线识别与确认应用。",
+        "en": "Clarify FPC pins, channels and row/column; reverse preview, stroke recognition and explicit apply."
+      },
+      "stepCount": 6,
+      "steps": [
+        {
+          "id": "wiring_open",
+          "actionId": "wiring.open",
+          "targets": [
+            "side.wiring",
+            "wiring.panel"
+          ],
+          "completionSignal": "wiring_opened",
+          "completionKey": "ui.tutorial.completion.wiring_opened",
+          "completion": {
+            "zh": "已找到接线映射入口",
+            "en": "Wiring mapping entry located"
+          },
+          "titleKey": "ui.tutorial.step.wiring_check.wiring_open.title",
+          "title": {
+            "zh": "打开端口接线映射",
+            "en": "Open port wiring mapping"
+          },
+          "bodyKey": "ui.tutorial.step.wiring_check.wiring_open.body",
+          "body": {
+            "zh": "在设备侧栏打开接线映射。默认保持旧逻辑坐标，只有你明确应用后才生效；硬件角色不会被改写。",
+            "en": "Open wiring mapping from the device sidebar. The default keeps legacy logical coordinates and only takes effect after you apply; hardware roles are never rewritten."
+          },
+          "hintKey": "ui.tutorial.step.wiring_check.wiring_open.hint",
+          "hint": {
+            "zh": "接线与排线脚位相关，不是只改显示方向；看不懂时先保持默认并核对物理连接。",
+            "en": "Wiring concerns pin positions, not just display direction; when unsure keep the default and verify physical connections."
+          }
+        },
+        {
+          "id": "wiring_pins",
+          "actionId": "wiring.inspect",
+          "targets": [
+            "wiring.panel"
+          ],
+          "completionSignal": "wiring_pins_understood",
+          "completionKey": "ui.tutorial.completion.wiring_pins_understood",
+          "completion": {
+            "zh": "已理解脚号、通道、行列关系",
+            "en": "Pin/channel/row-column relationship understood"
+          },
+          "titleKey": "ui.tutorial.step.wiring_check.wiring_pins.title",
+          "title": {
+            "zh": "脚号、通道、行列的关系",
+            "en": "Pins, channels and row/column"
+          },
+          "bodyKey": "ui.tutorial.step.wiring_check.wiring_pins.body",
+          "body": {
+            "zh": "逐线查看 FPC 脚号、板端通道与传感器行列的对应。L1 的 R1 与 C1 各在不同连接器的第 5 脚；同一脚号不等于同一通道。",
+            "en": "Inspect each FPC pin, board channel and sensor row/column. On L1, R1 and C1 sit on pin 5 of different connectors; the same pin number is not the same channel."
+          },
+          "hintKey": "ui.tutorial.step.wiring_check.wiring_pins.hint",
+          "hint": {
+            "zh": "镜像或旋转只能改变逻辑坐标，不能修复电气混接；反查预览可同时定位板端与传感器坐标。",
+            "en": "Mirroring or rotation only changes logical coordinates and never fixes electrical miswiring; lookup preview locates both board and sensor coordinates."
+          }
+        },
+        {
+          "id": "wiring_paste",
+          "actionId": "wiring.paste",
+          "targets": [
+            "wiring.batch",
+            "wiring.panel"
+          ],
+          "completionSignal": "wiring_paste_understood",
+          "completionKey": "ui.tutorial.completion.wiring_paste_understood",
+          "completion": {
+            "zh": "已了解整排粘贴、互换与反序",
+            "en": "Row paste, swap and reverse understood"
+          },
+          "titleKey": "ui.tutorial.step.wiring_check.wiring_paste.title",
+          "title": {
+            "zh": "整排粘贴、互换与反序",
+            "en": "Paste by cable order, swap and reverse"
+          },
+          "bodyKey": "ui.tutorial.step.wiring_check.wiring_paste.body",
+          "body": {
+            "zh": "可按排线顺序粘贴整排映射，再使用互换/反序调整并预览。先预览再应用，避免部分覆盖已锁定的手工项。",
+            "en": "Paste a whole row in cable order, then swap/reverse and preview. Preview before applying so locked manual entries are never partially overwritten."
+          },
+          "hintKey": "ui.tutorial.step.wiring_check.wiring_paste.hint",
+          "hint": {
+            "zh": "粘贴只填映射，不代替物理核对；应用前确认引线没有混接或短接。",
+            "en": "Pasting only fills the map; it never replaces physical checks. Confirm no mixed or shorted leads before applying."
+          }
+        },
+        {
+          "id": "wiring_preview",
+          "actionId": "wiring.preview",
+          "targets": [
+            "wiring.preview",
+            "wiring.panel"
+          ],
+          "completionSignal": "wiring_preview_checked",
+          "completionKey": "ui.tutorial.completion.wiring_preview_checked",
+          "completion": {
+            "zh": "已核对反查预览",
+            "en": "Lookup preview checked"
+          },
+          "titleKey": "ui.tutorial.step.wiring_check.wiring_preview.title",
+          "title": {
+            "zh": "反查预览与撤销",
+            "en": "Preview lookup and undo"
+          },
+          "bodyKey": "ui.tutorial.step.wiring_check.wiring_preview.body",
+          "body": {
+            "zh": "在预览中点选传感器坐标，查看对应板端通道；也可点选板端反查传感器位置。试行反序后撤销，或保持默认继续。",
+            "en": "Click a sensor coordinate in the preview to see its board channel, or click a board channel to find the sensor position. Undo reverse or keep the default."
+          },
+          "hintKey": "ui.tutorial.step.wiring_check.wiring_preview.hint",
+          "hint": {
+            "zh": "预览可以反查板端与传感器坐标；教程不会自动应用任何修改。",
+            "en": "Preview resolves both board and sensor coordinates; the tutorial never applies changes automatically."
+          }
+        },
+        {
+          "id": "wiring_draw",
+          "actionId": "wiring.gesture",
+          "targets": [
+            "wiring.gesture",
+            "wiring.panel"
+          ],
+          "completionSignal": "wiring_gesture_understood",
+          "completionKey": "ui.tutorial.completion.wiring_gesture_understood",
+          "completion": {
+            "zh": "已了解划线识别、补划与物理核对",
+            "en": "Stroke recognition, extra strokes and physical check understood"
+          },
+          "titleKey": "ui.tutorial.step.wiring_check.wiring_draw.title",
+          "title": {
+            "zh": "划线识别：先预览再确认",
+            "en": "Stroke recognition: preview then confirm"
+          },
+          "bodyKey": "ui.tutorial.step.wiring_check.wiring_draw.body",
+          "body": {
+            "zh": "单指在阵列上做两次划线可推断行列排列；证据不足时会引导补划，疑似坏线或多检少检需手工校对。结果先进入预览，不自动生效。",
+            "en": "Two single-finger strokes across the array can infer row/column order; insufficient evidence prompts extra strokes, and suspect bad lines or extra/missing detections need manual review. Results go to preview first and never auto-apply."
+          },
+          "hintKey": "ui.tutorial.step.wiring_check.wiring_draw.hint",
+          "hint": {
+            "zh": "手势识别用原始坐标与临时基线，不写入长期无载标定；物理核对后再由你确认应用。",
+            "en": "Recognition uses raw coordinates and a temporary baseline, never the long-term no-load calibration; verify physically, then confirm apply."
+          }
+        },
+        {
+          "id": "wiring_finish",
+          "actionId": "wiring.apply",
+          "targets": [
+            "wiring.apply",
+            "wiring.panel"
+          ],
+          "completionSignal": "finished",
+          "completionKey": "ui.tutorial.completion.finished",
+          "completion": {
+            "zh": "已完成本专题",
+            "en": "Topic completed"
+          },
+          "titleKey": "ui.tutorial.step.wiring_check.wiring_finish.title",
+          "title": {
+            "zh": "确认应用并保存接线预设",
+            "en": "Confirm apply and save wiring preset"
+          },
+          "bodyKey": "ui.tutorial.step.wiring_check.wiring_finish.body",
+          "body": {
+            "zh": "核对无误后由你明确点击应用；历史回放和 CSV 继续使用录制时坐标。换板、换片或重连时先确认兼容的接线预设。",
+            "en": "After verifying, explicitly click Apply; replay and CSV keep the coordinates captured at recording time. Confirm a compatible preset when changing boards, sensors or reconnecting."
+          },
+          "hintKey": "ui.tutorial.step.wiring_check.wiring_finish.hint",
+          "hint": {
+            "zh": "只有接线变化或核对失败才需要重配；已保存映射下次可直接调用。",
+            "en": "Only wiring changes or failed checks need reconfiguration; saved maps load directly next time."
+          }
+        }
+      ]
+    },
+    {
+      "id": "records_csv",
+      "titleKey": "ui.tutorial.topic.records_csv.title",
+      "title": {
+        "zh": "记录与 CSV",
+        "en": "Records & CSV"
+      },
+      "summaryKey": "ui.tutorial.topic.records_csv.summary",
+      "summary": {
+        "zh": "区分采集、暂存草稿、正式保存与独立 CSV 导出，含大小估算与分卷。",
+        "en": "Separate capture, draft, formal save and independent CSV export, including size estimates and split volumes."
+      },
+      "stepCount": 6,
+      "steps": [
+        {
+          "id": "rec_capture",
+          "actionId": "recording.record",
+          "targets": [
+            "timeline.record",
+            "heat.view"
+          ],
+          "completionSignal": "recording_understood",
+          "completionKey": "ui.tutorial.completion.recording_understood",
+          "completion": {
+            "zh": "已理解采集、录制与记录的区别",
+            "en": "Capture, recording and records distinguished"
+          },
+          "titleKey": "ui.tutorial.step.records_csv.rec_capture.title",
+          "title": {
+            "zh": "采集与录制是两回事",
+            "en": "Capture and recording are different"
+          },
+          "bodyKey": "ui.tutorial.step.records_csv.rec_capture.body",
+          "body": {
+            "zh": "开始仿真/采集只产生实时数据；点击“开始录制”才进入私有草稿写入。仅查看热图、暂停查看都不会生成正式记录。",
+            "en": "Starting simulation/capture only produces live data; only Start recording writes a private draft. Viewing or pausing the heatmap creates no formal record."
+          },
+          "hintKey": "ui.tutorial.step.records_csv.rec_capture.hint",
+          "hint": {
+            "zh": "录制前确认当前板卡与样片；录制中持续显示样片短号和记录状态。",
+            "en": "Confirm the current board and sensor before recording; the short sensor number and record state stay visible while recording."
+          }
+        },
+        {
+          "id": "rec_draft",
+          "actionId": "recording.end",
+          "targets": [
+            "timeline.record",
+            "records.records"
+          ],
+          "completionSignal": "draft_understood",
+          "completionKey": "ui.tutorial.completion.draft_understood",
+          "completion": {
+            "zh": "已理解结束录制形成草稿",
+            "en": "Draft formation understood"
+          },
+          "titleKey": "ui.tutorial.step.records_csv.rec_draft.title",
+          "title": {
+            "zh": "结束录制只形成草稿",
+            "en": "Ending recording makes a draft"
+          },
+          "bodyKey": "ui.tutorial.step.records_csv.rec_draft.body",
+          "body": {
+            "zh": "结束录制会停止写入并形成待保存草稿，采集可继续。此时还未发布正式记录，也不会自动进入最近列表。",
+            "en": "Ending recording stops writing and forms a pending draft while capture may continue. Nothing is published and nothing enters Recent automatically."
+          },
+          "hintKey": "ui.tutorial.step.records_csv.rec_draft.hint",
+          "hint": {
+            "zh": "草稿只存在于应用自有草稿区；崩溃或退出后可恢复，不会静默保存或删除。",
+            "en": "Drafts live only in the app workspace; they can recover after crash/exit and are never silently saved or deleted."
+          }
+        },
+        {
+          "id": "rec_save",
+          "actionId": "recording.save",
+          "targets": [
+            "records.records"
+          ],
+          "completionSignal": "save_understood",
+          "completionKey": "ui.tutorial.completion.save_understood",
+          "completion": {
+            "zh": "已了解显式保存位置与取消语义",
+            "en": "Explicit save location and cancel semantics understood"
+          },
+          "titleKey": "ui.tutorial.step.records_csv.rec_save.title",
+          "title": {
+            "zh": "选择位置并显式保存",
+            "en": "Choose a location and save explicitly"
+          },
+          "bodyKey": "ui.tutorial.step.records_csv.rec_save.body",
+          "body": {
+            "zh": "在保存面板选择目标目录与名称，确认后一次保存。取消选择或放弃草稿不会新增正式记录或最近项。",
+            "en": "Choose the target folder and name in the save panel, then confirm once. Cancelling the picker or discarding a draft adds no formal record or Recent entry."
+          },
+          "hintKey": "ui.tutorial.step.records_csv.rec_save.hint",
+          "hint": {
+            "zh": "保存位置由你选择；测试产物与草稿不得自动写入用户目录。",
+            "en": "You choose the save location; test artifacts and drafts must never auto-write into user folders."
+          }
+        },
+        {
+          "id": "rec_export",
+          "actionId": "export.csv",
+          "targets": [
+            "timeline.export",
+            "records.records"
+          ],
+          "completionSignal": "export_understood",
+          "completionKey": "ui.tutorial.completion.export_understood",
+          "completion": {
+            "zh": "已了解 CSV 范围、字段与独立目录",
+            "en": "CSV range, fields and target folder understood"
+          },
+          "titleKey": "ui.tutorial.step.records_csv.rec_export.title",
+          "title": {
+            "zh": "按时段导出全阵列 CSV",
+            "en": "Export full-array CSV by time range"
+          },
+          "bodyKey": "ui.tutorial.step.records_csv.rec_export.body",
+          "body": {
+            "zh": "CSV 导出独立于记录保存：选择时段、范围与字段，再选择单独目录。导出的是录制时坐标与速率，不受当前预设影响。",
+            "en": "CSV export is independent of saving a record: choose time range, scope and fields, then a separate folder. It exports the recording coordinates and rate, unaffected by current presets."
+          },
+          "hintKey": "ui.tutorial.step.records_csv.rec_export.hint",
+          "hint": {
+            "zh": "现有 CSV 不会被覆盖；体积预估与分卷一起规划，长记录更可靠。",
+            "en": "Existing CSV files are never overwritten; plan size estimate and split volumes together for long recordings."
+          }
+        },
+        {
+          "id": "rec_estimate",
+          "actionId": "export.estimate",
+          "targets": [
+            "timeline.export",
+            "records.records"
+          ],
+          "completionSignal": "estimate_understood",
+          "completionKey": "ui.tutorial.completion.estimate_understood",
+          "completion": {
+            "zh": "已了解容量估算、分卷与取消",
+            "en": "Estimate, split and cancel understood"
+          },
+          "titleKey": "ui.tutorial.step.records_csv.rec_estimate.title",
+          "title": {
+            "zh": "大小估算、分卷与取消",
+            "en": "Estimate, split and cancel"
+          },
+          "bodyKey": "ui.tutorial.step.records_csv.rec_estimate.body",
+          "body": {
+            "zh": "导出前查看容量估算，按需分卷并选择独立目录；可随时取消。导出失败或取消不会发布草稿或追加最近记录。",
+            "en": "Review the size estimate before export, split volumes as needed and pick a separate folder; cancel anytime. Failure or cancel never publishes a draft or appends Recent."
+          },
+          "hintKey": "ui.tutorial.step.records_csv.rec_estimate.hint",
+          "hint": {
+            "zh": "原始记录保留全阵列码与映射快照；回放不依赖当前预设。",
+            "en": "Raw records keep full-array codes and mapping snapshots; replay does not depend on current presets."
+          }
+        },
+        {
+          "id": "rec_finish",
+          "actionId": "tutorial.finish",
+          "targets": [
+            "records.records",
+            "timeline.record"
+          ],
+          "completionSignal": "finished",
+          "completionKey": "ui.tutorial.completion.finished",
+          "completion": {
+            "zh": "已完成本专题",
+            "en": "Topic completed"
+          },
+          "titleKey": "ui.tutorial.step.records_csv.rec_finish.title",
+          "title": {
+            "zh": "结束：记录链路复盘",
+            "en": "Finish: review the recording path"
+          },
+          "bodyKey": "ui.tutorial.step.records_csv.rec_finish.body",
+          "body": {
+            "zh": "记住链路：采集 → 录制草稿 → 选择位置保存 → 按时段导出 CSV。结束教程不会保存、丢弃或停止任何记录；草稿仍由你决定。",
+            "en": "Remember the chain: capture → recording draft → choose location and save → export CSV by range. Ending the tutorial never saves, discards or stops anything; drafts remain your decision."
+          },
+          "hintKey": "ui.tutorial.step.records_csv.rec_finish.hint",
+          "hint": {
+            "zh": "若还有草稿或正在录制，先回到记录页处理；教程不会替你确认。",
+            "en": "If drafts or recording remain, handle them on Records first; the tutorial never confirms for you."
+          }
+        }
+      ]
+    },
+    {
+      "id": "sensor_pressure",
+      "titleKey": "ui.tutorial.topic.sensor_pressure.title",
+      "title": {
+        "zh": "器件和压力曲线",
+        "en": "Sensors & pressure curves"
+      },
+      "summaryKey": "ui.tutorial.topic.sensor_pressure.summary",
+      "summary": {
+        "zh": "板端只发电阻和状态，压力在上位机换算；器件库可复用，仅电阻与换片路径清晰。",
+        "en": "Boards send resistance/status only and pressure converts on the PC; reusable library with clear resistance-only and change-sensor paths."
+      },
+      "stepCount": 7,
+      "steps": [
+        {
+          "id": "sensor_open",
+          "actionId": "sensor.open",
+          "targets": [
+            "sensor.panel"
+          ],
+          "completionSignal": "sensor_library_opened",
+          "completionKey": "ui.tutorial.completion.sensor_library_opened",
+          "completion": {
+            "zh": "已打开器件库与当前绑定",
+            "en": "Sensor library and current binding opened"
+          },
+          "titleKey": "ui.tutorial.step.sensor_pressure.sensor_open.title",
+          "title": {
+            "zh": "打开器件库与当前绑定",
+            "en": "Open sensor library and current binding"
+          },
+          "bodyKey": "ui.tutorial.step.sensor_pressure.sensor_open.body",
+          "body": {
+            "zh": "在标定页查看“当前绑定”和传感器库。器件库离线可用，曲线按版本保存，已保存器件可跨板复用。",
+            "en": "Open Current binding and the sensor library on Calibration. The library works offline, curves are versioned, and saved sensors are reusable across boards."
+          },
+          "hintKey": "ui.tutorial.step.sensor_pressure.sensor_open.hint",
+          "hint": {
+            "zh": "器件库与压力换算不访问设备；教程演示只显示内存示意。",
+            "en": "The library and pressure conversion never access devices; the tutorial demo shows only in-memory schematics."
+          }
+        },
+        {
+          "id": "sensor_curve",
+          "actionId": "sensor.inspect",
+          "targets": [
+            "sensor.curve",
+            "sensor.panel"
+          ],
+          "completionSignal": "curve_understood",
+          "completionKey": "ui.tutorial.completion.curve_understood",
+          "completion": {
+            "zh": "已理解板端电阻与上位机压力",
+            "en": "Board resistance vs PC pressure understood"
+          },
+          "titleKey": "ui.tutorial.step.sensor_pressure.sensor_curve.title",
+          "title": {
+            "zh": "电阻在板端，压力在上位机",
+            "en": "Resistance on the board, pressure on the PC"
+          },
+          "bodyKey": "ui.tutorial.step.sensor_pressure.sensor_curve.body",
+          "body": {
+            "zh": "板卡只发送电阻和状态；压力由上位机按选定曲线换算。曲线有版本，旧记录冻结当时曲线与坐标。",
+            "en": "Boards send only resistance and status; the PC converts pressure with the selected curve. Curves are versioned and old records freeze the curve and coordinates of their time."
+          },
+          "hintKey": "ui.tutorial.step.sensor_pressure.sensor_curve.hint",
+          "hint": {
+            "zh": "不要用最新曲线重算旧记录；曲线变更需要保存新修订并核对适用条件。",
+            "en": "Never recompute old records with the latest curve; save a new revision and verify applicability conditions."
+          }
+        },
+        {
+          "id": "sensor_save",
+          "actionId": "sensor.save",
+          "targets": [
+            "sensor.list",
+            "sensor.panel"
+          ],
+          "completionSignal": "sensor_saved_understood",
+          "completionKey": "ui.tutorial.completion.sensor_saved_understood",
+          "completion": {
+            "zh": "已了解器件保存、版本与复用",
+            "en": "Sensor saving, versions and reuse understood"
+          },
+          "titleKey": "ui.tutorial.step.sensor_pressure.sensor_save.title",
+          "title": {
+            "zh": "保存可复用器件与曲线",
+            "en": "Save reusable sensors and curves"
+          },
+          "bodyKey": "ui.tutorial.step.sensor_pressure.sensor_save.body",
+          "body": {
+            "zh": "可离线新建器件、导入曲线并保存版本；当前绑定可应用到指定板卡。历史回放不被当前库或板卡切换影响。",
+            "en": "Create sensors offline, import curves and save versions; apply the current binding to a chosen board. Replay is unaffected by the current library or board switching."
+          },
+          "hintKey": "ui.tutorial.step.sensor_pressure.sensor_save.hint",
+          "hint": {
+            "zh": "允许只做电阻、没有压力曲线；不要创建虚构零线阻或假曲线。",
+            "en": "Resistance-only without a pressure curve is allowed; never invent a zero lead resistance or a fake curve."
+          }
+        },
+        {
+          "id": "sensor_apply",
+          "actionId": "sensor.apply",
+          "targets": [
+            "sensor.apply",
+            "sensor.panel"
+          ],
+          "completionSignal": "sensor_apply_understood",
+          "completionKey": "ui.tutorial.completion.sensor_apply_understood",
+          "completion": {
+            "zh": "已了解应用到指定板卡与锁定",
+            "en": "Apply-to-board and locking understood"
+          },
+          "titleKey": "ui.tutorial.step.sensor_pressure.sensor_apply.title",
+          "title": {
+            "zh": "应用到指定板卡",
+            "en": "Apply to the chosen board"
+          },
+          "bodyKey": "ui.tutorial.step.sensor_pressure.sensor_apply.body",
+          "body": {
+            "zh": "选择器件与曲线版本后，明确“保存并应用到本板”。录制或回放中的板卡会被锁定，应用不会改变历史记录。",
+            "en": "After choosing a sensor and curve version, explicitly Save and apply to this board. Boards that are recording or replaying stay locked, and history is unchanged."
+          },
+          "hintKey": "ui.tutorial.step.sensor_pressure.sensor_apply.hint",
+          "hint": {
+            "zh": "应用前核对板卡、尺寸与兼容条件；取消不会改动旧绑定。",
+            "en": "Verify board, size and compatibility before applying; cancel leaves the old binding untouched."
+          }
+        },
+        {
+          "id": "sensor_resistance_only",
+          "actionId": "sensor.resistance_only",
+          "targets": [
+            "sensor.resistance_only",
+            "sensor.binding_card"
+          ],
+          "completionSignal": "resistance_only_understood",
+          "completionKey": "ui.tutorial.completion.resistance_only_understood",
+          "completion": {
+            "zh": "已理解仅电阻模式（不生成压力）",
+            "en": "Resistance-only mode understood (no pressure)"
+          },
+          "titleKey": "ui.tutorial.step.sensor_pressure.sensor_resistance_only.title",
+          "title": {
+            "zh": "切换到“仅电阻（板端坐标）”",
+            "en": "Switch to resistance-only (board coordinates)"
+          },
+          "bodyKey": "ui.tutorial.step.sensor_pressure.sensor_resistance_only.body",
+          "body": {
+            "zh": "随时可显式选择“仅电阻（板端坐标）”：无曲线时只显示电阻，不生成压力，也不会沿用上一片的压力值或补偿。",
+            "en": "You can explicitly choose Resistance-only (board coordinates) anytime: without a curve only resistance is shown, no pressure is generated, and no previous sensor pressure or compensation is carried over."
+          },
+          "hintKey": "ui.tutorial.step.sensor_pressure.sensor_resistance_only.hint",
+          "hint": {
+            "zh": "仅电阻是明确选择，不是故障；旧曲线仍保存在库中，可按需切回。",
+            "en": "Resistance-only is an explicit choice, not a fault; old curves remain in the library for switching back."
+          }
+        },
+        {
+          "id": "sensor_change",
+          "actionId": "sensor.change",
+          "targets": [
+            "sensor.change",
+            "sensor.binding_card"
+          ],
+          "completionSignal": "sensor_change_understood",
+          "completionKey": "ui.tutorial.completion.sensor_change_understood",
+          "completion": {
+            "zh": "已了解换片前停本板与数据清理",
+            "en": "Stop-before-change and data clearing understood"
+          },
+          "titleKey": "ui.tutorial.step.sensor_pressure.sensor_change.title",
+          "title": {
+            "zh": "更换传感器：先停本板",
+            "en": "Change sensor: stop this board first"
+          },
+          "bodyKey": "ui.tutorial.step.sensor_pressure.sensor_change.body",
+          "body": {
+            "zh": "侧栏“更换传感器…”先停止本板，录制按 07 收尾；确认已停止后再按硬件要求换片，勿带电插拔。旧绑定退出后清空活动映射、曲线与派生压力，不删除库。",
+            "en": "Change sensor in the sidebar stops this board first and finalises recording per task 07; only then swap the sensor per hardware instructions, never while powered. Leaving the old binding clears active mapping, curve and derived pressure without deleting the library."
+          },
+          "hintKey": "ui.tutorial.step.sensor_pressure.sensor_change.hint",
+          "hint": {
+            "zh": "选回旧样片可完整还原；取消更换且尚未解绑时保留旧状态。",
+            "en": "Selecting the old sensor restores everything; cancelling before unbinding keeps the old state."
+          }
+        },
+        {
+          "id": "sensor_finish",
+          "actionId": "tutorial.finish",
+          "targets": [
+            "sensor.panel"
+          ],
+          "completionSignal": "finished",
+          "completionKey": "ui.tutorial.completion.finished",
+          "completion": {
+            "zh": "已完成本专题",
+            "en": "Topic completed"
+          },
+          "titleKey": "ui.tutorial.step.sensor_pressure.sensor_finish.title",
+          "title": {
+            "zh": "完成：器件与压力专题",
+            "en": "Finish: sensors and pressure"
+          },
+          "bodyKey": "ui.tutorial.step.sensor_pressure.sensor_finish.body",
+          "body": {
+            "zh": "记住：板端电阻、上位机压力、曲线版本化、跨板复用与历史不变。结束教程不会更换绑定或写入任何记录。",
+            "en": "Remember: board resistance, PC pressure, versioned curves, cross-board reuse and immutable history. Ending the tutorial changes no binding and writes no record."
+          },
+          "hintKey": "ui.tutorial.step.sensor_pressure.sensor_finish.hint",
+          "hint": {
+            "zh": "需要换片或换曲线时先停本板，再按对应流程操作。",
+            "en": "Before changing a sensor or curve, stop this board and follow the corresponding flow."
+          }
+        }
+      ]
+    },
+    {
+      "id": "sensor_profile",
+      "titleKey": "ui.tutorial.topic.sensor_profile.title",
+      "title": {
+        "zh": "传感器档案与上电复用",
+        "en": "Sensor profiles & power-on reuse"
+      },
+      "summaryKey": "ui.tutorial.topic.sensor_profile.summary",
+      "summary": {
+        "zh": "一次选择整套兼容组合；重启沿用/更换/仅电阻，换片先停本板，不自动采集或调零。",
+        "en": "Pick one compatible combo; resume/change/resistance-only on restart; stop the board before changing and never auto-start or auto-zero."
+      },
+      "stepCount": 7,
+      "steps": [
+        {
+          "id": "profile_choose",
+          "actionId": "sensor.choose_profile",
+          "targets": [
+            "sensor.selector",
+            "sensor.panel"
+          ],
+          "completionSignal": "profile_selected",
+          "completionKey": "ui.tutorial.completion.profile_selected",
+          "completion": {
+            "zh": "已了解已保存组合加载",
+            "en": "Saved combination loading understood"
+          },
+          "titleKey": "ui.tutorial.step.sensor_profile.profile_choose.title",
+          "title": {
+            "zh": "选择一个已保存组合",
+            "en": "Choose a saved combination"
+          },
+          "bodyKey": "ui.tutorial.step.sensor_profile.profile_choose.body",
+          "body": {
+            "zh": "在采集设置中选择已保存的传感器组合（样片、排线、曲线版本一起加载）。折叠显示“传感器 样片A · 排线1 ▾ 详情”，展开可看版本与核对时间。",
+            "en": "Choose a saved sensor combo in Capture settings (sensor, cable and curve version load together). The collapsed row shows Sensor Sample A · Cable 1 with Details; expand for versions and verification time."
+          },
+          "hintKey": "ui.tutorial.step.sensor_profile.profile_choose.hint",
+          "hint": {
+            "zh": "搜索可按名称、编号、型号、标签与转接板筛选；实体可贴短号如 S01。",
+            "en": "Search filters by name, ID, model, label and adapter; physical sensors can carry short IDs such as S01."
+          }
+        },
+        {
+          "id": "profile_poweron",
+          "actionId": "sensor.poweron_resume",
+          "targets": [
+            "sensor.profile_hint",
+            "sensor.selector"
+          ],
+          "completionSignal": "poweron_resume_understood",
+          "completionKey": "ui.tutorial.completion.poweron_resume_understood",
+          "completion": {
+            "zh": "已理解上电沿用/更换/仅电阻",
+            "en": "Power-on resume/change/resistance-only understood"
+          },
+          "titleKey": "ui.tutorial.step.sensor_profile.profile_poweron.title",
+          "title": {
+            "zh": "上电复用：沿用 / 更换 / 仅电阻",
+            "en": "Power-on reuse: resume / change / resistance-only"
+          },
+          "bodyKey": "ui.tutorial.step.sensor_profile.profile_poweron.body",
+          "body": {
+            "zh": "同板重启或重开软件，可信身份与最新 INFO 就绪后显示“上次使用 S01 · 排线1 · 曲线 v2 [沿用] [更换] [仅电阻]”。沿用单击生效，不弹多层确认、不采集、不重做标定。",
+            "en": "After reboot or app restart, once identity and latest INFO are trusted, an inline prompt shows Last used S01 · Cable 1 · Curve v2 with Resume / Change / Resistance-only. Resume takes one click, sends no capture and redoes no calibration."
+          },
+          "hintKey": "ui.tutorial.step.sensor_profile.profile_poweron.hint",
+          "hint": {
+            "zh": "待确认期间旧配置不参与新帧；一次确认在本次有效连接内跨停止/开始和菜单切换保持有效。",
+            "en": "The old profile never feeds new frames before confirmation; one confirmation holds across stop/start and menu switches for this connection."
+          }
+        },
+        {
+          "id": "profile_fixed",
+          "actionId": "sensor.fixed_mount",
+          "targets": [
+            "sensor.fixed_toggle",
+            "sensor.profile_hint"
+          ],
+          "completionSignal": "fixed_mount_understood",
+          "completionKey": "ui.tutorial.completion.fixed_mount_understood",
+          "completion": {
+            "zh": "已了解固定安装的适用条件与限制",
+            "en": "Fixed-install conditions and limits understood"
+          },
+          "titleKey": "ui.tutorial.step.sensor_profile.profile_fixed.title",
+          "title": {
+            "zh": "固定安装是可选项",
+            "en": "Fixed installation is optional"
+          },
+          "bodyKey": "ui.tutorial.step.sensor_profile.profile_fixed.body",
+          "body": {
+            "zh": "只有明确勾选“此板固定使用这套传感器，重连自动沿用”才启用。软件无法检测无源阵列是否被换掉；默认关闭，仅在同一可靠板 UID、兼容板型/尺寸/映射版本与完整档案都通过验证时恢复。",
+            "en": "Enable only by explicitly ticking Use this sensor fixed on this board and resume on reconnect. Software cannot detect a swapped passive array; default off, restored only when the same trusted UID, board/size/mapping version and full profile all validate."
+          },
+          "hintKey": "ui.tutorial.step.sensor_profile.profile_fixed.hint",
+          "hint": {
+            "zh": "固定关联只恢复配置，不触发 START、写板、自动调零或录制；换片后撤销旧固定关联。",
+            "en": "A fixed link only restores configuration and never triggers START, board writes, auto-zero or recording; changing sensors revokes it."
+          }
+        },
+        {
+          "id": "profile_resistance_only",
+          "actionId": "sensor.resistance_only",
+          "targets": [
+            "sensor.resistance_only",
+            "sensor.binding_card"
+          ],
+          "completionSignal": "resistance_only_understood",
+          "completionKey": "ui.tutorial.completion.resistance_only_understood",
+          "completion": {
+            "zh": "已理解仅电阻模式（不生成压力）",
+            "en": "Resistance-only mode understood (no pressure)"
+          },
+          "titleKey": "ui.tutorial.step.sensor_profile.profile_resistance_only.title",
+          "title": {
+            "zh": "没有曲线也能用：仅电阻",
+            "en": "No curve needed: resistance-only"
+          },
+          "bodyKey": "ui.tutorial.step.sensor_profile.profile_resistance_only.body",
+          "body": {
+            "zh": "选择“仅电阻（板端坐标）”后只显示电阻，不生成压力；样片 S02 无曲线时不能沿用 S01 的压力值或补偿。",
+            "en": "After choosing Resistance-only (board coordinates), only resistance is shown and no pressure is generated; S02 without a curve cannot reuse S01 pressure values or compensation."
+          },
+          "hintKey": "ui.tutorial.step.sensor_profile.profile_resistance_only.hint",
+          "hint": {
+            "zh": "未知、未测、确认为 0 Ω 不同；无依据时不要求调零，也不虚构零线阻。",
+            "en": "Unknown, unmeasured and confirmed 0 Ω are distinct; no zeroing is demanded without basis and no zero lead resistance is invented."
+          }
+        },
+        {
+          "id": "profile_change",
+          "actionId": "sensor.change",
+          "targets": [
+            "sensor.change",
+            "sensor.selector"
+          ],
+          "completionSignal": "sensor_change_understood",
+          "completionKey": "ui.tutorial.completion.sensor_change_understood",
+          "completion": {
+            "zh": "已了解换片前停本板与数据清理",
+            "en": "Stop-before-change and data clearing understood"
+          },
+          "titleKey": "ui.tutorial.step.sensor_profile.profile_change.title",
+          "title": {
+            "zh": "换片：先停本板，再解绑",
+            "en": "Change sensor: stop, then unbind"
+          },
+          "bodyKey": "ui.tutorial.step.sensor_profile.profile_change.body",
+          "body": {
+            "zh": "“更换传感器…”先停止本板，录制按 07 收尾并提示按硬件要求操作。旧绑定退出后清空活动映射、曲线、派生压力、内阻修正和临时基线，但不删除库。",
+            "en": "Change sensor stops this board first, finalises recording per task 07 and reminds you to follow hardware instructions. Leaving the old binding clears active mapping, curve, derived pressure, internal-resistance corrections and temporary baseline without deleting the library."
+          },
+          "hintKey": "ui.tutorial.step.sensor_profile.profile_change.hint",
+          "hint": {
+            "zh": "取消且尚未实际解绑时保留旧状态；已声明换片或已断连后不能因取消重新激活旧值。",
+            "en": "Cancel before actual unbinding keeps the old state; after declaring a change or disconnecting, cancelling never reactivates old values."
+          }
+        },
+        {
+          "id": "profile_reuse",
+          "actionId": "sensor.reuse_path",
+          "targets": [
+            "sensor.selector",
+            "sensor.panel"
+          ],
+          "completionSignal": "reuse_path_understood",
+          "completionKey": "ui.tutorial.completion.reuse_path_understood",
+          "completion": {
+            "zh": "已理解换排线/换板复用条件",
+            "en": "Cable/board reuse conditions understood"
+          },
+          "titleKey": "ui.tutorial.step.sensor_profile.profile_reuse.title",
+          "title": {
+            "zh": "同片换排线或换板",
+            "en": "Same sensor, new wiring or board"
+          },
+          "bodyKey": "ui.tutorial.step.sensor_profile.profile_reuse.body",
+          "body": {
+            "zh": "选择原样片，加载其已有兼容组合；新转接板需创建对应接线并核对。含旧接线或板端误差的实测曲线不能无提示搬用；路径无法核实时先只测电阻。",
+            "en": "Select the original sensor and load its existing compatible combo; a new adapter needs matching wiring created and verified. Measured curves containing old wiring or board error cannot be reused without warning; when the path cannot be verified, measure resistance only."
+          },
+          "hintKey": "ui.tutorial.step.sensor_profile.profile_reuse.hint",
+          "hint": {
+            "zh": "无可信身份仍可永久保存档案，但重连时需手动选择，不自动匹配。",
+            "en": "A profile can still be saved permanently without trusted identity, but reconnect requires manual selection and never auto-matches."
+          }
+        },
+        {
+          "id": "profile_finish",
+          "actionId": "tutorial.finish",
+          "targets": [
+            "sensor.selector",
+            "sensor.panel"
+          ],
+          "completionSignal": "finished",
+          "completionKey": "ui.tutorial.completion.finished",
+          "completion": {
+            "zh": "已完成本专题",
+            "en": "Topic completed"
+          },
+          "titleKey": "ui.tutorial.step.sensor_profile.profile_finish.title",
+          "title": {
+            "zh": "完成：档案与上电复用专题",
+            "en": "Finish: profiles and power-on reuse"
+          },
+          "bodyKey": "ui.tutorial.step.sensor_profile.profile_finish.body",
+          "body": {
+            "zh": "一次选择整套兼容组合；沿用/更换/仅电阻都显式生效；换片先停本板，不自动采集、调零或写板。结束教程不会修改你的绑定。",
+            "en": "Pick one compatible combo; Resume/Change/Resistance-only all take explicit effect; stop the board before changing and never auto-start, auto-zero or write the board. Ending the tutorial changes no binding."
+          },
+          "hintKey": "ui.tutorial.step.sensor_profile.profile_finish.hint",
+          "hint": {
+            "zh": "入口一直保留，可随时重播或学习其他专题。",
+            "en": "Entries stay forever; replay or learn another topic anytime."
+          }
+        }
+      ]
+    },
+    {
+      "id": "small_array",
+      "titleKey": "ui.tutorial.topic.small_array.title",
+      "title": {
+        "zh": "大板接小阵列（12×12 → 9×9）",
+        "en": "Small array on a large board (12×12 → 9×9)"
+      },
+      "summaryKey": "ui.tutorial.topic.small_array.summary",
+      "summary": {
+        "zh": "在 12×12 板上选择 9×9 样片，核对并确认未用线；显示 81 点但板端仍按 12×12 扫描。",
+        "en": "Pick a 9×9 sensor on the 12×12 board, review and confirm unused lines; show 81 points while the board still scans 12×12."
+      },
+      "stepCount": 7,
+      "steps": [
+        {
+          "id": "small_size",
+          "actionId": "sensor.choose_size",
+          "targets": [
+            "sensor.selector",
+            "sensor.panel"
+          ],
+          "completionSignal": "small_size_understood",
+          "completionKey": "ui.tutorial.completion.small_size_understood",
+          "completion": {
+            "zh": "已了解 9×9 样片与 12×12 板卡尺寸边界",
+            "en": "9×9 sensor and 12×12 board size boundary understood"
+          },
+          "titleKey": "ui.tutorial.step.small_array.small_size.title",
+          "title": {
+            "zh": "12×12 板接 9×9 样片",
+            "en": "A 9×9 sensor on a 12×12 board"
+          },
+          "bodyKey": "ui.tutorial.step.small_array.small_size.body",
+          "body": {
+            "zh": "在 12×12 L1 上选择或新建样片，把尺寸改为 9×9（81 点）。板卡仍是硬件 12×12，不把逻辑尺寸回写固件；常态显示“L1 12×12 → 样片 S09 9×9 · 81 点”。",
+            "en": "Select or create a sensor on the 12×12 L1 and set its size to 9×9 (81 points). The board stays hardware 12×12 and logical size is never written back to firmware; the normal view reads L1 12×12 → sensor S09 9×9 · 81 points."
+          },
+          "hintKey": "ui.tutorial.step.small_array.small_size.hint",
+          "hint": {
+            "zh": "这是“大板接小阵列”，不是把 12×12 隐藏成 9×9；额外 3 行 3 列在传感器侧独立未接。",
+            "en": "This is a small array on a large board, not hiding a 12×12 as 9×9; the extra 3 rows and 3 columns stay independently open on the sensor side."
+          }
+        },
+        {
+          "id": "small_template",
+          "actionId": "wiring.small_template",
+          "targets": [
+            "wiring.batch",
+            "wiring.panel"
+          ],
+          "completionSignal": "small_template_understood",
+          "completionKey": "ui.tutorial.completion.small_template_understood",
+          "completion": {
+            "zh": "已了解快捷模板与先预览",
+            "en": "Quick templates and preview-first understood"
+          },
+          "titleKey": "ui.tutorial.step.small_array.small_template.title",
+          "title": {
+            "zh": "选择接入方式并预览",
+            "en": "Choose an access method and preview"
+          },
+          "bodyKey": "ui.tutorial.step.small_array.small_template.body",
+          "body": {
+            "zh": "可用快捷方式：按板端逻辑前 9 路、按连接器电气脚号连续、选择起始脚与反序、逐根指定/粘贴、划线辅助。不同方式可能完全不同；切换模板先预览，不部分覆盖锁定的手工项。",
+            "en": "Shortcuts include first 9 board-logical lines, consecutive connector pins, start pin with reverse, per-line/paste and stroke assist. These methods can differ completely; preview before switching templates and never partially overwrite locked manual entries."
+          },
+          "hintKey": "ui.tutorial.step.small_array.small_template.hint",
+          "hint": {
+            "zh": "按脚号模板只在已核实硬件版本与脚位表时提供；不要默认左上角。",
+            "en": "Pin-number templates appear only with a verified hardware revision and pin table; never assume top-left by default."
+          }
+        },
+        {
+          "id": "small_unused",
+          "actionId": "wiring.unused_confirm",
+          "targets": [
+            "wiring.unused",
+            "wiring.panel"
+          ],
+          "completionSignal": "small_unused_understood",
+          "completionKey": "ui.tutorial.completion.small_unused_understood",
+          "completion": {
+            "zh": "已了解未用线清单与一次确认",
+            "en": "Unused-line list and single confirmation understood"
+          },
+          "titleKey": "ui.tutorial.step.small_array.small_unused.title",
+          "title": {
+            "zh": "列出未用线并一次确认",
+            "en": "List unused lines and confirm once"
+          },
+          "bodyKey": "ui.tutorial.step.small_array.small_unused.body",
+          "body": {
+            "zh": "端口表列出全部 24 根，状态分为“映射到第几根 / 确认未接 / 尚未确定”。显示“已选行 9/9，列 9/9，余下 6 根”；核对未用清单后一次确认，不逐根弹窗。",
+            "en": "The port table lists all 24 lines with states mapped to sensor line, confirmed unused, or undecided. It shows Rows 9/9, columns 9/9, 6 remaining; confirm the unused list once instead of per-line popups."
+          },
+          "hintKey": "ui.tutorial.step.small_array.small_unused.hint",
+          "hint": {
+            "zh": "未用线在传感器/转接板侧必须独立未接，不能短接、合并、接地或接电源；软件掩码不能替代物理断开。",
+            "en": "Unused lines must stay independently open on the sensor/adapter side, never shorted, merged, grounded or powered; a software mask never replaces physical disconnection."
+          }
+        },
+        {
+          "id": "small_draw",
+          "actionId": "wiring.gesture_small",
+          "targets": [
+            "wiring.gesture",
+            "wiring.panel"
+          ],
+          "completionSignal": "small_gesture_understood",
+          "completionKey": "ui.tutorial.completion.small_gesture_understood",
+          "completion": {
+            "zh": "已了解候选通道与补划/确认",
+            "en": "Candidate channels, more strokes and confirmation understood"
+          },
+          "titleKey": "ui.tutorial.step.small_array.small_draw.title",
+          "title": {
+            "zh": "划线识别：不静默猜 9 根",
+            "en": "Stroke recognition: never guess the 9 lines"
+          },
+          "bodyKey": "ui.tutorial.step.small_array.small_draw.body",
+          "body": {
+            "zh": "已知接线集合时先选出已连接通道再推断排列；未知时先填目标尺寸，在两轴生成候选并显示检测、疑似多余和证据不足。禁止静默选最强 9 根。",
+            "en": "With a known wiring set, select connected channels before inferring order; without it, enter the target size first and generate candidates on both axes showing detected, suspect-extra and insufficient-evidence channels. Never silently pick the strongest 9."
+          },
+          "hintKey": "ui.tutorial.step.small_array.small_draw.hint",
+          "hint": {
+            "zh": "无响应可能是压力不够、线坏、边缘漏划或超量程；多检/少检先补划或手工校对。坏线与空口无法区分时须你确认。",
+            "en": "No response may mean light pressure, a bad line, edge misses or over-range; extra/missing detections need more strokes or manual checks. When bad line and open port cannot be distinguished, you must confirm."
+          }
+        },
+        {
+          "id": "small_apply",
+          "actionId": "wiring.apply",
+          "targets": [
+            "wiring.apply",
+            "wiring.panel"
+          ],
+          "completionSignal": "small_apply_understood",
+          "completionKey": "ui.tutorial.completion.small_apply_understood",
+          "completion": {
+            "zh": "已了解 9×9 应用、保存与换回 12×12",
+            "en": "9×9 apply, save and return to 12×12 understood"
+          },
+          "titleKey": "ui.tutorial.step.small_array.small_apply.title",
+          "title": {
+            "zh": "应用并保存 9×9 与未接清单",
+            "en": "Apply and store 9×9 with unused list"
+          },
+          "bodyKey": "ui.tutorial.step.small_array.small_apply.body",
+          "body": {
+            "zh": "所有 24 根都明确后（无“尚未确定”）才可应用；随 12×12 整套保存真实尺寸、接线预设与未接清单。重启可沿用或按固定安装策略加载，不重复标定。",
+            "en": "Apply only after all 24 lines are explicit (no undecided entries); store the real size, wiring preset and unused list together with 12×12. Reboot resumes or loads by fixed-install policy without recalibration."
+          },
+          "hintKey": "ui.tutorial.step.small_array.small_apply.hint",
+          "hint": {
+            "zh": "由 S09 换回 12×12 会清除旧选择掩码并恢复 144 点；由 12×12 换 9×9 不能沿用旧电阻曲线、线阻与基线。",
+            "en": "Switching S09 back to 12×12 clears the old selection mask and restores 144 points; switching 12×12 to 9×9 never reuses old resistance curves, line resistance or baselines."
+          }
+        },
+        {
+          "id": "small_view",
+          "actionId": "view.small_array",
+          "targets": [
+            "heat.view",
+            "records.records"
+          ],
+          "completionSignal": "small_view_understood",
+          "completionKey": "ui.tutorial.completion.small_view_understood",
+          "completion": {
+            "zh": "已了解 81 点显示与板端 12×12 扫描边界",
+            "en": "81-point display and 12×12 board boundary understood"
+          },
+          "titleKey": "ui.tutorial.step.small_array.small_view.title",
+          "title": {
+            "zh": "只看 81 点，但板端仍扫 12×12",
+            "en": "Show 81 points while the board scans 12×12"
+          },
+          "bodyKey": "ui.tutorial.step.small_array.small_view.body",
+          "body": {
+            "zh": "热图、趋势、选点、压力换算与 CSV 默认按 9×9（81 点）；63 个未接交叉点不计入统计/色标/报警，坏点保留原坐标与质量。原始帧仍为 12×12、每帧 288 B，不因缩小显示而提速。",
+            "en": "Heatmap, trend, point selection, pressure conversion and CSV default to 9×9 (81 points); 63 unused intersections are excluded from statistics/colour scale/alarms, while bad points keep coordinates and quality. Raw frames stay 12×12 at 288 B per frame and do not speed up for a smaller display."
+          },
+          "hintKey": "ui.tutorial.step.small_array.small_view.hint",
+          "hint": {
+            "zh": "“查看板端 12×12”只读诊断可查原始读数，未接灰显；未接出现异常响应只建议复查，不自动重绑。",
+            "en": "View board 12×12 is a read-only diagnostic with unused cells greyed; abnormal responses on unused lines only suggest rechecking and never auto-rebind."
+          }
+        },
+        {
+          "id": "small_finish",
+          "actionId": "tutorial.finish",
+          "targets": [
+            "heat.view",
+            "heat.start"
+          ],
+          "completionSignal": "finished",
+          "completionKey": "ui.tutorial.completion.finished",
+          "completion": {
+            "zh": "已完成本专题",
+            "en": "Topic completed"
+          },
+          "titleKey": "ui.tutorial.step.small_array.small_finish.title",
+          "title": {
+            "zh": "完成：大板接小阵列专题",
+            "en": "Finish: small array on a large board"
+          },
+          "bodyKey": "ui.tutorial.step.small_array.small_finish.body",
+          "body": {
+            "zh": "记住：真实尺寸 9×9、未接清单一次确认、应用前无未确定项、显示 81 点而板端仍扫 12×12。结束教程不会改变映射或停止采集。",
+            "en": "Remember: real size 9×9, confirm unused lines once, no undecided entries before apply, show 81 points while the board still scans 12×12. Ending the tutorial changes no mapping and stops no capture."
+          },
+          "hintKey": "ui.tutorial.step.small_array.small_finish.hint",
+          "hint": {
+            "zh": "若切换回 12×12 样片，先停本板并清除旧掩码/缓存/派生数据。",
+            "en": "Before switching back to a 12×12 sensor, stop this board and clear the old mask/cache/derived data."
+          }
+        }
+      ]
+    }
+  ],
+  "targets": {
+    "welcome.select_board": {
+      "key": "ui.tutorial.target.welcome.select_board.label",
+      "label": {
+        "zh": "选择板卡",
+        "en": "Select board"
+      }
+    },
+    "board_center.list": {
+      "key": "ui.tutorial.target.board_center.list.label",
+      "label": {
+        "zh": "板卡列表",
+        "en": "Board list"
+      }
+    },
+    "board_center.connect": {
+      "key": "ui.tutorial.target.board_center.connect.label",
+      "label": {
+        "zh": "连接模拟板",
+        "en": "Connect simulator"
+      }
+    },
+    "side.rate": {
+      "key": "ui.tutorial.target.side.rate.label",
+      "label": {
+        "zh": "整帧率输入",
+        "en": "Frame-rate input"
+      }
+    },
+    "side.mode": {
+      "key": "ui.tutorial.target.side.mode.label",
+      "label": {
+        "zh": "采集模式",
+        "en": "Capture mode"
+      }
+    },
+    "side.wiring": {
+      "key": "ui.tutorial.target.side.wiring.label",
+      "label": {
+        "zh": "端口接线入口",
+        "en": "Wiring entry"
+      }
+    },
+    "wiring.panel": {
+      "key": "ui.tutorial.target.wiring.panel.label",
+      "label": {
+        "zh": "端口接线映射",
+        "en": "Port wiring mapping"
+      }
+    },
+    "heat.start": {
+      "key": "ui.tutorial.target.heat.start.label",
+      "label": {
+        "zh": "开始仿真",
+        "en": "Start simulation"
+      }
+    },
+    "heat.view": {
+      "key": "ui.tutorial.target.heat.view.label",
+      "label": {
+        "zh": "热图",
+        "en": "Heatmap"
+      }
+    },
+    "timeline.record": {
+      "key": "ui.tutorial.target.timeline.record.label",
+      "label": {
+        "zh": "录制按钮",
+        "en": "Record button"
+      }
+    },
+    "records.records": {
+      "key": "ui.tutorial.target.records.records.label",
+      "label": {
+        "zh": "记录列表",
+        "en": "Records list"
+      }
+    },
+    "device.stop_all": {
+      "key": "ui.tutorial.target.device.stop_all.label",
+      "label": {
+        "zh": "停止全部",
+        "en": "Stop all"
+      }
+    },
+    "side.devices": {
+      "key": "ui.tutorial.target.side.devices.label",
+      "label": {
+        "zh": "设备列表",
+        "en": "Device list"
+      }
+    },
+    "device.connect_serial": {
+      "key": "ui.tutorial.target.device.connect_serial.label",
+      "label": {
+        "zh": "连接实板",
+        "en": "Connect real board"
+      }
+    },
+    "device.status": {
+      "key": "ui.tutorial.target.device.status.label",
+      "label": {
+        "zh": "设备状态",
+        "en": "Device status"
+      }
+    },
+    "help.help": {
+      "key": "ui.tutorial.target.help.help.label",
+      "label": {
+        "zh": "帮助入口",
+        "en": "Help entry"
+      }
+    },
+    "status.rate": {
+      "key": "ui.tutorial.target.status.rate.label",
+      "label": {
+        "zh": "速率状态",
+        "en": "Rate status"
+      }
+    },
+    "wiring.batch": {
+      "key": "ui.tutorial.target.wiring.batch.label",
+      "label": {
+        "zh": "接线批量粘贴",
+        "en": "Wiring batch paste"
+      }
+    },
+    "wiring.preview": {
+      "key": "ui.tutorial.target.wiring.preview.label",
+      "label": {
+        "zh": "接线反查预览",
+        "en": "Wiring lookup preview"
+      }
+    },
+    "wiring.gesture": {
+      "key": "ui.tutorial.target.wiring.gesture.label",
+      "label": {
+        "zh": "划线识别",
+        "en": "Stroke recognition"
+      }
+    },
+    "wiring.apply": {
+      "key": "ui.tutorial.target.wiring.apply.label",
+      "label": {
+        "zh": "应用接线",
+        "en": "Apply wiring"
+      }
+    },
+    "timeline.export": {
+      "key": "ui.tutorial.target.timeline.export.label",
+      "label": {
+        "zh": "CSV 导出",
+        "en": "CSV export"
+      }
+    },
+    "sensor.panel": {
+      "key": "ui.tutorial.target.sensor.panel.label",
+      "label": {
+        "zh": "传感器库",
+        "en": "Sensor library"
+      }
+    },
+    "sensor.curve": {
+      "key": "ui.tutorial.target.sensor.curve.label",
+      "label": {
+        "zh": "压力曲线",
+        "en": "Pressure curve"
+      }
+    },
+    "sensor.list": {
+      "key": "ui.tutorial.target.sensor.list.label",
+      "label": {
+        "zh": "器件列表",
+        "en": "Sensor list"
+      }
+    },
+    "sensor.apply": {
+      "key": "ui.tutorial.target.sensor.apply.label",
+      "label": {
+        "zh": "应用到本板",
+        "en": "Apply to board"
+      }
+    },
+    "sensor.resistance_only": {
+      "key": "ui.tutorial.target.sensor.resistance_only.label",
+      "label": {
+        "zh": "仅电阻（板端坐标）",
+        "en": "Resistance-only (board coordinates)"
+      }
+    },
+    "sensor.binding_card": {
+      "key": "ui.tutorial.target.sensor.binding_card.label",
+      "label": {
+        "zh": "当前绑定",
+        "en": "Current binding"
+      }
+    },
+    "sensor.change": {
+      "key": "ui.tutorial.target.sensor.change.label",
+      "label": {
+        "zh": "更换传感器",
+        "en": "Change sensor"
+      }
+    },
+    "sensor.selector": {
+      "key": "ui.tutorial.target.sensor.selector.label",
+      "label": {
+        "zh": "传感器选择器",
+        "en": "Sensor selector"
+      }
+    },
+    "sensor.profile_hint": {
+      "key": "ui.tutorial.target.sensor.profile_hint.label",
+      "label": {
+        "zh": "上电沿用提示",
+        "en": "Power-on resume hint"
+      }
+    },
+    "sensor.fixed_toggle": {
+      "key": "ui.tutorial.target.sensor.fixed_toggle.label",
+      "label": {
+        "zh": "固定安装开关",
+        "en": "Fixed-install toggle"
+      }
+    },
+    "wiring.unused": {
+      "key": "ui.tutorial.target.wiring.unused.label",
+      "label": {
+        "zh": "未用线清单",
+        "en": "Unused-line list"
+      }
+    },
+    "unknown": {
+      "key": "ui.tutorial.target.unknown.label",
+      "label": {
+        "zh": "目标控件",
+        "en": "Target control"
+      },
+      "fallback": true
+    }
+  },
+  "ui": {
+    "button.again": {
+      "zh": "再学一项",
+      "en": "Learn another"
+    },
+    "button.back": {
+      "zh": "返回工作台",
+      "en": "Back to workbench"
+    },
+    "button.end": {
+      "zh": "结束",
+      "en": "End"
+    },
+    "button.end_tip": {
+      "zh": "结束教程（Esc）",
+      "en": "End tutorial (Esc)"
+    },
+    "button.finish": {
+      "zh": "完成",
+      "en": "Finish"
+    },
+    "button.next": {
+      "zh": "下一步",
+      "en": "Next"
+    },
+    "button.prev": {
+      "zh": "上一步",
+      "en": "Previous"
+    },
+    "button.skip_step": {
+      "zh": "跳过本步",
+      "en": "Skip step"
+    },
+    "card.completion": {
+      "zh": "完成标志：{_0}",
+      "en": "Done when: {_0}"
+    },
+    "card.completion_met": {
+      "zh": "已做到",
+      "en": "Done"
+    },
+    "card.keys_tip": {
+      "zh": "键盘：← / → 上一步/下一步，Esc 结束；编辑输入框时用 Alt+←/→ 或按钮。",
+      "en": "Keys: ← / → previous/next, Esc exits; while editing use Alt+←/→ or buttons."
+    },
+    "card.step_count": {
+      "zh": "步骤 {_0} / {_1}",
+      "en": "Step {_0} / {_1}"
+    },
+    "card.step_count_done": {
+      "zh": "已完成 · 共 {_0} 步",
+      "en": "Done · {_0} steps"
+    },
+    "close.cancel": {
+      "zh": "取消",
+      "en": "Cancel"
+    },
+    "close.exit_keep": {
+      "zh": "退出教程（不停止采集）",
+      "en": "Exit tutorial (keep capturing)"
+    },
+    "close.return_board": {
+      "zh": "返回该模拟板",
+      "en": "Return to that simulated board"
+    },
+    "close.return_board_named": {
+      "zh": "返回模拟板：{_0}",
+      "en": "Return to simulator: {_0}"
+    },
+    "close.running_body": {
+      "zh": "你在这次教程中手动开始了模拟会话，目前仍在运行：{_0}。关闭教程不会自动停止它，也不会影响其他板卡。",
+      "en": "You manually started a simulated session during this tutorial and it is still running: {_0}. Closing the tutorial never stops it or touches other boards."
+    },
+    "close.running_title": {
+      "zh": "模拟采集仍在运行",
+      "en": "Simulated capture is still running"
+    },
+    "compact.collapse": {
+      "zh": "收起",
+      "en": "Collapse"
+    },
+    "compact.expand": {
+      "zh": "详情",
+      "en": "Details"
+    },
+    "entry.help_action": {
+      "zh": "使用教程…",
+      "en": "Tutorial…"
+    },
+    "entry.help_page": {
+      "zh": "使用教程",
+      "en": "Tutorial"
+    },
+    "entry.palette_more": {
+      "zh": "教程：选择专题…",
+      "en": "Tutorial: choose a topic…"
+    },
+    "entry.palette_quick": {
+      "zh": "教程：快速上手 · 模拟板",
+      "en": "Tutorial: Quick start · simulated board"
+    },
+    "entry.palette_resume": {
+      "zh": "教程：继续上次 · {_0}（{_1}/{_2}）",
+      "en": "Tutorial: resume {_0} ({_1}/{_2})"
+    },
+    "entry.restart_topic": {
+      "zh": "重新开始：{_0}",
+      "en": "Restart: {_0}"
+    },
+    "entry.resume_item": {
+      "zh": "继续上次：{_0}（步骤 {_1}/{_2}）",
+      "en": "Resume: {_0} (step {_1}/{_2})"
+    },
+    "entry.start_topic": {
+      "zh": "开始：{_0}",
+      "en": "Start: {_0}"
+    },
+    "entry.welcome": {
+      "zh": "使用教程",
+      "en": "Tutorial"
+    },
+    "entry.welcome_tip": {
+      "zh": "首次使用可跳过；欢迎页、帮助菜单和命令面板可随时重播。",
+      "en": "Skippable on first run; replay anytime from welcome, Help menu or the palette."
+    },
+    "fallback.disabled_hint": {
+      "zh": "完成前置条件后即可使用；教程的下一步不会代你操作。",
+      "en": "Complete the prerequisite first; tutorial Next never acts on your behalf."
+    },
+    "fallback.inline_help": {
+      "zh": "可以按上方说明手动操作，教程不会阻止工作台。",
+      "en": "Follow the copy above manually; the tutorial never blocks the workbench."
+    },
+    "fallback.locate": {
+      "zh": "定位到这里",
+      "en": "Locate"
+    },
+    "fallback.locate_missing_after": {
+      "zh": "已打开相关页面，但仍未找到该控件；可按说明继续。",
+      "en": "The related page was opened, but the control is still missing; continue with the instructions."
+    },
+    "fallback.locate_tip": {
+      "zh": "只切换页面或展开侧栏并滚动到目标，不改变参数、记录或采集。",
+      "en": "Only switches page or expands the sidebar and scrolls to the target; changes no settings, records or capture."
+    },
+    "fallback.readonly_hint": {
+      "zh": "只读讲解不会切换页面或改变配置。",
+      "en": "Read-only explanation will not switch pages or change settings."
+    },
+    "fallback.readonly_locate_tip": {
+      "zh": "当前为只读讲解：有实验或草稿时不切换页面。",
+      "en": "Read-only explanation: page switching is disabled while an experiment or draft exists."
+    },
+    "fallback.reason.disabled": {
+      "zh": "目标“{_0}”当前不可用。",
+      "en": "Target “{_0}” is currently unavailable."
+    },
+    "fallback.reason.hidden": {
+      "zh": "目标“{_0}”当前被隐藏或折叠。",
+      "en": "Target “{_0}” is currently hidden or collapsed."
+    },
+    "fallback.reason.missing": {
+      "zh": "未找到目标“{_0}”（当前版本或页面可能不同）。",
+      "en": "Target “{_0}” was not found (version or page may differ)."
+    },
+    "fallback.reason.offscreen": {
+      "zh": "目标“{_0}”在可视区域之外。",
+      "en": "Target “{_0}” is outside the visible area."
+    },
+    "first_run.dismiss": {
+      "zh": "知道了",
+      "en": "Got it"
+    },
+    "first_run.non_welcome": {
+      "zh": "第一次使用？可在“帮助 → 使用教程”中打开教程",
+      "en": "First time here? Open Tutorial from Help → Tutorial"
+    },
+    "first_run.open": {
+      "zh": "打开教程",
+      "en": "Open tutorial"
+    },
+    "first_run.skip": {
+      "zh": "跳过",
+      "en": "Skip"
+    },
+    "first_run.skip_tip": {
+      "zh": "不再显示此提示；欢迎页、帮助菜单和命令面板入口始终保留。",
+      "en": "Hides this hint; welcome, Help menu and palette entries always remain."
+    },
+    "first_run.start": {
+      "zh": "开始教程",
+      "en": "Start tutorial"
+    },
+    "first_run.start_tip": {
+      "zh": "打开快速上手；不会连接设备或开始采集。",
+      "en": "Opens Quick start; never connects a device or starts capture."
+    },
+    "first_run.welcome": {
+      "zh": "第一次使用？用模拟板认识采集流程",
+      "en": "First time here? Learn capture with a simulated board"
+    },
+    "follow.readonly_both": {
+      "zh": "有正在运行的实验和未保存草稿：只读讲解，不切换页面、不改变配置或记录。",
+      "en": "An experiment is running and unsaved drafts exist: read-only explanation; no page switching or config/record changes."
+    },
+    "follow.readonly_drafts": {
+      "zh": "有未保存草稿：只读讲解，不切换页面、不改变配置或记录。",
+      "en": "Unsaved drafts exist: read-only explanation; no page switching or config/record changes."
+    },
+    "follow.readonly_experiment": {
+      "zh": "有正在进行的采集/录制：只读讲解，不切换页面、不改变配置或记录。",
+      "en": "Capture/recording is active: read-only explanation; no page switching or config/record changes."
+    },
+    "mode.demo": {
+      "zh": "只看演示",
+      "en": "Demo only"
+    },
+    "mode.demo_badge": {
+      "zh": "教程演示",
+      "en": "Tutorial demo"
+    },
+    "mode.follow": {
+      "zh": "跟着操作",
+      "en": "Follow along"
+    },
+    "mode.follow_badge": {
+      "zh": "跟着操作",
+      "en": "Follow along"
+    },
+    "mode.readonly": {
+      "zh": "只读讲解",
+      "en": "Read-only"
+    },
+    "mode.readonly_badge": {
+      "zh": "只读讲解",
+      "en": "Read-only"
+    },
+    "notice.demo": {
+      "zh": "只看演示：所有画面都是内存示意，不会连接设备、发送 START/STOP、录制、改预设或写文件。",
+      "en": "Demo only: every screen is an in-memory schematic; no device connection, START/STOP, recording, preset changes or file writes."
+    },
+    "notice.follow": {
+      "zh": "跟着操作：请在工作台亲自完成动作；“下一步/跳过”不会代你点击、开始、保存或丢弃。",
+      "en": "Follow along: perform actions yourself in the workbench; Next/Skip never clicks, starts, saves or discards for you."
+    }
+  },
+  "rules": {
+    "readOnly": {
+      "triggers": [
+        "active capture or recording",
+        "demo or replay open",
+        "unsaved recording drafts"
+      ],
+      "reasonKeys": [
+        "ui.tutorial.follow.readonly_both",
+        "ui.tutorial.follow.readonly_experiment",
+        "ui.tutorial.follow.readonly_drafts"
+      ],
+      "effects": "No page switching, no config/record changes; locate is disabled; no command is sent. Follow mode only (demo mode never touches the host)."
+    },
+    "close": {
+      "followWithRunningSimulators": "Warn with the running simulated board list; options are Return to that simulator (select it and return to data page), Exit tutorial (keep capturing) or Cancel. Never auto-STOP; other boards untouched.",
+      "demo": "No warning; Demo never touches host capture.",
+      "keys": [
+        "ui.tutorial.close.running_title",
+        "ui.tutorial.close.running_body",
+        "ui.tutorial.close.exit_keep",
+        "ui.tutorial.close.cancel"
+      ]
+    },
+    "completion": {
+      "when": "A step is satisfied only from real host state; unknown state is not done. Completion criteria never trigger actions.",
+      "keys": [
+        "ui.tutorial.card.completion",
+        "ui.tutorial.card.completion_met"
+      ],
+      "signals": {
+        "board_chosen": {
+          "zh": "已进入板卡中心或选中板卡",
+          "en": "Boards opened or board selected"
+        },
+        "sim_connected": {
+          "zh": "已连接模拟板并处于空闲",
+          "en": "Simulator connected and idle"
+        },
+        "rate_configured": {
+          "zh": "已选板并设置模式与可用帧率",
+          "en": "Board chosen with mode and allowed rate"
+        },
+        "wiring_reviewed": {
+          "zh": "已查看默认接线或反序预览",
+          "en": "Default wiring or reverse preview reviewed"
+        },
+        "data_visible": {
+          "zh": "已开始仿真并看到实时数据",
+          "en": "Simulation started and live data visible"
+        },
+        "recording_understood": {
+          "zh": "已理解采集、录制与记录的区别",
+          "en": "Capture, recording and records distinguished"
+        },
+        "finished": {
+          "zh": "已完成本专题",
+          "en": "Topic completed"
+        },
+        "real_connected": {
+          "zh": "已找到实板连接入口",
+          "en": "Real-board connect entry located"
+        },
+        "real_status_checked": {
+          "zh": "已核对实板识别信息与状态",
+          "en": "Real-board identity and status reviewed"
+        },
+        "troubleshoot_understood": {
+          "zh": "已了解供电/线缆/占用/固件排查",
+          "en": "Power/cable/port/firmware troubleshooting understood"
+        },
+        "rate_limits_understood": {
+          "zh": "已了解板卡帧率上限与档位",
+          "en": "Board rate caps and presets understood"
+        },
+        "rate_acknowledged": {
+          "zh": "已查看请求/确认/实收帧率",
+          "en": "Request/ack/received rates reviewed"
+        },
+        "wiring_opened": {
+          "zh": "已找到接线映射入口",
+          "en": "Wiring mapping entry located"
+        },
+        "wiring_pins_understood": {
+          "zh": "已理解脚号、通道、行列关系",
+          "en": "Pin/channel/row-column relationship understood"
+        },
+        "wiring_paste_understood": {
+          "zh": "已了解整排粘贴、互换与反序",
+          "en": "Row paste, swap and reverse understood"
+        },
+        "wiring_preview_checked": {
+          "zh": "已核对反查预览",
+          "en": "Lookup preview checked"
+        },
+        "wiring_gesture_understood": {
+          "zh": "已了解划线识别、补划与物理核对",
+          "en": "Stroke recognition, extra strokes and physical check understood"
+        },
+        "draft_understood": {
+          "zh": "已理解结束录制形成草稿",
+          "en": "Draft formation understood"
+        },
+        "save_understood": {
+          "zh": "已了解显式保存位置与取消语义",
+          "en": "Explicit save location and cancel semantics understood"
+        },
+        "export_understood": {
+          "zh": "已了解 CSV 范围、字段与独立目录",
+          "en": "CSV range, fields and target folder understood"
+        },
+        "estimate_understood": {
+          "zh": "已了解容量估算、分卷与取消",
+          "en": "Estimate, split and cancel understood"
+        },
+        "sensor_library_opened": {
+          "zh": "已打开器件库与当前绑定",
+          "en": "Sensor library and current binding opened"
+        },
+        "curve_understood": {
+          "zh": "已理解板端电阻与上位机压力",
+          "en": "Board resistance vs PC pressure understood"
+        },
+        "sensor_saved_understood": {
+          "zh": "已了解器件保存、版本与复用",
+          "en": "Sensor saving, versions and reuse understood"
+        },
+        "sensor_apply_understood": {
+          "zh": "已了解应用到指定板卡与锁定",
+          "en": "Apply-to-board and locking understood"
+        },
+        "resistance_only_understood": {
+          "zh": "已理解仅电阻模式（不生成压力）",
+          "en": "Resistance-only mode understood (no pressure)"
+        },
+        "sensor_change_understood": {
+          "zh": "已了解换片前停本板与数据清理",
+          "en": "Stop-before-change and data clearing understood"
+        },
+        "profile_selected": {
+          "zh": "已了解已保存组合加载",
+          "en": "Saved combination loading understood"
+        },
+        "poweron_resume_understood": {
+          "zh": "已理解上电沿用/更换/仅电阻",
+          "en": "Power-on resume/change/resistance-only understood"
+        },
+        "fixed_mount_understood": {
+          "zh": "已了解固定安装的适用条件与限制",
+          "en": "Fixed-install conditions and limits understood"
+        },
+        "reuse_path_understood": {
+          "zh": "已理解换排线/换板复用条件",
+          "en": "Cable/board reuse conditions understood"
+        },
+        "small_size_understood": {
+          "zh": "已了解 9×9 样片与 12×12 板卡尺寸边界",
+          "en": "9×9 sensor and 12×12 board size boundary understood"
+        },
+        "small_template_understood": {
+          "zh": "已了解快捷模板与先预览",
+          "en": "Quick templates and preview-first understood"
+        },
+        "small_unused_understood": {
+          "zh": "已了解未用线清单与一次确认",
+          "en": "Unused-line list and single confirmation understood"
+        },
+        "small_gesture_understood": {
+          "zh": "已了解候选通道与补划/确认",
+          "en": "Candidate channels, more strokes and confirmation understood"
+        },
+        "small_apply_understood": {
+          "zh": "已了解 9×9 应用、保存与换回 12×12",
+          "en": "9×9 apply, save and return to 12×12 understood"
+        },
+        "small_view_understood": {
+          "zh": "已了解 81 点显示与板端 12×12 扫描边界",
+          "en": "81-point display and 12×12 board boundary understood"
+        }
+      }
+    },
+    "progress": {
+      "storageKeys": [
+        "ui/tutorial/version",
+        "ui/tutorial/topic",
+        "ui/tutorial/step",
+        "ui/tutorial/first_run"
+      ],
+      "stores": "Version, topic id and step index only; first-run skip flag separately. No ports, paths, data or device identity. Mode is not persisted.",
+      "versionInvalidation": "Progress is valid only when version equals 1.3.1-2 and topic is known; otherwise ignored.",
+      "entriesAlwaysAvailable": true,
+      "resumable": "Incomplete valid progress offers Resume; finished or invalid progress still allows restart/replay."
+    },
+    "keyboard": {
+      "keysTip": {
+        "zh": "键盘：← / → 上一步/下一步，Esc 结束；编辑输入框时用 Alt+←/→ 或按钮。",
+        "en": "Keys: ← / → previous/next, Esc exits; while editing use Alt+←/→ or buttons."
+      },
+      "endTip": {
+        "zh": "结束教程（Esc）",
+        "en": "End tutorial (Esc)"
+      },
+      "summary": "←/→ previous/next step (Alt+←/→ while an editable field has focus), Esc exits; compact bottom step bar when width < 680 or height < 500 or at large font in a short window."
+    },
+    "noSideEffects": [
+      "Demo mode: every screen is in-memory; no device connection, START/STOP, recording, preset change or file write.",
+      "Follow mode: Next/Skip only advance copy; the user performs actions; never blocks the workbench.",
+      "Tutorial locate only switches page / expands sidebar / scrolls; never changes parameters, records or capture."
+    ]
+  },
+  "limits": {
+    "desktopOnly": "Desktop tutorial demos are Qt in-memory canvases with entries installed by app.py after show(); a web build must provide equivalent read-only/demo semantics itself.",
+    "notIncluded": "No progress state is stored by these data files; no runtime tutorial logic is implemented here.",
+    "untested": "Tutorial UI flows were verified on desktop under offscreen Qt with simulated boards; real hardware tutorial behavior and real gesture screens were not exercised by this research task."
+  }
+}
