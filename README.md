@@ -124,6 +124,16 @@ Not verified: real L1 hardware, USB/UART transport, physical hot-plug, measureme
 | `distribution/software/` | Signed official Stable software-update catalog (production public key) |
 | `SCH/`, `PCB/` | Empty placeholder directories (`.gitkeep`); no hardware design files are included |
 
+### Not published in this repository
+
+This public repository is a curated subset of the maintainer's local workspace. Three numbered folders from that workspace are intentionally not published:
+
+- `06_传感器与标定/` — original measurement curves and calibration archives. It was empty when this note was added; Git does not track empty directories.
+- `07_公共资料/` — third-party component manuals and interface/driver reference material, not redistributed here because of size and third-party redistribution terms.
+- `08_验证/` — internal verification evidence, logs, screenshots and local release-package archives.
+
+Some source READMEs under `01_通用上位机/源码/` refer to `08_验证/...` as a local packaging or regression-evidence path. Those paths exist only in the maintainer's local workspace; they are not needed to build or use the published source, desktop releases, firmware or web app.
+
 ## Keywords / 搜索关键词
 
 resistive sensor array · passive sensor matrix · 12 × 12 array · sensor readout · data acquisition · resistance heatmap · pressure mapping · 无源电阻传感器阵列 · 电阻阵列 · 阵列读出 · 压力分布 · 数据采集 · 温度遥测 · Windows 上位机 · L1 V1-mini · STM32H743 · PySide6 · 中英双语
