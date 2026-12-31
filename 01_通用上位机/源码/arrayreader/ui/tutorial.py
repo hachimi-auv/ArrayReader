@@ -24,7 +24,7 @@ from arrayreader import i18n as _i18n
 from arrayreader import tutorial as T
 from . import font_scale as FS
 
-APP_VERSION = "1.3.2"
+APP_VERSION = "1.3.3"
 
 
 def _tr(key: str, **params: Any) -> str:

@@ -1,6 +1,24 @@
 # ArrayReader update log
 
 
+## 1.3.3 · installer boundary 01 fixes (stable release) · 2026-12-31
+
+This release adds the installer boundary 01 targeted repair on top of the published 1.3.2: it fixes the Preparing-stage `Runtime error / Out Of Range` and hardens the running-instance query, session cleanup and exception blocking; source, isolated regression, a real Inno/Restart Manager query probe, local packaging and artifact verification are complete, without overwriting published 1.3.2 or earlier assets. The currently signed Stable catalog lists the published 1.3.2 (sequence 4); 1.3.3 awaits offline signing by the maintainer (sequence 5) and asset-first publication before the catalog is switched; actual deployment and online-update status follow the release record.
+
+### Fixes and improvements
+
+- **Root cause of the Preparing-stage out-of-range error fixed**: `QueryTargetProcesses` declared `Needed`, `Have` and `I` as `UINT`; on an empty target `Needed=0` still ran `for I := 0 to Needed - 1`, causing unsigned underflow/out-of-range, and PIDs were copied using `Needed` instead of the actually filled `Have`. The Restart Manager UINT API parameters are kept; internal capacity and attempt count are separate, the index is a signed `Integer`, and only the actual filled `Have` is used on success; `Have=0` returns empty success without entering any loop.
+- **Bounded retries and data validation**: reallocation happens only on `ERROR_MORE_DATA` using `Needed` for at most 8 attempts; `Needed=0`, `Needed>4096`, `Have>allocated capacity` and short records block as inconsistent data (error 13) before any file copy; retry exhaustion returns error 234.
+- **Session ownership and call sites**: new `EndRmSession` ends the session and clears the handle first (even an exception from the end call never leaks it); `QueryTargetProcesses` ends the session on empty success/failure/exception/inconsistency/retry exhaustion and keeps it open only on non-empty success for the confirmed-legacy non-forced `RmShutdown`; every exit/retry/cancel path in `PrepareToInstall` closes it via `EndRmSession`; `TargetProcessCount`/`WaitTargetClear` are safe for zero after exit and report a negative result on failure rather than treating it as idle.
+- **Exception blocking instead of swallowing**: query exceptions return `RM_QUERY_EXCEPTION_CODE=12200` and become bilingual blocking prompts `CloseCheckException`/`CloseCheckInconsistent`/`CloseCheckUnavailable`; `PrepareToInstall` adds outer guards around the initial query and close-protocol call, offering Retry/Cancel interactively and returning a blocking message silently. Exceptions are never treated as idle, the process check is never bypassed, no force-kill is used and the exit-auto-update switch is not involved; exact target, new protocol `waiting/exiting/declined`, per-PID, bounded waits, capture/recording protection, interactive consent, language and update-preference logic remain unchanged.
+- **Verification**: 8 new regression cases plus existing installer-related suites pass 66/66, static checks pass 83/83, the full installer script passes isolated ISCC syntax compilation, and the real Inno Setup 6.7.3 + Restart Manager query probe reproduces `Out Of Range` on an empty target before the fix and reports `0/0/1/3` for empty/no-EXE/1/3 occupants after the fix, all `0` after normal exit. See `08_验证/待复验/安装器越界01/host` and `08_验证/待复验/发布1.3.3_安装器越界01/host`.
+
+### Boundaries
+
+- The real candidate package has not yet been run in an isolated user/VM to upgrade from 1.3.1 or 1.3.2 or to perform same-version repair; `/LOG`, keep/change preference effectiveness and before/after version evidence await candidate-package acceptance; real install/upgrade/uninstall was not run on a clean machine.
+- The real Inno probe only verifies the query function and Restart Manager (minimal read-only probe with `InitializeSetup` returning `False`; no install, no real settings); 1.3.3 did not run real hardware/board or real online HTTPS update end-to-end; unsigned, not uploaded, not published.
+- The published 1.3.2 installer, portable package and signed Stable catalog (sequence 4) are unmodified; `distribution/software/stable.json` still lists 1.3.2, and 1.3.3 awaits maintainer offline signing (sequence 5) and ordered publication.
+
 ## 1.3.2 · workbench 01 lead-acceptance rework (stable release) · 2026-12-30
 
 This release adds the workbench 01 lead-acceptance rework on top of the published 1.3.1: source, isolated verification, local packaging and artifact verification are complete; published 1.3.1 and earlier artifacts are preserved and not overwritten. The signed Stable catalog still lists the published 1.3.1 (sequence 3); 1.3.2 awaits offline signing by the maintainer (sequence 4) and asset-first publication before the catalog is switched; actual deployment and online-update status follow the release record.

@@ -124,6 +124,8 @@ finished_fn = fn("UpdateFinishedText")
 prepare_fn = fn("PrepareToInstall")
 protocol_fn = fn("TryCloseViaProtocol")
 query_fn = fn("QueryTargetProcesses")
+end_rm_fn = fn("EndRmSession")
+close_check_fn = fn("CloseCheckMessage")
 cleanup_fn = fn("CleanupCloseFiles")
 request_json_fn = fn("BuildCloseRequestJson")
 ack_fn = fn("ValidateAckText")
@@ -190,7 +192,11 @@ cases = {
       "{app}" not in tasks_text and "InitializeSetup" not in code_nc and "GetCurrentDir" not in code_nc and "SetCurrentDir" not in code_nc),
   "freeze_at_ssinstall_before_copy": bool(re.search(r"if CurStep = ssInstall then\s*begin\s*Log\('AR: ss_install dir_ready=1'\);\s*FreezeUpgradeState\(\);\s*Exit;\s*end;", step_fn)) and "FrozenUpgrade := DirectoryHasInstallation(FinalDir);" in freeze_fn and "FinalDir := NormalizeDestination(ExpandConstant('{app}'));" in freeze_fn and "UpgradeStateFrozen := True;" in freeze_fn,
   "uses_frozen_upgrade_not_recheck_in_post": ("FrozenUpgrade" in post) and ("DirectoryHasInstallation" not in post) and ("ExpandConstant('{app}')" not in post) and ("WizardDirValue" not in post) and ("UpgradeStateFrozen" in post) and ("RaiseException('ArrayReader installer: upgrade state was not frozen before copying files')" in post),
-  "post_guard_no_swallow": "RaiseException" in post and not re.search(r"\btry\b", code_nc, re.I) and not re.search(r"\bexcept\b", code_nc, re.I) and "if not UpgradeStateFrozen then" in step_fn,
+  "post_guard_no_swallow": (
+      "RaiseException" in post and "if not UpgradeStateFrozen then" in step_fn and
+      not re.search(r"\btry\b|\bexcept\b", post) and not re.search(r"\btry\b|\bexcept\b", step_fn) and
+      len(re.findall(r"\btry\b", code_nc)) == 4 and len(re.findall(r"\bexcept\b", code_nc)) == 4 and
+      all(not re.search(r"\btry\b|\bexcept\b", fn(n)) for n in ("TargetProcessCount", "WaitTargetClear", "TryCloseViaProtocol", "CleanupCloseFiles", "CleanupCloseRound", "TargetLegacyVersionState"))),
   "fresh_install_language_file": "TryWriteLanguageFile(DataDir, 'install_language.txt', Code, CustomMessage('LanguageWriteFailed'))" in post and "not FrozenUpgrade" in post,
   "upgrade_task_override": "FrozenUpgrade and WizardIsTaskSelected('changelanguage')" in post and "language_override.txt" in post and "LanguageWriteFailedUpgrade" in post,
   "write_failure_warns_not_throws": "if not Result then" in code and "FmtMessage(FailMessage" in code and "MsgBox(" in code and "language_write failed=" in code,
@@ -290,9 +296,9 @@ cases = {
       "if Outcome = CLOSE_OUTCOME_UNCONFIRMED then" in prepare_fn and "if Outcome = CLOSE_OUTCOME_TIMEOUT then" in prepare_fn and
       prepare_fn.index("result=silent_legacy_blocked") < prepare_fn.index("RmShutdown(SessionHandle, 0, 0)") and
       prepare_fn.index("result=unconfirmed") < prepare_fn.index("RmShutdown(SessionHandle, 0, 0)") and
-      "CloseCheckUnavailable" in prepare_fn and "LegacyRetryPrompt" in prepare_fn),
+      "CloseCheckMessage(ErrorCode)" in prepare_fn and all(tok in close_check_fn for tok in ("CloseCheckUnavailable", "CloseCheckException", "CloseCheckInconsistent")) and "LegacyRetryPrompt" in prepare_fn),
   "close_messages_bilingual_and_warnings": (
-      all(bool(zh_custom.get(k)) and bool(en_custom.get(k)) for k in ("LegacyClosePrompt", "WaitingForCloseStatus", "CloseDeclined", "LegacyRetryPrompt", "CloseTimeoutPrompt", "UnconfirmedPrompt", "UnconfirmedAbort", "CloseFailedTimeout", "InstallCancelledByUser", "SilentInstanceRunning", "CloseCheckUnavailable", "CloseRequestWriteFailed")) and
+      all(bool(zh_custom.get(k)) and bool(en_custom.get(k)) for k in ("LegacyClosePrompt", "WaitingForCloseStatus", "CloseDeclined", "LegacyRetryPrompt", "CloseTimeoutPrompt", "UnconfirmedPrompt", "UnconfirmedAbort", "CloseFailedTimeout", "InstallCancelledByUser", "SilentInstanceRunning", "CloseCheckUnavailable", "CloseCheckException", "CloseCheckInconsistent", "CloseRequestWriteFailed")) and
       "RunningInstancesPrompt" not in custom and
       "旧版" in zh_custom.get("LegacyClosePrompt", "") and "保存" in zh_custom.get("LegacyClosePrompt", "") and "取消" in zh_custom.get("LegacyClosePrompt", "") and "1.3.0" in zh_custom.get("LegacyClosePrompt", "") and
       "older ArrayReader" in en_custom.get("LegacyClosePrompt", "") and "save" in en_custom.get("LegacyClosePrompt", "").lower() and "Cancel" in en_custom.get("LegacyClosePrompt", "") and "1.3.0" in en_custom.get("LegacyClosePrompt", "") and
@@ -522,6 +528,50 @@ cases.update({
         "PrepareToInstall" in code_nc and "Restart Manager" in readme and "RmForceShutdown" in readme and
         "update_close_request.json" in readme and "arrayreader.update.close.ack" in readme
     ),
+  "query_target_processes_have_and_signed_index": (
+      "I: Integer;" in query_fn and "Needed, Have, Allocated, Attempts: UINT;" in query_fn and
+      "SetArrayLength(Pids, Have);" in query_fn and "while I < GetArrayLength(Pids) do" in query_fn and
+      "Pids[I] := AppList[I].Process.dwProcessId;" in query_fn and
+      "for I := 0 to Needed - 1 do" not in query_fn and "SetArrayLength(Pids, Needed);" not in query_fn and
+      "Needed, Have, I: UINT;" not in query_fn and "GetArrayLength(Pids) - 1" not in query_fn and
+      query_fn.index("if Have > Allocated then") < query_fn.index("SetArrayLength(Pids, Have);") < query_fn.index("Pids[I] := AppList[I].Process.dwProcessId;") and
+      "if Have = 0 then\n      EndRmSession(SessionHandle);" in query_fn),
+  "query_more_data_bounded_and_error_codes": (
+      "RM_ERROR_SUCCESS = 0;" in code_nc and "RM_ERROR_MORE_DATA = 234;" in code_nc and "RM_ERROR_INVALID_DATA = 13;" in code_nc and
+      "RM_QUERY_EXCEPTION_CODE = 12200;" in code_nc and "RM_QUERY_MAX_ATTEMPTS = 8;" in code_nc and "RM_QUERY_MAX_RECORDS = 4096;" in code_nc and
+      "while Rc = RM_ERROR_MORE_DATA do" in query_fn and "if Attempts > RM_QUERY_MAX_ATTEMPTS then" in query_fn and
+      "if (Needed = 0) or (Needed > RM_QUERY_MAX_RECORDS) then" in query_fn and "if Needed > Allocated then\n          Allocated := Needed;" in query_fn and
+      "if Rc <> RM_ERROR_SUCCESS then" in query_fn and "ErrorCode := RM_ERROR_INVALID_DATA;" in query_fn and
+      "Have > Allocated" in query_fn and "Needed := 0;" in query_fn and "Rc := RmGetList(SessionHandle, Needed, Have, AppList, Reasons);" in query_fn and
+      query_fn.count("SetArrayLength(AppList, Allocated);") == 1),
+  "query_session_ownership_and_cleanup": (
+      "procedure EndRmSession(var SessionHandle: DWORD);" in end_rm_fn and "H := SessionHandle;" in end_rm_fn and "SessionHandle := 0;" in end_rm_fn and "RmEndSession(H);" in end_rm_fn and "close_check end_session_exception" in end_rm_fn and
+      "EndRmSession(SessionHandle);" in query_fn and "if Have = 0 then\n      EndRmSession(SessionHandle);" in query_fn and
+      "Result := True;" in query_fn and "if SessionHandle <> 0 then RmEndSession(SessionHandle);" not in code_nc and
+      "Ok := QueryTargetProcesses(TargetDir, Pids, SessionHandle, ErrorCode);\n  EndRmSession(SessionHandle);" in fn("TargetProcessCount") and
+      prepare_fn.count("EndRmSession(SessionHandle);") >= 8 and
+      "if SessionHandle <> 0 then\n    begin\n      if RmShutdown(SessionHandle, 0, 0) <> RM_ERROR_SUCCESS then" in prepare_fn and
+      "CloseCheckMessage(ErrorCode)" in prepare_fn),
+  "query_exception_blocks_not_idle": (
+      "try\n    Rc := RmStartSession(SessionHandle, 0, SessionKey);" in query_fn and
+      "except\n    ErrorCode := RM_QUERY_EXCEPTION_CODE;\n    EndRmSession(SessionHandle);\n    Log('AR: close_check exception');\n    Result := False;" in query_fn and
+      "try\n      Ok := QueryTargetProcesses(TargetDir, Pids, SessionHandle, ErrorCode);\n    except" in prepare_fn and
+      "ErrorCode := RM_QUERY_EXCEPTION_CODE;" in prepare_fn and "Ok := False;" in prepare_fn and
+      "MsgBox(CloseCheckMessage(ErrorCode), mbError, MB_RETRYCANCEL);" in prepare_fn and
+      "MsgBox(CloseCheckMessage(ErrorCode), mbError, MB_RETRYCANCEL);\n      if UserChoice = idRetry then Continue;\n      Result := CloseCheckMessage(ErrorCode);" in prepare_fn and
+      "if UserChoice = idRetry then Continue;" in prepare_fn and "Result := CustomMessage('InstallCancelledByUser');" in prepare_fn and
+      "try\n      TryCloseViaProtocol(TargetDir, Nonce, RequestedUtc, Pids, Outcome, Detail, ErrorCode);\n    except\n      Outcome := CLOSE_OUTCOME_QUERY_FAILED;\n      ErrorCode := RM_QUERY_EXCEPTION_CODE;" in prepare_fn and
+      "CloseCheckException" in close_check_fn and "CloseCheckInconsistent" in close_check_fn and "CloseCheckUnavailable" in close_check_fn and
+      all(bool(zh_custom.get(k)) and bool(en_custom.get(k)) for k in ("CloseCheckException", "CloseCheckInconsistent")) and
+      "无法确认正在运行的 ArrayReader 是否占用安装目录" in zh_custom.get("CloseCheckException", "") and "安装已停止，未覆盖任何文件" in zh_custom.get("CloseCheckException", "") and "重试" in zh_custom.get("CloseCheckException", "") and "取消" in zh_custom.get("CloseCheckException", "") and
+      "Could not confirm" in en_custom.get("CloseCheckException", "") and "retry" in en_custom.get("CloseCheckException", "").lower() and "cancel" in en_custom.get("CloseCheckException", "").lower()),
+  "query_fix_readme_languages_contract": (
+      langs.get("query", {}).get("max_attempts") == 8 and langs.get("query", {}).get("max_records") == 4096 and
+      langs.get("query", {}).get("uses_filled_count") is True and langs.get("query", {}).get("zero_records_returns_empty") is True and
+      langs.get("query", {}).get("error_invalid_data") == 13 and langs.get("query", {}).get("exception_code") == 12200 and
+      langs.get("query", {}).get("messages") == ["CloseCheckUnavailable", "CloseCheckException", "CloseCheckInconsistent"] and
+      all(tok in readme for tok in ("安装器越界01", "QueryTargetProcesses", "Have", "Needed", "ERROR_MORE_DATA", "有符号", "EndRmSession", "CloseCheckException", "CloseCheckInconsistent", "1.3.3", "现有已发布 1.3.2 安装包不改")) and
+      "Out Of Range" in readme and "56:1508" not in readme),
 })
 
 # ZH: 记录 README 中必须与脚本保持一致的动态值，便于测试核对。 EN: Record dynamic values the README must keep in sync with the script for tests.

@@ -28,6 +28,12 @@ CLOSE_LEGACY_TICKS = 80
 CLOSE_POLL_MS = 250
 MAX_CLOSE_ATTEMPTS = 6
 CLOSE_LEGACY_MAX_VERSION = (1, 3, 0, 0)
+RM_ERROR_SUCCESS = 0
+RM_ERROR_MORE_DATA = 234
+RM_ERROR_INVALID_DATA = 13
+RM_QUERY_EXCEPTION_CODE = 12200
+RM_QUERY_MAX_ATTEMPTS = 8
+RM_QUERY_MAX_RECORDS = 4096
 
 
 def _wrapped_line_count(text, width_units, font_scale=1.0):
@@ -72,6 +78,108 @@ def directory_has_installation(value) -> bool:
         return (Path(text) / "ArrayReader.exe").is_file()
     except OSError:
         return False
+
+
+def close_check_message_key(error_code, error_kind=None) -> str:
+    """ZH: 镜像 .iss 的 CloseCheckMessage：异常与数据不一致使用专用提示，其余 API 错误使用 CloseCheckUnavailable。 EN: Mirror CloseCheckMessage in the .iss: exceptions and inconsistent data use dedicated messages; other API errors use CloseCheckUnavailable."""
+    if error_kind == "exception" or int(error_code or 0) == RM_QUERY_EXCEPTION_CODE:
+        return "CloseCheckException"
+    if error_kind == "inconsistent" or int(error_code or 0) == RM_ERROR_INVALID_DATA:
+        return "CloseCheckInconsistent"
+    return "CloseCheckUnavailable"
+
+
+def query_target_processes(target_dir, rm, *, file_exists=None):
+    """ZH: 镜像 ArrayReader.iss 的 QueryTargetProcesses：只注册目标 ArrayReader.exe；只在 ERROR_MORE_DATA 时按 Needed 扩容并有限次重试，成功时仅按实际填充的 Have 写入 PIDs；空列表/失败/异常由本函数结束会话，非空成功保留会话供 legacy RmShutdown。`rm` 须提供 start_session(flags, key)->(rc, handle)、register_resources(handle, files)->rc、get_list(handle, needed, have)->(rc, needed_out, have_out, records)、end_session(handle)->rc。 EN: Mirror QueryTargetProcesses in ArrayReader.iss: register only the target ArrayReader.exe; grow on ERROR_MORE_DATA using Needed and retry a bounded number of times; on success use only the actual filled Have for PIDs; empty success/failure/exception end the session here, while non-empty success leaves it open for legacy RmShutdown. `rm` must provide start_session(flags, key)->(rc, handle), register_resources(handle, files)->rc, get_list(handle, needed, have)->(rc, needed_out, have_out, records), end_session(handle)->rc."""
+    result = {"ok": False, "pids": [], "error_code": 0, "error_kind": "api", "exception": None, "attempts": 0,
+              "session_handle": 0, "session_open": False, "ended_sessions": [], "requests": []}
+    normalized = normalize_destination(target_dir)
+    if not is_absolute_destination(normalized):
+        result.update({"ok": True, "error_kind": "none"})
+        return result
+    exe_path = Path(normalized) / "ArrayReader.exe"
+    exists = exe_path.is_file() if file_exists is None else bool(file_exists(normalized))
+    if not exists:
+        result.update({"ok": True, "error_kind": "none"})
+        return result
+    handle = 0
+    ended = result["ended_sessions"]
+
+    def end_session():
+        """ZH: 结束本次 RM 会话并记录，供所有权断言。 EN: End this RM session and record it for ownership assertions."""
+        nonlocal handle
+        if handle != 0:
+            try:
+                rm.end_session(handle)
+            finally:
+                ended.append(handle)
+                handle = 0
+                result["session_open"] = False
+
+    try:
+        start_out = rm.start_session(0, "model-session-key")
+        if isinstance(start_out, tuple):
+            start_rc, start_handle = int(start_out[0]), int(start_out[1])
+        else:
+            start_rc, start_handle = RM_ERROR_SUCCESS, int(start_out)
+        handle = start_handle
+        result["session_handle"] = handle
+        result["session_open"] = start_rc == RM_ERROR_SUCCESS and handle != 0
+        if start_rc != RM_ERROR_SUCCESS:
+            result.update({"error_code": start_rc, "error_kind": "api", "session_handle": 0, "session_open": False})
+            return result
+        rc = int(rm.register_resources(handle, [str(exe_path)]))
+        if rc != RM_ERROR_SUCCESS:
+            result.update({"error_code": rc, "error_kind": "api"})
+            end_session()
+            return result
+        allocated = 1
+        rc = RM_ERROR_MORE_DATA
+        while rc == RM_ERROR_MORE_DATA:
+            if result["attempts"] >= RM_QUERY_MAX_ATTEMPTS:
+                result.update({"error_code": RM_ERROR_MORE_DATA, "error_kind": "retry_limit"})
+                end_session()
+                return result
+            result["attempts"] += 1
+            rc, needed_out, have_out, records = rm.get_list(handle, 0, allocated)
+            rc = int(rc); needed_out = int(needed_out or 0); have_out = int(have_out if have_out is not None else 0)
+            records = list(records or [])
+            result["requests"].append({"needed": needed_out, "have": have_out, "allocated": allocated, "rc": rc})
+            if rc == RM_ERROR_MORE_DATA:
+                if needed_out <= 0 or needed_out > RM_QUERY_MAX_RECORDS:
+                    result.update({"error_code": RM_ERROR_INVALID_DATA, "error_kind": "inconsistent"})
+                    end_session()
+                    return result
+                if needed_out > allocated:
+                    allocated = needed_out
+                continue
+            if rc != RM_ERROR_SUCCESS:
+                result.update({"error_code": rc, "error_kind": "api"})
+                end_session()
+                return result
+            if have_out < 0 or have_out > allocated or len(records) < have_out:
+                result.update({"error_code": RM_ERROR_INVALID_DATA, "error_kind": "inconsistent"})
+                end_session()
+                return result
+            result["pids"] = [int(x) for x in records[:have_out]]
+            result.update({"ok": True, "error_kind": "none"})
+            if have_out == 0:
+                end_session()
+            result["session_handle"] = handle
+            return result
+        return result
+    except Exception as exc:
+        result.update({"ok": False, "error_code": RM_QUERY_EXCEPTION_CODE, "error_kind": "exception", "exception": type(exc).__name__ + ": " + str(exc)})
+        while True:
+            before = handle
+            try:
+                end_session()
+            except Exception:
+                handle = 0
+            if before == 0 or handle == 0:
+                break
+        result["pids"] = []
+        return result
 
 
 def utc_now_iso() -> str:
@@ -254,8 +362,8 @@ class InstallerFlow:
 
     def __init__(self, app_dir, data_dir, active_language="chinesesimplified",
                  change_language_task=False, system_language="zh-CN", *,
-                 desktop_shortcut=False, silent=False, instances=None):
-        """ZH: 位置参数保持双语02既有顺序；新增实例替身通过关键字参数传入。 EN: Keep the bilingual02 positional parameter order; running-instance doubles are passed as a keyword argument."""
+                 desktop_shortcut=False, silent=False, instances=None, process_query=None):
+        """ZH: 位置参数保持双语02既有顺序；新增实例替身/占用查询替身通过关键字参数传入。 EN: Keep the bilingual02 positional parameter order; running-instance and process-query doubles are passed as keyword arguments."""
         self.app_dir = Path(app_dir)
         self.data_dir = Path(data_dir)
         self.active_language = active_language
@@ -264,6 +372,8 @@ class InstallerFlow:
         self.desktop_shortcut = bool(desktop_shortcut)
         self.silent = bool(silent)
         self.instances = list(instances or [])
+        self.process_query = process_query
+        self.last_process_query = None
         self.frozen_upgrade = None
         self.upgrade_state_frozen = False
         self.wizard_initialized = False
@@ -605,6 +715,54 @@ class InstallerFlow:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         return self._simulate_app_tick(matched, request_doc, tick)
 
+    def _run_process_query_gate(self, retry_decision="cancel") -> dict:
+        """ZH: 镜像 PrepareToInstall 的占用查询与异常门控：查询抛异常/失败/结果不一致时绝不当作空闲，返回可重试或取消的阻断结果；静默直接阻断，重试可再次查询，耗尽后阻断。 EN: Mirror the occupancy-query and exception gate of PrepareToInstall: an exception, failure or inconsistent result is never treated as idle and returns a blocking Retry/Cancel outcome; silent blocks immediately, Retry queries again, and exhaustion blocks."""
+        attempts = 0
+        dialog_key = "CloseCheckUnavailable"
+        error_code = 0
+        error_kind = "api"
+        exc_text = None
+        while True:
+            attempts += 1
+            try:
+                q = self.process_query()
+                if isinstance(q, dict):
+                    q_ok = bool(q.get("ok"))
+                    error_code = int(q.get("error_code") or 0)
+                    error_kind = str(q.get("error_kind") or ("none" if q_ok else "api"))
+                    exc_text = q.get("exception")
+                else:
+                    q_ok = bool(getattr(q, "ok", False))
+                    error_code = int(getattr(q, "error_code", 0) or 0)
+                    error_kind = str(getattr(q, "error_kind", "") or ("none" if q_ok else "api"))
+                    exc_text = getattr(q, "exception", None)
+            except Exception as exc:
+                q_ok = False
+                error_code = RM_QUERY_EXCEPTION_CODE
+                error_kind = "exception"
+                exc_text = type(exc).__name__ + ": " + str(exc)
+            self.last_process_query = {"ok": q_ok, "error_code": error_code, "error_kind": error_kind, "exception": exc_text, "attempts": attempts}
+            if q_ok:
+                return {"ok": True, "attempts": attempts}
+            dialog_key = close_check_message_key(error_code, error_kind)
+            self._log_close("close_check failed kind=" + (error_kind or "api"))
+            if (not self.silent) and retry_decision == "retry" and attempts < MAX_CLOSE_ATTEMPTS:
+                continue
+            self.blocked = True
+            if self.silent:
+                final_key, result_name, retry_prompt, can_retry = dialog_key, "close_check_failed", False, False
+            elif retry_decision == "retry":
+                final_key, result_name, retry_prompt, can_retry = "CloseFailedTimeout", "attempts_exhausted", True, False
+            else:
+                final_key, result_name, retry_prompt, can_retry = "InstallCancelledByUser", "cancelled_by_user", True, True
+            result = {"ok": False, "result": result_name, "running": len(self._matching_instances()),
+                      "consent_asked": False, "legacy_close_used": False, "retry_prompt": retry_prompt,
+                      "can_retry": can_retry, "dialog_message_key": dialog_key, "message_key": final_key,
+                      "attempts": attempts, "error_code": error_code, "error_kind": error_kind or "api",
+                      "exception": exc_text, "blocked": True, "request": None, "ack": None, "ticks": 0}
+            self.prepare_result = result
+            return result
+
     def prepare_to_install(self, *, consent=True, retry_decision="cancel") -> dict:
         """ZH: 镜像 PrepareToInstall：目标目录 RM 精确匹配；写 request（多 PID、同一 requested_utc）→ 250ms 轮询 per-PID/共享 ack 与 RM；waiting/exiting 确认新协议并有界等待 45s；declined 立即中止；仅 8s 无 waiting/exiting 时按版本确认 legacy（<=1.3.0），未知/不可解析/>1.3.0 为 UNCONFIRMED；仅 confirmed legacy 交互提醒/允许取消/授权后非强制 RmShutdown；静默不关闭旧版；超时/未确认/取消/重试/迟到 ack 按冻结协议处理。 EN: Mirror PrepareToInstall: Restart Manager matches only the target folder; write request (all PIDs, one requested_utc) then poll per-PID/shared acks and RM every 250ms; waiting/exiting confirms the new protocol and bounds the wait to 45s; declined aborts immediately; only with no waiting/exiting by 8s does the version gate confirm legacy (<=1.3.0), while unknown/unreadable/>1.3.0 is UNCONFIRMED; only confirmed legacy gets interactive save warning/cancel/non-forced RmShutdown after consent; silent never closes legacy; timeout/unconfirmed/cancel/retry/late acks follow the frozen protocol."""
         self._log_close("prepare_install start silent=%d" % (1 if self.silent else 0))
@@ -614,6 +772,10 @@ class InstallerFlow:
         self.close_trace = {}
         self._cleanup_close_files([])
         last_nonce = None
+        if self.process_query is not None:
+            gate = self._run_process_query_gate(retry_decision)
+            if not gate.get("ok"):
+                return gate
         matched = self._matching_instances()
         if not matched:
             self._log_close("prepare_install running=0")

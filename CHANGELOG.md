@@ -2,6 +2,29 @@
 
 English · [简体中文](CHANGELOG.zh-CN.md)
 
+## 1.3.3 · 2026-12-31
+
+Windows x64 installer-boundary-01 fix release. The desktop app uses 1.3.3; the L1 V1-mini firmware remains the independently versioned 1.0.1 candidate. Protocol 1.0, the recording format, firmware update state machine, component catalog rules and firmware/component trust scopes are unchanged. Published 1.3.2 and earlier releases and assets are unchanged. The signed Stable catalog remains 1.3.2 (sequence 4); the 1.3.3 assets are directly downloadable, while the 1.3.3 Stable catalog (sequence 5) still awaits signing and switchover.
+
+### Fixed
+
+- **Preparing-stage `Out Of Range`**: the Restart Manager `QueryTargetProcesses` query no longer underflows `Needed - 1` on an empty target; PIDs are copied from the actually filled `Have`, indices are signed, and zero occupants return an empty list without entering the loop.
+- **Bounded retry and inconsistency guards**: retries are limited to 8 on `ERROR_MORE_DATA`; `Needed=0`, `Needed>4096`, `Have>capacity` or missing records are blocked as inconsistent data (error 13) before file copy; exhausted retries return 234.
+- **Session ownership and safe cleanup**: `EndRmSession` clears the handle before ending it; empty, failed, exceptional, inconsistent and retry-exhausted queries close their session, and only non-empty successful queries keep it for confirmed legacy `RmShutdown`. Exit, retry and cancel paths close sessions safely; a failed query is never treated as idle.
+- **Exceptions are surfaced**: query failures map to error code 12200 with bilingual blocking prompts (`CloseCheckException` / `CloseCheckInconsistent` / `CloseCheckUnavailable`); `PrepareToInstall` protects the initial query and close protocol, allowing retry or cancel interactively and blocking in silent mode. It still does not force-kill processes, skip checks or enable install-on-exit.
+- **Versions**: application version, build metadata, manuals and changelogs move to 1.3.3 (build date 2026-12-31); 1.3.2 and earlier release assets remain available. 1.3.3 is unsigned.
+
+### Verification
+
+- Installer boundary 01: 8 new regression cases plus 9 existing installer-related suites pass 66/66; installer static checks pass 83/83; the full `.iss` passes isolated ISCC syntax compilation. A real Inno Setup 6.7.3 + Restart Manager query probe reproduced the empty-target Out Of Range before the fix and observed 0/0/1/3 occupant counts (rc 0) and clean-exit zero rechecks after the fix.
+- Static and resource checks: 4,092 bilingual resource keys; 17 help entries and 17 English help pages; self-check 10/10 Chinese and 10/10 English at source, stage and extracted-package levels (six runs). The bilingual comment audit did not fully pass: 2,743/2,747 docstrings and 2,362/3,687 comment blocks are bilingual (pre-existing workbench 01 gap); no runtime effect and product assertions were not relaxed.
+- Package 1.3.3: installer 54,783,162 bytes (SHA-256 `317c932d859a2047d1150439af30614b675e03d2dfcf35afbb12a429f482e25f`), portable ZIP 78,042,404 bytes (SHA-256 `a3c5796043430db5a03f54e2e56318e52d778be9becce044aff05f5b51b9a2de`), package EXE 8,955,448 bytes (SHA-256 `607ea5badb296581bc97c8409cb283d7ba737078e83b05c5c3b593338b41297f`). The EXE reports `ArrayReader 1.3.3 (2026-12-31) protocol 1.0`; FileVersion 1.3.3.0; installer ProductVersion 1.3.3; both `NotSigned`; ZIP 375 entries, CRC all pass, `ArrayReader-1.3.3-win-x64/` prefix, stage/extracted match. Packaging-side release verification passed 52 checks; 1.3.2 and earlier release files (2,989) are unchanged; independent checks confirmed hashes, `SHA256SUMS.txt` 7/7, ZIP payload and unchanged files.
+- Release verification: host-v1.3.3 attachments were anonymously downloaded with matching sizes and SHA-256. The signed Stable catalog remains 1.3.2 (sequence 4); 1.3.3 online updates, sequence-5 signing/switch and a formal 1.3.2→1.3.3 preflight remain pending.
+
+### Not verified
+
+Real L1 hardware, USB/UART, hot-plug, accuracy/long-term stability; actual installer install/upgrade/uninstall, candidate-package real acceptance (1.3.1/1.3.2→1.3.3, same-version repair, `/LOG`, preference keep/change, native wizard DPI/long paths/silent/cancel/retry/first-run language) and SmartScreen; real running-instance handoff from 1.3.1/1.3.2; real Restart Manager multi-instance/multi-user close handshakes and further residual file-protocol race windows; mixed-DPI on real displays; macOS/Linux/arm64; real HTTPS catalogue redirect/certificate edge cases; component updates on real hardware; an installed 1.3.2 client discovering/downloading/verifying 1.3.3 through the official catalog (and 1.3.3 not offering another update); real-device/UI integration of workbench 01 including real swipe gestures and physical line-resistance/R₀/tare semantics (compensation stays off); multi-hour/day runs; the historical external C shared-fixture suite was not rerun. Previously recorded open issues H03/H04 (host) and F06/F07 (firmware) were not separately retested.
+
 ## 1.3.2 · 2026-12-30
 
 Windows x64 workbench 01 release (board centre, sensor library and profiles, wiring mapping and wizard, custom whole-frame rate, CSV export, small-array views and tutorial, plus the lead-acceptance rework). The desktop app uses 1.3.2; the L1 V1-mini firmware remains the independently versioned 1.0.1 candidate. Protocol 1.0, the recording format, firmware update state machine, component catalog rules and firmware/component trust scopes are unchanged. Published 1.3.1 and earlier releases and assets are unchanged. The signed Stable catalog now lists 1.3.2 (sequence 4, issued 2026-12-29T17:34:23Z, expires 2027-06-27T17:34:23Z).

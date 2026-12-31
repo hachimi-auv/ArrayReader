@@ -252,6 +252,10 @@ chinesesimplified.SilentInstanceRunning=已确认目标位置运行的是旧版 
 english.SilentInstanceRunning=A legacy ArrayReader (version 1.3.0 or lower) is running in the target folder; silent Setup stopped without requesting close, force-killing, or replacing any files. Save your work, exit the old version, then retry.
 chinesesimplified.CloseCheckUnavailable=无法检查正在运行的 ArrayReader：%1。安装已停止，未覆盖任何文件。请保存并关闭 ArrayReader 后重试。
 english.CloseCheckUnavailable=Could not check for running ArrayReader instances: %1. Setup stopped without replacing any files. Save and close ArrayReader, then retry.
+chinesesimplified.CloseCheckException=无法确认正在运行的 ArrayReader 是否占用安装目录：占用检查出现异常。安装已停止，未覆盖任何文件。请保存并手动退出 ArrayReader 后重试，或取消安装。
+english.CloseCheckException=Could not confirm whether a running ArrayReader is using the installation folder: the running-instance check failed unexpectedly. Setup stopped without replacing any files. Save your work, exit ArrayReader manually, then retry, or cancel Setup.
+chinesesimplified.CloseCheckInconsistent=无法确认正在运行的 ArrayReader 是否占用安装目录：系统返回了不一致的检查结果。安装已停止，未覆盖任何文件。请保存并手动退出 ArrayReader 后重试，或取消安装。
+english.CloseCheckInconsistent=Could not confirm whether a running ArrayReader is using the installation folder: Windows returned an inconsistent check result. Setup stopped without replacing any files. Save your work, exit ArrayReader manually, then retry, or cancel Setup.
 chinesesimplified.CloseRequestWriteFailed=无法写入关闭请求文件。安装已停止，未覆盖任何文件。请检查用户数据目录权限后重试。
 english.CloseRequestWriteFailed=Could not write the close request file. Setup stopped without replacing any files. Check permissions on the user data folder and retry.
 
@@ -312,6 +316,10 @@ const
   CLOSE_VERSION_NEWER = 2;
   RM_ERROR_SUCCESS = 0;
   RM_ERROR_MORE_DATA = 234;
+  RM_ERROR_INVALID_DATA = 13;
+  RM_QUERY_EXCEPTION_CODE = 12200;
+  RM_QUERY_MAX_ATTEMPTS = 8;
+  RM_QUERY_MAX_RECORDS = 4096;
   RM_SESSION_KEY_CHARS = 32;
   RW_MAX_APP_NAME = 255;
   RW_MAX_SVC_NAME = 63;
@@ -442,6 +450,36 @@ begin
     if (Dir[1] = '\') and (Dir[2] = '\') then
       Result := True;
   end;
+end;
+
+procedure EndRmSession(var SessionHandle: DWORD);
+var
+  H: DWORD;
+begin
+  // ZH: 统一结束 Restart Manager 会话并先清零句柄，避免成功空列表、失败、异常或重试路径泄漏/重复结束；结束调用自身异常也不向外抛出。
+  // EN: Centralise ending the Restart Manager session and clear the handle first so empty success, failure, exception and retry paths never leak or double-end it; an exception from the end call itself never escapes.
+  if SessionHandle <> 0 then
+  begin
+    H := SessionHandle;
+    SessionHandle := 0;
+    try
+      RmEndSession(H);
+    except
+      Log('AR: close_check end_session_exception');
+    end;
+  end;
+end;
+
+function CloseCheckMessage(ErrorCode: DWORD): String;
+begin
+  // ZH: 占用检查失败的用户提示：异常与数据不一致分别说明，其余 API 错误附系统文本；不包含路径或进程信息。
+  // EN: User-facing running-instance check failure: exception and inconsistent results get dedicated explanations, other API errors include the system error text; no paths or process details.
+  if ErrorCode = RM_QUERY_EXCEPTION_CODE then
+    Result := CustomMessage('CloseCheckException')
+  else if ErrorCode = RM_ERROR_INVALID_DATA then
+    Result := CustomMessage('CloseCheckInconsistent')
+  else
+    Result := FmtMessage(CustomMessage('CloseCheckUnavailable'), [SysErrorMessage(ErrorCode)]);
 end;
 
 function NormalizeDestination(const Dir: String): String;
@@ -836,11 +874,14 @@ var
   Services: TArrayOfString;
   AppList: array of TRmProcessInfo;
   Reasons: TProcessIdList;
-  Needed, Have, I: UINT;
+  Needed, Have, Allocated, Attempts: UINT;
+  I: Integer;
   Rc: DWORD;
 begin
   // ZH: 仅注册目标目录的 ArrayReader.exe：Restart Manager 只返回占用该 EXE 的进程，天然限定同一用户、同一目标目录，不影响便携版/其他路径。
   // EN: Register only the target folder's ArrayReader.exe: Restart Manager returns processes using that EXE, scoped to the same user and target folder and never touching portable/other paths.
+  // ZH: 会话所有权：成功且无占用、失败或异常时由本函数结束会话并把 SessionHandle 置 0；成功且有占用时保留会话句柄，供 PrepareToInstall 仅在 confirmed legacy 时执行非强制 RmShutdown，所有调用方必须在所有返回路径结束它。
+  // EN: Session ownership: on empty success, failure or exception this function ends the session and sets SessionHandle to 0; on non-empty success it leaves the session open for PrepareToInstall's non-forced legacy RmShutdown only, and every caller must end it on all return paths.
   Result := False;
   SessionHandle := 0;
   ErrorCode := 0;
@@ -852,42 +893,90 @@ begin
     Exit;
   end;
   SessionKey[RM_SESSION_KEY_CHARS + 1] := #0;
-  Rc := RmStartSession(SessionHandle, 0, SessionKey);
-  if Rc <> RM_ERROR_SUCCESS then
-  begin
-    ErrorCode := Rc;
-    SessionHandle := 0;
-    Exit;
+  try
+    Rc := RmStartSession(SessionHandle, 0, SessionKey);
+    if Rc <> RM_ERROR_SUCCESS then
+    begin
+      ErrorCode := Rc;
+      SessionHandle := 0;
+      Log('AR: close_check start_failed rc=' + IntToStr(Rc));
+      Exit;
+    end;
+    SetArrayLength(Files, 1);
+    Files[0] := AddBackslash(TargetDir) + 'ArrayReader.exe';
+    Rc := RmRegisterResources(SessionHandle, 1, Files, 0, Apps, 0, Services);
+    if Rc <> RM_ERROR_SUCCESS then
+    begin
+      ErrorCode := Rc;
+      EndRmSession(SessionHandle);
+      Log('AR: close_check register_failed rc=' + IntToStr(Rc));
+      Exit;
+    end;
+    // ZH: RmGetList 的 Needed 是所需数量、Have 是实际填充数量；只在 ERROR_MORE_DATA 时按 Needed 扩容并有限次重试，成功时只使用实际填充的 Have 与有符号下标写入。
+    // EN: In RmGetList, Needed is the required count and Have is the actual filled count; grow only on ERROR_MORE_DATA up to a bounded number of retries, then use only the actual filled Have and signed indices.
+    Allocated := 1;
+    Needed := 0;
+    Have := 0;
+    Attempts := 0;
+    Rc := RM_ERROR_MORE_DATA;
+    while Rc = RM_ERROR_MORE_DATA do
+    begin
+      Attempts := Attempts + 1;
+      if Attempts > RM_QUERY_MAX_ATTEMPTS then
+      begin
+        ErrorCode := RM_ERROR_MORE_DATA;
+        EndRmSession(SessionHandle);
+        Log('AR: close_check retry_limit rc=' + IntToStr(Rc));
+        Exit;
+      end;
+      Have := Allocated;
+      SetArrayLength(AppList, Allocated);
+      SetArrayLength(Reasons, Allocated);
+      Needed := 0;
+      Rc := RmGetList(SessionHandle, Needed, Have, AppList, Reasons);
+      if Rc = RM_ERROR_MORE_DATA then
+      begin
+        if (Needed = 0) or (Needed > RM_QUERY_MAX_RECORDS) then
+        begin
+          ErrorCode := RM_ERROR_INVALID_DATA;
+          EndRmSession(SessionHandle);
+          Log('AR: close_check inconsistent rc=' + IntToStr(Rc));
+          Exit;
+        end;
+        if Needed > Allocated then
+          Allocated := Needed;
+      end;
+    end;
+    if Rc <> RM_ERROR_SUCCESS then
+    begin
+      ErrorCode := Rc;
+      EndRmSession(SessionHandle);
+      Log('AR: close_check failed rc=' + IntToStr(Rc));
+      Exit;
+    end;
+    if Have > Allocated then
+    begin
+      ErrorCode := RM_ERROR_INVALID_DATA;
+      EndRmSession(SessionHandle);
+      Log('AR: close_check inconsistent rc=' + IntToStr(RM_ERROR_INVALID_DATA));
+      Exit;
+    end;
+    SetArrayLength(Pids, Have);
+    I := 0;
+    while I < GetArrayLength(Pids) do
+    begin
+      Pids[I] := AppList[I].Process.dwProcessId;
+      I := I + 1;
+    end;
+    if Have = 0 then
+      EndRmSession(SessionHandle);
+    Result := True;
+  except
+    ErrorCode := RM_QUERY_EXCEPTION_CODE;
+    EndRmSession(SessionHandle);
+    Log('AR: close_check exception');
+    Result := False;
   end;
-  SetArrayLength(Files, 1);
-  Files[0] := AddBackslash(TargetDir) + 'ArrayReader.exe';
-  Rc := RmRegisterResources(SessionHandle, 1, Files, 0, Apps, 0, Services);
-  if Rc <> RM_ERROR_SUCCESS then
-  begin
-    ErrorCode := Rc;
-    RmEndSession(SessionHandle);
-    SessionHandle := 0;
-    Exit;
-  end;
-  Needed := 1;
-  Rc := RM_ERROR_MORE_DATA;
-  repeat
-    Have := Needed;
-    SetArrayLength(AppList, Have);
-    SetArrayLength(Reasons, Have);
-    Rc := RmGetList(SessionHandle, Needed, Have, AppList, Reasons);
-  until (Have >= Needed) and (Rc <> RM_ERROR_MORE_DATA);
-  if Rc <> RM_ERROR_SUCCESS then
-  begin
-    ErrorCode := Rc;
-    RmEndSession(SessionHandle);
-    SessionHandle := 0;
-    Exit;
-  end;
-  SetArrayLength(Pids, Needed);
-  for I := 0 to Needed - 1 do
-    Pids[I] := AppList[I].Process.dwProcessId;
-  Result := True;
 end;
 
 function TargetProcessCount(const TargetDir: String; var ErrorCode: DWORD): Integer;
@@ -896,13 +985,12 @@ var
   SessionHandle: DWORD;
   Ok: Boolean;
 begin
-  // ZH: 用新的 Restart Manager 会话核实目标 EXE 是否仍被占用；0=已退出/不存在，-1=查询失败。
-  // EN: Verify with a fresh Restart Manager session whether the target EXE is still in use; 0=clear/absent, -1=query failed.
+  // ZH: 用新的 Restart Manager 会话核实目标 EXE 是否仍被占用；0=已退出/不存在，-1=查询失败。查询函数在空列表/失败/异常时已结束会话，这里再兜底关闭非空成功或异常逃逸留下的句柄。
+  // EN: Verify with a fresh Restart Manager session whether the target EXE is still in use; 0=clear/absent, -1=query failed. QueryTargetProcesses ends empty/failure/exception sessions itself; this also closes any handle left by non-empty success or an escaped exception.
   ErrorCode := 0;
   Result := -1;
   Ok := QueryTargetProcesses(TargetDir, Pids, SessionHandle, ErrorCode);
-  if SessionHandle <> 0 then
-    RmEndSession(SessionHandle);
+  EndRmSession(SessionHandle);
   if not Ok then Exit;
   Result := GetArrayLength(Pids);
 end;
@@ -1451,6 +1539,7 @@ var
   Pids: TProcessIdList;
   SessionHandle, ErrorCode: DWORD;
   Attempt, Count, UserChoice, Outcome: Integer;
+  Ok: Boolean;
 begin
   // ZH: 在 Inno 检查文件占用/复制之前处理运行实例。先清理协议残留；新协议写 request 并等待 waiting/exiting/declined；仅 confirmed legacy 才在交互授权后用非强制 RmShutdown；UNCONFIRMED/静默旧版/超时/拒绝均安全中止、不覆盖。
   // EN: Handle running instances before Inno checks/uses files. Clean protocol leftovers first; the new protocol gets a request and waits for waiting/exiting/declined; only confirmed legacy gets non-forced RmShutdown after interactive consent; unconfirmed/silent-legacy/timeout/declined all abort safely without overwriting.
@@ -1460,17 +1549,28 @@ begin
   Log('AR: prepare_install dir_ready=' + IntToStr(FlagInt(IsAbsoluteDestination(TargetDir))));
   for Attempt := 1 to MAX_CLOSE_ATTEMPTS do
   begin
-    if not QueryTargetProcesses(TargetDir, Pids, SessionHandle, ErrorCode) then
+    // ZH: 占用检查异常绝不能当作空闲；查询函数内部已兜底，外层再保护一次，统一走可重试/取消的阻断提示。
+    // EN: A running-instance check exception must never be treated as idle; QueryTargetProcesses guards internally and this outer guard routes any escape to the same blocking Retry/Cancel prompt.
+    Ok := False;
+    try
+      Ok := QueryTargetProcesses(TargetDir, Pids, SessionHandle, ErrorCode);
+    except
+      EndRmSession(SessionHandle);
+      ErrorCode := RM_QUERY_EXCEPTION_CODE;
+      Ok := False;
+      Log('AR: close_check exception');
+    end;
+    if not Ok then
     begin
-      if SessionHandle <> 0 then RmEndSession(SessionHandle);
+      EndRmSession(SessionHandle);
       CleanupCloseFiles(Pids);
       Log('AR: close_check failed');
       if WizardSilent then
       begin
-        Result := FmtMessage(CustomMessage('CloseCheckUnavailable'), [SysErrorMessage(ErrorCode)]);
+        Result := CloseCheckMessage(ErrorCode);
         Exit;
       end;
-      UserChoice := MsgBox(FmtMessage(CustomMessage('CloseCheckUnavailable'), [SysErrorMessage(ErrorCode)]), mbError, MB_RETRYCANCEL);
+      UserChoice := MsgBox(CloseCheckMessage(ErrorCode), mbError, MB_RETRYCANCEL);
       if UserChoice = idRetry then Continue;
       Result := CustomMessage('InstallCancelledByUser');
       Exit;
@@ -1479,7 +1579,7 @@ begin
     CleanupCloseFiles(Pids);
     if Count = 0 then
     begin
-      if SessionHandle <> 0 then RmEndSession(SessionHandle);
+      EndRmSession(SessionHandle);
       Log('AR: prepare_install running=0');
       Exit;
     end;
@@ -1488,17 +1588,23 @@ begin
     RequestedUtc := UtcNowIso();
     if not WizardSilent then
       ShowPrepareStatus(CustomMessage('WaitingForCloseStatus'));
-    TryCloseViaProtocol(TargetDir, Nonce, RequestedUtc, Pids, Outcome, Detail, ErrorCode);
+    try
+      TryCloseViaProtocol(TargetDir, Nonce, RequestedUtc, Pids, Outcome, Detail, ErrorCode);
+    except
+      Outcome := CLOSE_OUTCOME_QUERY_FAILED;
+      ErrorCode := RM_QUERY_EXCEPTION_CODE;
+      Log('AR: close_check exception');
+    end;
     Log('AR: prepare_install attempt=' + IntToStr(Attempt));
     if Outcome = CLOSE_OUTCOME_EXITED then
     begin
-      if SessionHandle <> 0 then RmEndSession(SessionHandle);
+      EndRmSession(SessionHandle);
       Log('AR: prepare_install result=protocol_exited');
       Exit;
     end;
     if Outcome = CLOSE_OUTCOME_DECLINED then
     begin
-      if SessionHandle <> 0 then RmEndSession(SessionHandle);
+      EndRmSession(SessionHandle);
       CleanupCloseRound(Pids, Nonce);
       Log('AR: prepare_install result=declined');
       Result := FmtMessage(CustomMessage('CloseDeclined'), [Detail]);
@@ -1506,7 +1612,7 @@ begin
     end;
     if Outcome = CLOSE_OUTCOME_REQUEST_FAILED then
     begin
-      if SessionHandle <> 0 then RmEndSession(SessionHandle);
+      EndRmSession(SessionHandle);
       CleanupCloseRound(Pids, Nonce);
       Log('AR: prepare_install result=request_failed');
       Result := CustomMessage('CloseRequestWriteFailed');
@@ -1514,22 +1620,22 @@ begin
     end;
     if Outcome = CLOSE_OUTCOME_QUERY_FAILED then
     begin
-      if SessionHandle <> 0 then RmEndSession(SessionHandle);
+      EndRmSession(SessionHandle);
       CleanupCloseRound(Pids, Nonce);
       Log('AR: prepare_install result=query_failed');
       if WizardSilent then
       begin
-        Result := FmtMessage(CustomMessage('CloseCheckUnavailable'), [SysErrorMessage(ErrorCode)]);
+        Result := CloseCheckMessage(ErrorCode);
         Exit;
       end;
-      UserChoice := MsgBox(FmtMessage(CustomMessage('CloseCheckUnavailable'), [SysErrorMessage(ErrorCode)]), mbError, MB_RETRYCANCEL);
+      UserChoice := MsgBox(CloseCheckMessage(ErrorCode), mbError, MB_RETRYCANCEL);
       if UserChoice = idRetry then Continue;
-      Result := CustomMessage('CloseFailedTimeout');
+      Result := CloseCheckMessage(ErrorCode);
       Exit;
     end;
     if Outcome = CLOSE_OUTCOME_TIMEOUT then
     begin
-      if SessionHandle <> 0 then RmEndSession(SessionHandle);
+      EndRmSession(SessionHandle);
       CleanupCloseRound(Pids, Nonce);
       Log('AR: prepare_install result=timeout');
       if WizardSilent then
@@ -1544,7 +1650,7 @@ begin
     end;
     if Outcome = CLOSE_OUTCOME_UNCONFIRMED then
     begin
-      if SessionHandle <> 0 then RmEndSession(SessionHandle);
+      EndRmSession(SessionHandle);
       CleanupCloseRound(Pids, Nonce);
       Log('AR: prepare_install result=unconfirmed');
       if WizardSilent then
@@ -1562,7 +1668,7 @@ begin
     Log('AR: prepare_install legacy_confirmed=1');
     if WizardSilent then
     begin
-      if SessionHandle <> 0 then RmEndSession(SessionHandle);
+      EndRmSession(SessionHandle);
       CleanupCloseRound(Pids, Nonce);
       Log('AR: prepare_install result=silent_legacy_blocked');
       Result := CustomMessage('SilentInstanceRunning');
@@ -1572,7 +1678,7 @@ begin
     Log('AR: close_consent ok=' + IntToStr(FlagInt(UserChoice = idOk)));
     if UserChoice <> idOk then
     begin
-      if SessionHandle <> 0 then RmEndSession(SessionHandle);
+      EndRmSession(SessionHandle);
       CleanupCloseRound(Pids, Nonce);
       Result := CustomMessage('InstallCancelledByUser');
       Exit;
@@ -1582,7 +1688,7 @@ begin
     begin
       if RmShutdown(SessionHandle, 0, 0) <> RM_ERROR_SUCCESS then
         Log('AR: legacy_close api_failed');
-      RmEndSession(SessionHandle);
+      EndRmSession(SessionHandle);
     end;
     if WaitTargetClear(TargetDir, CLOSE_LEGACY_TICKS, CLOSE_RM_RECHECK_EVERY, ErrorCode) then
     begin

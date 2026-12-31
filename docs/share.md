@@ -6,21 +6,21 @@ English · [简体中文](share.zh-CN.md)
 
 - Repository: <https://github.com/hachimi-auv/ArrayReader>
 - Latest desktop release: <https://github.com/hachimi-auv/ArrayReader/releases/latest>
-- Desktop 1.3.2 release: <https://github.com/hachimi-auv/ArrayReader/releases/tag/host-v1.3.2>
+- Desktop 1.3.3 release: <https://github.com/hachimi-auv/ArrayReader/releases/tag/host-v1.3.3>
 - Firmware 1.0.1 candidate: <https://github.com/hachimi-auv/ArrayReader/releases/tag/fw-L1-V1-mini-v1.0.1>
 - Hero images (simulated 12 × 12 data): [English: docs/images/arrayreader-main-en-US.png](images/arrayreader-main-en-US.png) · [Chinese: docs/images/arrayreader-main-zh-CN.png](images/arrayreader-main-zh-CN.png)
 
 ## One-paragraph description
 
-ArrayReader is a Windows desktop application and L1 V1-mini firmware for reading passive resistive sensor arrays. It shows a live 12 × 12 resistance heatmap, records and replays data, and estimates pressure when a matching sensor calibration curve is supplied. The bilingual interface includes software-update and board-extension centres. 1.3.2 adds the workbench 01 feature set (board centre, sensor library and reusable profiles, wiring mapping with optional swipe recognition, custom whole-frame rate, CSV export for long recordings, 9×9 small-array views and a tutorial) and its lead-acceptance rework: one effective mapping source across profile, wiring, recording and export; explicit confirmation for nested wiring and the 9×9 wizard; a non-modal strip after background update download; and line-resistance, R₀ and temporary-tare recording. The 1.3.2 installer and portable ZIP are on GitHub Releases. Source/offline checks passed; real-board and real-install validation are still pending.
+ArrayReader is a Windows desktop application and L1 V1-mini firmware for reading passive resistive sensor arrays. It shows a live 12 × 12 resistance heatmap, records and replays data, and estimates pressure when a matching sensor calibration curve is supplied. The bilingual interface includes software-update and board-extension centres. The 1.3.2 release added the workbench 01 feature set (board centre, sensor library and reusable profiles, wiring mapping with optional swipe recognition, custom whole-frame rate, CSV export for long recordings, 9×9 small-array views and a tutorial). 1.3.3 fixes the installer's Preparing-stage `Out Of Range` failure on upgrade, hardens Restart Manager occupancy queries and exception prompts, and otherwise keeps the 1.3.2 protocol, recording and update behaviour. The 1.3.3 installer and portable ZIP are on GitHub Releases; source/offline checks and package self-checks passed, while real-board, real-install and candidate-package acceptance are still pending. The signed Stable catalog remains 1.3.2 (sequence 4); 1.3.3 online-update signing is pending.
 
 ## Short Chinese post
 
-> 找到一个无源电阻传感器阵列读出工具 ArrayReader：Windows 上位机 + L1 V1-mini（12×12）固件，中英双语，支持电阻热图、时序曲线、记录回放、压力标定以及软件更新/扩展中心。1.3.2 已发布，新增传感器库与档案、接线映射/划线识别、自定义整帧率、CSV 长记录导出、9×9 小阵列与教程，并统一映射来源、修复嵌套选接线确认；安装版和便携 ZIP 可用，源码与离线检查通过，实板仍待验证。https://github.com/hachimi-auv/ArrayReader
+> 找到一个无源电阻传感器阵列读出工具 ArrayReader：Windows 上位机 + L1 V1-mini（12×12）固件，中英双语，支持电阻热图、时序曲线、记录回放、压力标定以及软件更新/扩展中心。1.3.3 已发布，修复安装器升级准备阶段的 Out Of Range，加固占用查询、会话清理与异常阻断，其余协议与更新行为沿用 1.3.2；安装版和便携 ZIP 可用，源码与离线检查通过，实板与真实安装仍待验证。https://github.com/hachimi-auv/ArrayReader
 
 ## Short English post
 
-> ArrayReader reads 12 × 12 passive resistive sensor arrays: a bilingual Windows desktop app (heatmap, recording/replay, calibration, software/extension centres) plus L1 V1-mini firmware. 1.3.2 adds a sensor library and profiles, wiring mapping/swipe recognition, custom whole-frame rate, long-record CSV export, 9×9 small-array views and a tutorial, and fixes mapping and nested-wiring confirmation. The installer and portable ZIP are available; source/offline checks passed, hardware validation is pending. https://github.com/hachimi-auv/ArrayReader
+> ArrayReader reads 12 × 12 passive resistive sensor arrays: a bilingual Windows desktop app (heatmap, recording/replay, calibration, software/extension centres) plus L1 V1-mini firmware. 1.3.3 fixes the installer Preparing-stage Out Of Range, hardens Restart Manager occupancy queries, session cleanup and exception prompts, and otherwise keeps 1.3.2 behaviour. The installer and portable ZIP are available; source/offline checks passed, while hardware and real-install validation are pending. https://github.com/hachimi-auv/ArrayReader
 
 ## Where to share
 
@@ -35,7 +35,7 @@ ArrayReader is a Windows desktop application and L1 V1-mini firmware for reading
 
 ## Please include these caveats
 
-- 1.3.2 is an unsigned Windows x64 build. Verify its SHA-256 before running; installation, upgrade and uninstall have not been exercised on a clean machine. The bilingual comment audit is a documented gap (2,714/2,718 docstrings and 2,340/3,665 comment blocks).
-- The signed Stable catalog at `distribution/software/stable.json` now lists 1.3.2 (sequence 4, issued 2026-12-29T17:34:23Z, expires 2027-06-27T17:34:23Z); the installer and portable ZIP are also available directly from this release.
+- 1.3.3 is an unsigned Windows x64 build. Verify its SHA-256 before running; installation, upgrade, uninstall and candidate-package acceptance have not been exercised on a clean machine. The bilingual comment audit is a documented gap (2,743/2,747 docstrings and 2,362/3,687 comment blocks).
+- The signed Stable catalog at `distribution/software/stable.json` still lists 1.3.2 (sequence 4, issued 2026-12-29T17:34:23Z, expires 2027-06-27T17:34:23Z). The 1.3.3 installer and portable ZIP are available directly from this release; the 1.3.3 Stable catalog (sequence 5) awaits signing and switchover.
 - Firmware 1.0.1 is an offline-verified candidate. Real L1 hardware, USB/UART, accuracy and long-term stability are untested; the board write path is disabled.
-- Previously recorded open issues H03, H04 (host) and F06, F07 (firmware) were not separately retested in 1.3.2. The repository has no project open-source licence yet.
+- Previously recorded open issues H03, H04 (host) and F06, F07 (firmware) were not separately retested in 1.3.3. The repository has no project open-source licence yet.
