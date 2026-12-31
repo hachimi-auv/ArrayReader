@@ -20,6 +20,16 @@
 - 实验数据、传感器档案与记录默认保存在本机浏览器；网页版不需要账号，没有遥测或后端，也不会上传您的数据。清除站点数据或更换浏览器/设备不会带走本地内容；需要保留的内容请及时导出。
 - 长时间采集、固件操作和桌面版专属功能建议继续使用桌面版；桌面版下载与手册仍见[下载](#下载)和[文档](#文档)。
 
+## 硬件设计文件 — L1 V1-mini
+
+**L1 V1-mini 12 × 12** 板卡的可编辑嘉立创 EDA 专业版（EasyEDA Pro）设计文件已发布在 `hardware/L1/V1-mini/`。**这是设计验证版：尚未实板验收，不是可直接量产的成品。**
+
+- [完整工程与硬件说明](hardware/L1/V1-mini/README.zh-CN.md)——如何打开文件夹化工程、接口与引脚映射、装配注意事项及固件兼容性。
+- [原理图（SCH）](SCH/README.zh-CN.md)——五张图页：MCU、PHY、激励前端、读出前端与电源。
+- [PCB](PCB/README.zh-CN.md)——PCB 源码与完整工程入口。
+
+**固件注意：**已发布的 1.0.1 固件候选对应旧布线，与这些硬件设计文件**不兼容**，不要烧录到本板。`layout01-1.0.2` 适配仅是一份未发布的本地候选，只有离线证据，尚未实板验证。当前引脚映射见[硬件说明](hardware/L1/V1-mini/README.zh-CN.md)。
+
 ## 下载
 
 当前发布为 **ArrayReader 1.3.3**（Windows x64，2026-12-31）。旧 1.3.2 发布保持原样。见[全部发布](https://github.com/hachimi-auv/ArrayReader/releases)或[最新发布](https://github.com/hachimi-auv/ArrayReader/releases/latest)。
@@ -74,7 +84,7 @@
 
 ## 当前硬件与兼容性
 
-L1 V1-mini 为 12 × 12 读出板：12 根行线、12 根列线、24 个端口，仅正向行发列收，读出方案为 `ctia_adc`。本树固件为 1.0.1（`build_id dual01-1.0.1`，协议 1.1）。SIM 板（model 0xFF01）是虚拟板，只用于模拟和回放。其他板型或修订版默认未登记，不能控制。经签名的外部板卡支持包是扩展输入，不等于新增正式支持的硬件；必须匹配设备报告的板型身份、协议、映射、固件范围和上位机范围，且不会开启真实硬件写入。
+L1 V1-mini 为 12 × 12 读出板：12 根行线、12 根列线、24 个端口，仅正向行发列收，读出方案为 `ctia_adc`。[硬件设计文件](hardware/L1/V1-mini/README.zh-CN.md)为设计验证版布线；本树中的 1.0.1 固件候选（`build_id dual01-1.0.1`，协议 1.1）对应旧布线，与它**不兼容**。本仓库尚无针对该公开布线的实板验证固件。SIM 板（model 0xFF01）是虚拟板，只用于模拟和回放。其他板型或修订版默认未登记，不能控制。经签名的外部板卡支持包是扩展输入，不等于新增正式支持的硬件；必须匹配设备报告的板型身份、协议、映射、固件范围和上位机范围，且不会开启真实硬件写入。
 
 表格、规则和事实来源见[板卡兼容表](docs/board-compatibility.zh-CN.md)。
 
@@ -105,6 +115,7 @@ L1 V1-mini 为 12 × 12 读出板：12 根行线、12 根列线、24 个端口�
 - [使用教程](10_用户手册/17_使用教程.md)（[English](10_用户手册/en-US/tutorial.md)）
 - [L1 V1-mini 快速使用卡](10_用户手册/02_L1_V1-mini_快速使用.md)（[English](10_用户手册/en-US/l1.md)）
 - [安装、更新与恢复说明](docs/install-update.zh-CN.md)
+- [L1 V1-mini 硬件设计文件](hardware/L1/V1-mini/README.zh-CN.md) · [原理图](SCH/README.zh-CN.md) · [PCB](PCB/README.zh-CN.md)
 - [板卡兼容表](docs/board-compatibility.zh-CN.md)
 - [固件 README](03_板卡/L1/V1-mini/固件/README.md)（[English](03_板卡/L1/V1-mini/固件/README.en.md)）
 - [已签名的 Stable 软件更新清单](distribution/software/stable.json)
@@ -121,7 +132,9 @@ L1 V1-mini 为 12 × 12 读出板：12 根行线、12 根列线、24 个端口�
 | `10_用户手册/` | 中文帮助页、`en-US/` 英文页以及 `帮助索引.json` |
 | `12_软件更新分发/` | 维护者软件更新离线工具与双语说明（密钥/签名/验签；不存放私钥） |
 | `distribution/software/` | 已签名的官方 Stable 软件更新清单（生产公钥） |
-| `SCH/`、`PCB/` | 空占位目录（`.gitkeep`）；不包含硬件设计文件 |
+| `hardware/L1/V1-mini/` | L1 V1-mini 12 × 12 板卡的可编辑嘉立创 EDA 专业版设计文件、硬件说明与设计验证注意事项 |
+| `SCH/` | 原理图浏览入口，直达 `hardware/` 下的五张图页 |
+| `PCB/` | PCB 浏览入口，直达 `hardware/` 下的 PCB 源码 |
 
 ### 本仓库未包含的本地目录
 

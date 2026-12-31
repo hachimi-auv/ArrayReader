@@ -20,6 +20,16 @@ English · [简体中文](README.zh-CN.md)
 - Experimental data, sensor profiles and recordings stay in this browser by default. The web app has no account, telemetry or backend and does not upload your data. Clearing site data or switching browser/device does not carry local items over; export anything you need to keep.
 - Long acquisitions, firmware work and desktop-only features are best handled by the desktop app. Desktop downloads and manuals remain available in [Download](#download) and [Documentation](#documentation).
 
+## Hardware design files — L1 V1-mini
+
+Editable EasyEDA Pro (嘉立创 EDA 专业版) design files for the **L1 V1-mini 12 × 12** board are published under `hardware/L1/V1-mini/`. **This is a design-validation revision: it has not been board-validated and is not production-ready.**
+
+- [Complete project and hardware notes](hardware/L1/V1-mini/README.md) — how to open the folder-based project, interfaces and pin maps, assembly cautions and firmware compatibility.
+- [Schematics (SCH)](SCH/README.md) — five sheets: MCU, PHY, excitation front-end, readout front-end and power.
+- [PCB](PCB/README.md) — PCB source and complete-project entry.
+
+**Firmware caution:** the published 1.0.1 firmware candidate targets older wiring and is **not compatible** with these hardware design files; do not flash it to this board. A `layout01-1.0.2` adaptation exists only as an unpublished local candidate with offline evidence and has not been hardware-tested. See the [hardware guide](hardware/L1/V1-mini/README.md) for the current pin maps.
+
 ## Download
 
 The current release is **ArrayReader 1.3.3** (Windows x64, 2026-12-31). The previous 1.3.2 release remains available unchanged. Go to [all releases](https://github.com/hachimi-auv/ArrayReader/releases) or [the latest release](https://github.com/hachimi-auv/ArrayReader/releases/latest).
@@ -74,7 +84,7 @@ The packages are not code-signed. Windows may show a SmartScreen warning; verify
 
 ## Current hardware and compatibility
 
-L1 V1-mini is a 12 × 12 board with 12 row leads and 12 column leads (24 ports), forward row-drive / column-receive only, with `ctia_adc` readout. Its firmware in this tree is 1.0.1 (`build_id dual01-1.0.1`, protocol 1.1). SIM boards (model 0xFF01) are virtual-only and for simulation/playback. Other boards or revisions are not registered by default and cannot be controlled. Signed external board-support packages are extension inputs, not additional officially supported hardware; they must match the reported board identity, protocol, mapping, firmware range and host, and do not enable real hardware writes.
+L1 V1-mini is a 12 × 12 board with 12 row leads and 12 column leads (24 ports), forward row-drive / column-receive only, with `ctia_adc` readout. The [hardware design files](hardware/L1/V1-mini/README.md) are a design-validation layout; the 1.0.1 firmware candidate in this tree (`build_id dual01-1.0.1`, protocol 1.1) targets earlier wiring and is **not compatible** with it. No firmware in this repository is yet board-validated for the published layout. SIM boards (model 0xFF01) are virtual-only and for simulation/playback. Other boards or revisions are not registered by default and cannot be controlled. Signed external board-support packages are extension inputs, not additional officially supported hardware; they must match the reported board identity, protocol, mapping, firmware range and host, and do not enable real hardware writes.
 
 See [board compatibility](docs/board-compatibility.md) for the table, rules and source-of-truth links (English).
 
@@ -105,6 +115,7 @@ Not verified: real L1 hardware, USB/UART transport, physical hot-plug, measureme
 - [Tutorial](10_用户手册/17_使用教程.md) ([English](10_用户手册/en-US/tutorial.md))
 - [L1 V1-mini quick start card](10_用户手册/02_L1_V1-mini_快速使用.md) ([English](10_用户手册/en-US/l1.md))
 - [Installation, update and recovery notes](docs/install-update.md)
+- [Hardware design files — L1 V1-mini](hardware/L1/V1-mini/README.md) · [SCH](SCH/README.md) · [PCB](PCB/README.md)
 - [Board compatibility](docs/board-compatibility.md)
 - [Firmware README](03_板卡/L1/V1-mini/固件/README.md) ([English](03_板卡/L1/V1-mini/固件/README.en.md))
 - [Signed Stable software update catalog](distribution/software/stable.json)
@@ -121,7 +132,9 @@ Not verified: real L1 hardware, USB/UART transport, physical hot-plug, measureme
 | `10_用户手册/` | Chinese help pages, English pages in `en-US/`, and `帮助索引.json` |
 | `12_软件更新分发/` | Maintainer offline software-update tool and bilingual instructions (key/sign/verify; private keys are never stored here) |
 | `distribution/software/` | Signed official Stable software-update catalog (production public key) |
-| `SCH/`, `PCB/` | Empty placeholder directories (`.gitkeep`); no hardware design files are included |
+| `hardware/L1/V1-mini/` | Editable EasyEDA Pro design files for the L1 V1-mini 12 × 12 board, plus hardware notes and design-validation cautions |
+| `SCH/` | Schematic browsing entrance with direct links to the five sheets under `hardware/` |
+| `PCB/` | PCB browsing entrance with a direct link to the PCB source under `hardware/` |
 
 ### Not published in this repository
 
