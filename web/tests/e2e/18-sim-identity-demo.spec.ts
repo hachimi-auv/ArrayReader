@@ -4,8 +4,8 @@ import { test, expect } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import {
-  FIXTURES, SENSOR_S04, SENSOR_S06, SIM_UID_L1A, SIM_UID_L1B, SIM_UID_SIM32, addL1, importSensorFixture, openApp, readDebug, readStoredSensorRaw,
-  screenshot, skipTutorial, waitFor, writeEvidence
+  FIXTURES, SENSOR_S04, SENSOR_S06, SIM_UID_L1A, SIM_UID_L1B, SIM_UID_SIM32, addL1, dismissConnectPrompt, importSensorFixture, openApp, readDebug, readStoredSensorRaw,
+  screenshot, selectBoard, skipTutorial, waitFor, writeEvidence
 } from './helpers';
 
 const A09_JSON = path.join(FIXTURES, 'sensor/round2/A09.json');
@@ -13,27 +13,16 @@ const A09_ID = '5b29b3a7-3def-4483-a570-b38943bda8eb';
 function uidHex(text: string): string { return createHash('sha256').update(text).digest('hex').slice(0, 24).toUpperCase(); }
 function uidOfKey(identityKey: string): string { return identityKey.split(':')[2] ?? ''; }
 
-async function dismissPrompt(page: any): Promise<void> {
-  for (const id of ['onboarding-cancel', 'reconnect-cancel']) {
-    const l = page.getByTestId(id);
-    if (await l.isVisible().catch(() => false)) {
-      await l.click();
-      await expect(l).toHaveCount(0, { timeout: 5_000 });
-      return;
-    }
-  }
-}
 async function addSim(page: any, kind: 'l1' | 'sim32'): Promise<void> {
   const before = (await readDebug(page)).boards.length;
   await page.getByTestId('add-sim').click();
   await page.getByTestId(kind === 'l1' ? 'add-sim-l1' : 'add-sim-32').click();
   await waitFor(page, (s) => s.boards.length === before + 1 && s.boards.every((b) => b.state === 'idle'), 15_000);
-  await page.waitForTimeout(150);
-  await dismissPrompt(page);
+  await dismissConnectPrompt(page, 'cancel');
   await page.waitForTimeout(120);
 }
 async function removeBoard(page: any, id: string, expectedCount: number): Promise<void> {
-  await page.getByTestId('board-card-' + id).click();
+  await selectBoard(page, id);
   await page.getByTestId('remove-board').click();
   await expect(page.getByTestId('remove-sim-dialog')).toBeVisible();
   await page.getByTestId('remove-sim-confirm').click();
@@ -55,7 +44,7 @@ test('L1 A+B (B fixed S04): remove A, add C gets a distinct UID/key and no inher
   const B = state.boards.find((b) => b.id !== A.id)!;
   expect(uidOfKey(B.identityKey)).toBe(SIM_UID_L1B);
   // B fixed S04, A left unbound.
-  await page.getByTestId('board-card-' + B.id).click();
+  await selectBoard(page, B.id);
   await page.getByTestId('sensor-select').selectOption(SENSOR_S04);
   await expect(page.getByTestId('binding-summary')).toContainText('合成样片 9×9 子集');
   await page.getByTestId('fixed-toggle').check();
@@ -92,7 +81,7 @@ test('L1 A+B (B fixed S04): remove A, add C gets a distinct UID/key and no inher
   await screenshot(page, 'r3-sim-replace-c-no-inherit');
   // Switch C to another sample (A09): B's fixed binding and rows stay untouched.
   const a09Id = await importSensorFixture(page, A09_JSON);
-  await page.getByTestId('board-card-' + C.id).click();
+  await selectBoard(page, C.id);
   await page.getByTestId('sensor-select').selectOption(a09Id);
   await expect(page.getByTestId('combo-choice-dialog')).toHaveCount(0);
   await expect(page.getByTestId('binding-summary')).toContainText('验收S09逆序');
@@ -144,7 +133,7 @@ test('32x32: two instances, remove first, add new with distinct UID; fixed S06 s
   const B = state.boards[1]!;
   expect(uidOfKey(A.identityKey)).toBe(SIM_UID_SIM32);
   expect(uidOfKey(B.identityKey)).toBe(uidHex('SIM-32x32_interleaved-2'));
-  await page.getByTestId('board-card-' + B.id).click();
+  await selectBoard(page, B.id);
   await page.getByTestId('sensor-select').selectOption(SENSOR_S06);
   await expect(page.getByTestId('binding-summary')).toContainText('合成样片 32×32 交错');
   await page.getByTestId('fixed-toggle').check();

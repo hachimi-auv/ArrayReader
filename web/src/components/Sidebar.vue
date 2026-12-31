@@ -77,6 +77,19 @@
               <span>{{ stateText(b) }}</span>
               <span v-if="b.info">· {{ b.info.firmwareVersion ? t('status.fwVersion', { v: b.info.firmwareVersion }) : t('status.fwUnknown') }}</span>
             </div>
+            <div v-if="b.temps.length > 0" class="device-temp">
+              <AppIcon name="temp" :size="12" />
+              <span v-if="b.temps.some((x) => x.kind === 1 && x.status === 0 && x.centiC !== null)">
+                {{ t('sidebar.tempMcU') }} {{ ((b.temps.find((x) => x.kind === 1 && x.status === 0 && x.centiC !== null)!.centiC ?? 0) / 100).toFixed(1) }} °C
+              </span>
+              <span v-else>{{ t('status.tempNone') }}</span>
+              <span v-if="b.sourceKind === 'sim'" class="badge sim">{{ t('common.simulated') }}</span>
+              <span class="muted">· {{ t('sidebar.tempNone') }}</span>
+            </div>
+            <div v-if="b.info && b.state === 'rejected'" class="device-warn small">
+              {{ t('common.readOnly') }} · {{ errorFor(b) }}
+            </div>
+            <!-- Keep port switches at the bottom edge: a click on the card's central area must select the board, not change its interface. -->
             <div v-if="b.info" class="device-ports" :data-testid="'board-interfaces-' + b.id">
               <button
                 v-for="iface in b.interfaces"
@@ -92,18 +105,6 @@
               </button>
               <span v-if="b.sourceKind === 'serial'" class="muted xs">{{ b.interfaces.length > 1 ? t('serial.mergedInterfaces', { n: b.interfaces.length }) : (b.role === 1 ? 'CDC' : 'UART 115200') }}</span>
               <span v-else class="muted xs">{{ b.role === 1 ? 'CDC' : 'UART 115200' }}</span>
-            </div>
-            <div v-if="b.temps.length > 0" class="device-temp">
-              <AppIcon name="temp" :size="12" />
-              <span v-if="b.temps.some((x) => x.kind === 1 && x.status === 0 && x.centiC !== null)">
-                {{ t('sidebar.tempMcU') }} {{ ((b.temps.find((x) => x.kind === 1 && x.status === 0 && x.centiC !== null)!.centiC ?? 0) / 100).toFixed(1) }} °C
-              </span>
-              <span v-else>{{ t('status.tempNone') }}</span>
-              <span v-if="b.sourceKind === 'sim'" class="badge sim">{{ t('common.simulated') }}</span>
-              <span class="muted">· {{ t('sidebar.tempNone') }}</span>
-            </div>
-            <div v-if="b.info && b.state === 'rejected'" class="device-warn small">
-              {{ t('common.readOnly') }} · {{ errorFor(b) }}
             </div>
           </div>
           <!-- Selected board quick actions -->

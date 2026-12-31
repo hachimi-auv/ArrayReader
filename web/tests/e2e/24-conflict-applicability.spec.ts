@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   FIXTURES, addL1, assessCombos, clickHeatmapCell, dismissConnectPrompt, downloadByClick, importSensorFixture,
-  openApp, readDebug, readStoredSensorRaw, saveDownload, screenshot, serialConnect, skipTutorial, startAcq, stopBoard,
+  openApp, readDebug, readStoredSensorRaw, saveDownload, screenshot, selectBoard, serialConnect, skipTutorial, startAcq, stopBoard,
   waitFor, writeEvidence, writeStoredSensorRaw,
 } from './helpers';
 
@@ -55,10 +55,7 @@ async function addSimL1(page: any): Promise<void> {
   await page.getByTestId('add-sim-l1').click();
   // Board A may still be acquiring; only the newly added simulator board needs to be idle.
   await waitFor(page, (s) => s.boards.length === beforeIds.length + 1 && s.boards.some((b) => !beforeIds.includes(b.id) && b.state === 'idle'), 15_000);
-  for (const id of ['onboarding-cancel', 'reconnect-cancel']) {
-    const l = page.getByTestId(id);
-    if (await l.isVisible().catch(() => false)) { await l.click(); await expect(l).toHaveCount(0, { timeout: 5_000 }); }
-  }
+  await dismissConnectPrompt(page, 'cancel');
 }
 /** Import a same-UUID fixture as a new library copy (conflict -> Save as new sample). */
 async function importNewCopy(page: any, name: string, existing: string[]): Promise<string> {
@@ -554,7 +551,7 @@ test('Active session + recording + second board: AliasConflict/StaleCurve attemp
   await addSimL1(page);
   state = await readDebug(page);
   const bId = state.boards.find((b) => b.id !== aId)!.id;
-  await page.getByTestId('board-card-' + bId).click();
+  await selectBoard(page, bId);
   await openLibrary(page);
   const staleId = await importNewCopy(page, 'StaleCurve', state.localSensors);
   await page.getByTestId('sensor-item-' + staleId).click();
@@ -597,7 +594,7 @@ test('Active session + recording + second board: AliasConflict/StaleCurve attemp
   expect(state.fixedBindings.length).toBe(0);
   await screenshot(page, 'r5-active-session-and-board-intact');
   // Clean up: stop recording, stop board A.
-  await page.getByTestId('board-card-' + aId).click();
+  await selectBoard(page, aId);
   await expect(page.getByTestId('record-stop')).toBeVisible();
   await page.getByTestId('record-stop').click();
   await expect(page.getByTestId('record-stop-dialog')).toBeVisible();
@@ -694,4 +691,3 @@ test('English conflict guidance and SwipeAndWrong board-block priority (not a co
   await expect(allErrors).toEqual([]);
   writeEvidence('r5-en-guidance-swipe-priority-summary.json', { englishConflictExplained: true, swipeAndWrongKind: 'blocked', errors: allErrors });
 });
-

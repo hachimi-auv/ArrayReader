@@ -127,6 +127,11 @@ export async function addL1(page: Page): Promise<void> {
   await dismissConnectPrompt(page, 'cancel');
 }
 
+/** Select a board by clicking its title text, never the card's geometric center (which can land on a port chip). */
+export async function selectBoard(page: Page, boardId: string): Promise<void> {
+  await page.getByTestId('board-card-' + boardId).locator('.device-name').click();
+}
+
 /** Dismiss the first-use onboarding (cancel) or the reconnect prompt if either appeared after connecting. */
 export async function dismissConnectPrompt(page: Page, choice: 'cancel' | 'raw' = 'cancel'): Promise<string> {
   const onboarding = page.getByTestId('onboarding-dialog');

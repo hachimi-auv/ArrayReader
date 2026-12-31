@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 import {
-  DOWNLOAD_DIR, FIXTURES, SENSOR_S04, addL1, bindSensor, downloadByClick, openApp, parseCsvFile, readDebug, saveDownload, screenshot, startAcq, stopBoard, waitFor, writeEvidence
+  DOWNLOAD_DIR, FIXTURES, SENSOR_S04, addL1, bindSensor, downloadByClick, openApp, parseCsvFile, readDebug, saveDownload, screenshot, selectBoard, startAcq, stopBoard, waitFor, writeEvidence
 } from './helpers';
 
 test('records: archive roundtrip, desktop recording import, drafts after reload, discard/delete', async ({ page }) => {
@@ -123,7 +123,7 @@ test('records: archive roundtrip, desktop recording import, drafts after reload,
   await screenshot(page, 'records-05-desktop-csv-result');
 
   // --- Draft: record → stop → "later", stop the board, reload. Draft must survive; discard with confirmation. ---
-  await page.getByTestId('board-card-' + state.boards[0]!.id).click();
+  await selectBoard(page, state.boards[0]!.id);
   await page.getByTestId('tab-heatmap').click();
   await expect(page.getByTestId('heatmap-page')).toBeVisible();
   await page.getByTestId('record-start').click();

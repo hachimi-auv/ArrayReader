@@ -2,7 +2,7 @@
 // different-UID parallel sessions, idle-only control switching and real wire-traffic evidence.
 import { test, expect } from '@playwright/test';
 import {
-  addL1, dismissConnectPrompt, expectToast, openApp, readDebug, screenshot, skipTutorial, startAcq,
+  addL1, dismissConnectPrompt, expectToast, openApp, readDebug, screenshot, selectBoard, skipTutorial, startAcq,
   stopBoard, unplugSerial, waitFor, writeEvidence
 } from './helpers';
 
@@ -224,7 +224,7 @@ test('different full UIDs run in parallel; sim-vs-serial same identity and untru
   expect(state.boards[0]!.state).toBe('acquiring');
   await dismissConnectPrompt(page, 'cancel');
   // Select the second board and bind/start it independently.
-  await page.getByTestId('board-card-' + state.boards[1]!.id).click();
+  await selectBoard(page, state.boards[1]!.id);
   await page.getByTestId('sensor-select').selectOption(SENSOR_S04);
   await startAcq(page);
   state = await waitFor(page, (s) => s.boards.length === 2 && s.boards.every((b) => b.state === 'acquiring'), 12_000);
@@ -241,7 +241,7 @@ test('different full UIDs run in parallel; sim-vs-serial same identity and untru
   await expect(page.getByTestId('board-card-' + state.boards[1]!.id)).toContainText('L1 V1-mini #52F7');
   await screenshot(page, 'r2-serial-different-uid-parallel');
   await stopBoard(page);
-  await page.getByTestId('board-card-' + state.boards[0]!.id).click();
+  await selectBoard(page, state.boards[0]!.id);
   await stopBoard(page);
 
   // --- Same physical identity as simulator: reject serial candidate; original simulator untouched ---

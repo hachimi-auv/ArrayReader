@@ -29,7 +29,7 @@
             :class="{ active: themePicker.preview === theme.id, locked: themePicker.locked === theme.id }"
             :aria-selected="themePicker.locked === theme.id"
             :tabindex="themePicker.locked === theme.id ? 0 : -1"
-            @mouseenter="onHover(theme.id)"
+            @mousemove="onHover(theme.id)"
             @mouseleave="onLeave"
             @focus="onFocus(theme.id)"
             @click="onClick(theme.id)"

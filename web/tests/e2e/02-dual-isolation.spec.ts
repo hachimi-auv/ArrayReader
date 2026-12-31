@@ -2,7 +2,7 @@
 // 双板隔离：切页/主题/语言/教程/回放示例/录制/换速/停止一板/停止全部，均不得误发 STOP 或串扰另一块板。
 import { test, expect } from '@playwright/test';
 import {
-  SENSOR_S04, addL1, bindSensor, openApp, readDebug, screenshot, skipTutorial, startAcq, waitFor, writeEvidence
+  SENSOR_S04, addL1, bindSensor, openApp, readDebug, screenshot, selectBoard, skipTutorial, startAcq, waitFor, writeEvidence
 } from './helpers';
 
 test('dual boards: isolation, recording across selection, rate change with recording, stop-all abort', async ({ page }) => {
@@ -81,7 +81,7 @@ test('dual boards: isolation, recording across selection, rate change with recor
   expect(state.boards[1]!.framesReceived).toBeGreaterThan(frames1);
 
   // Select the second board: target changes, both sessions keep running.
-  await page.getByTestId('board-card-' + b1.id).click();
+  await selectBoard(page, b1.id);
   await expect(page.getByTestId('target-picker')).toContainText(b1.label);
   await page.waitForTimeout(600);
   state = await readDebug(page);
@@ -91,7 +91,7 @@ test('dual boards: isolation, recording across selection, rate change with recor
   await screenshot(page, 'dual-05-second-board-heatmap');
 
   // Bind the 9×9 sample to the first board while its raw session is active: the new mapping stays pending.
-  await page.getByTestId('board-card-' + b0.id).click();
+  await selectBoard(page, b0.id);
   await bindSensor(page, SENSOR_S04, '合成样片 9×9 子集');
   await expect(page.getByTestId('binding-pending')).toBeVisible();
 
@@ -123,7 +123,7 @@ test('dual boards: isolation, recording across selection, rate change with recor
   }, 12_000);
   const recId = String(state.recordings.find((r) => r.status === 'recording')!.id);
   const recFramesBefore = Number(state.recordings.find((r) => r.id === recId)!.frameCount);
-  await page.getByTestId('board-card-' + b1.id).click();
+  await selectBoard(page, b1.id);
   await page.waitForTimeout(700);
   state = await readDebug(page);
   const recMid = state.recordings.find((r) => r.id === recId)!;
@@ -136,7 +136,7 @@ test('dual boards: isolation, recording across selection, rate change with recor
   expect(state.boards[1]!.sim!.stops).toBe(0);
 
   // Stop recording on board 0; choose "later" so it remains a browser-local draft; acquisition continues.
-  await page.getByTestId('board-card-' + b0.id).click();
+  await selectBoard(page, b0.id);
   await page.getByTestId('record-stop').click();
   await expect(page.getByTestId('record-stop-dialog')).toBeVisible();
   await page.getByTestId('record-stop-later').click();
@@ -164,7 +164,7 @@ test('dual boards: isolation, recording across selection, rate change with recor
   expect(state.boards[1]!.state).toBe('acquiring');
 
   // Stop board 1 only: board 0 keeps its sid and receives no extra STOP.
-  await page.getByTestId('board-card-' + b1.id).click();
+  await selectBoard(page, b1.id);
   await page.getByTestId('stop-board').click();
   await expect(page.getByTestId('status-state')).toHaveAttribute('data-board-state', 'idle', { timeout: 10_000 });
   state = await readDebug(page);
@@ -176,12 +176,12 @@ test('dual boards: isolation, recording across selection, rate change with recor
   await screenshot(page, 'dual-06-board1-stopped-board0-running');
 
   // Stop board 0 (no recording active), both idle.
-  await page.getByTestId('board-card-' + b0.id).click();
+  await selectBoard(page, b0.id);
   await page.getByTestId('stop-board').click();
   await expect(page.getByTestId('status-state')).toHaveAttribute('data-board-state', 'idle', { timeout: 10_000 });
 
   // ----- Rate change on board 0 while idle, then with a recording. -----
-  await page.getByTestId('board-card-' + b0.id).click();
+  await selectBoard(page, b0.id);
   await startAcq(page);
   state = await readDebug(page);
   const sidRateBefore = state.boards[0]!.sid!;
@@ -225,9 +225,9 @@ test('dual boards: isolation, recording across selection, rate change with recor
 
   // ----- Stop-all target-change abort + recording draft finalisation. -----
   // Start board 1 again and record on board 0.
-  await page.getByTestId('board-card-' + b1.id).click();
+  await selectBoard(page, b1.id);
   await startAcq(page);
-  await page.getByTestId('board-card-' + b0.id).click();
+  await selectBoard(page, b0.id);
   await page.getByTestId('record-start').click();
   await expect(page.getByTestId('record-stop')).toBeVisible();
   state = await waitFor(page, (s) => {
