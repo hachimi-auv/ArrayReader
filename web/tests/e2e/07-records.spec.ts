@@ -157,7 +157,8 @@ test('records: archive roundtrip, desktop recording import, drafts after reload,
   await page.getByTestId('draft-discard-' + draftId).click();
   await page.getByTestId('discard-confirm').click();
   await expect(page.getByTestId('discard-dialog')).toHaveCount(0);
-  state = await readDebug(page);
+  // The confirm dialog closes immediately while IndexedDB deletion is still async; wait for the list update.
+  state = await waitFor(page, (s) => !s.recordings.some((r) => r.id === draftId), 10_000);
   expect(state.recordings.map((r) => r.id)).not.toContain(draftId);
   await expect(page.getByTestId('draft-' + draftId)).toHaveCount(0);
 
@@ -167,7 +168,7 @@ test('records: archive roundtrip, desktop recording import, drafts after reload,
   await expect(page.getByTestId('discard-dialog')).toBeVisible();
   await page.getByTestId('discard-confirm').click();
   await expect(page.getByTestId('discard-dialog')).toHaveCount(0);
-  state = await readDebug(page);
+  state = await waitFor(page, (s) => !s.recordings.some((r) => r.id === desktopRec.id), 10_000);
   expect(state.recordings.map((r) => r.id)).not.toContain(desktopRec.id);
   await expect(page.getByTestId('record-' + desktopRec.id)).toHaveCount(0);
   expect(state.recordings.map((r) => r.id)).toContain(recId);
