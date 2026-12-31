@@ -4,7 +4,7 @@ English · [简体中文](CHANGELOG.zh-CN.md)
 
 ## 1.3.3 · 2026-12-31
 
-Windows x64 installer-boundary-01 fix release. The desktop app uses 1.3.3; the L1 V1-mini firmware remains the independently versioned 1.0.1 candidate. Protocol 1.0, the recording format, firmware update state machine, component catalog rules and firmware/component trust scopes are unchanged. Published 1.3.2 and earlier releases and assets are unchanged. The signed Stable catalog remains 1.3.2 (sequence 4); the 1.3.3 assets are directly downloadable, while the 1.3.3 Stable catalog (sequence 5) still awaits signing and switchover.
+Windows x64 installer-boundary-01 fix release. The desktop app uses 1.3.3; the L1 V1-mini firmware remains the independently versioned 1.0.1 candidate. Protocol 1.0, the recording format, firmware update state machine, component catalog rules and firmware/component trust scopes are unchanged. Published 1.3.2 and earlier releases and assets are unchanged. The signed Stable catalog now lists 1.3.3 (sequence 5, issued 2026-12-31T08:59:07Z, expires 2027-06-29T08:59:07Z); 1.3.3 online updates are enabled.
 
 ### Fixed
 
@@ -19,7 +19,7 @@ Windows x64 installer-boundary-01 fix release. The desktop app uses 1.3.3; the L
 - Installer boundary 01: 8 new regression cases plus 9 existing installer-related suites pass 66/66; installer static checks pass 83/83; the full `.iss` passes isolated ISCC syntax compilation. A real Inno Setup 6.7.3 + Restart Manager query probe reproduced the empty-target Out Of Range before the fix and observed 0/0/1/3 occupant counts (rc 0) and clean-exit zero rechecks after the fix.
 - Static and resource checks: 4,092 bilingual resource keys; 17 help entries and 17 English help pages; self-check 10/10 Chinese and 10/10 English at source, stage and extracted-package levels (six runs). The bilingual comment audit did not fully pass: 2,743/2,747 docstrings and 2,362/3,687 comment blocks are bilingual (pre-existing workbench 01 gap); no runtime effect and product assertions were not relaxed.
 - Package 1.3.3: installer 54,783,162 bytes (SHA-256 `317c932d859a2047d1150439af30614b675e03d2dfcf35afbb12a429f482e25f`), portable ZIP 78,042,404 bytes (SHA-256 `a3c5796043430db5a03f54e2e56318e52d778be9becce044aff05f5b51b9a2de`), package EXE 8,955,448 bytes (SHA-256 `607ea5badb296581bc97c8409cb283d7ba737078e83b05c5c3b593338b41297f`). The EXE reports `ArrayReader 1.3.3 (2026-12-31) protocol 1.0`; FileVersion 1.3.3.0; installer ProductVersion 1.3.3; both `NotSigned`; ZIP 375 entries, CRC all pass, `ArrayReader-1.3.3-win-x64/` prefix, stage/extracted match. Packaging-side release verification passed 52 checks; 1.3.2 and earlier release files (2,989) are unchanged; independent checks confirmed hashes, `SHA256SUMS.txt` 7/7, ZIP payload and unchanged files.
-- Release verification: host-v1.3.3 attachments were anonymously downloaded with matching sizes and SHA-256. The signed Stable catalog remains 1.3.2 (sequence 4); 1.3.3 online updates, sequence-5 signing/switch and a formal 1.3.2→1.3.3 preflight remain pending.
+- Release verification: host-v1.3.3 attachments were anonymously downloaded with matching sizes and SHA-256; the signed Stable catalog (sequence 5, 2,373 bytes, SHA-256 `5ccabbd52a2b47a620c1730db9186660a1de14be21029f40e76b5774bf515287`) was anonymously read back byte-identically and verified with the production key; formal preflight for a declared 1.3.2 target passed 72/72 checks for the installer and portable forms. The installed-client GUI prompt/download was not exercised.
 
 ### Not verified
 
