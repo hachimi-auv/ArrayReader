@@ -2,11 +2,11 @@
 
 > 静态、本地优先的浏览器工作台：无账号、无云端、无遥测、无后端。实验数据、样片档案、记录与设置默认只保存在当前浏览器。
 >
-> **发布状态**：当前是本地构建与本地预览版本，**尚未公开发布**，也没有可用的在线地址；请不要把它当作已上线服务。`web/` 包含完整源码、测试、合成夹具与文档，可按下方步骤构建和运行。
+> **发布状态**：已上线于 [ArrayReader Web](https://hachimi-auv.github.io/ArrayReader/)（GitHub Pages，2026-12-31 部署）。已用未登录的新浏览器配置完成匿名验收：HTTPS 首页与静态资源、刷新与本地数据保留、能力窗口、模拟采集、CSV 下载、样片档案导入导出、离线重开，以及受控缺失 Web Serial 时的降级；真实 Web Serial 实板、系统原生选择器、其他浏览器/操作系统、真实旧版升级/更新提示未实测。`web/` 包含完整源码、测试、合成夹具与文档，可按下方步骤本地构建和运行。
 
 ArrayReader Web 使用 Vue 3 + TypeScript + Vite 实现，与 ArrayReader 桌面版共享协议与数据格式（桌面参考基线读取于 2026-12-30，APP_VERSION 1.3.2），是桌面版的配套实现，而不是桌面应用的复制品。真实设备连接通过 Web Serial；缺少 Web Serial 时，模拟板、教程、样片档案、记录、回放与浏览器下载 CSV 仍可使用。
 
-> 许可与品牌：见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [LICENSE-Inter.txt](LICENSE-Inter.txt)。本网页项目未声明新的仓库级开源许可；SMIL/ArrayReader 品牌资产与主题来自同一项目桌面仓，公开再分发或第三方托管前需确认品牌许可或替换品牌图。
+> 许可与品牌：见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [LICENSE-Inter.txt](LICENSE-Inter.txt)。本网页项目未声明新的仓库级开源许可；SMIL/ArrayReader 品牌资产与主题来自同一项目桌面仓，所有者已确认可随网页版公开托管。
 
 完整操作说明见 [中文用户指南](docs/USER_GUIDE.zh-CN.md) 与 [English User Guide](docs/USER_GUIDE.en.md)。
 
@@ -171,6 +171,7 @@ web/
 | 环境 | 状态 |
 |---|---|
 | 桌面 Chrome（Playwright 驱动，headless） | 已自动化验证：核心采集与 CSV 下载、多板隔离、串口替身、记录/回放/导入、传感器库、适用性与冲突、窄屏与短屏、离线与更新门控、长跑与全宽分卷导出 |
+| 公网 GitHub Pages HTTPS（2026-12-31） | 已用未登录 Chrome 159 新配置匿名验收：首页/JS/CSS/manifest/sw 200、刷新与本地数据保留、能力窗口、模拟采集、真实 CSV 下载、样片导入导出、离线重开、受控无串口降级；真实 Web Serial 实板、系统原生选择器、其他 OS/浏览器与真实旧版升级未实测 |
 | 桌面 Chrome/Edge（人工操作） | 未逐项人工验证；自动化未使用真实 Web Serial 端口或系统原生文件选择器 |
 | Edge | 未单独运行；使用相同的 Chromium 能力探测路径 |
 | Firefox / Safari / macOS / Linux | 未测试；Web Serial/FSA 可能缺失，此时降级为模拟、记录、回放与浏览器下载 |
@@ -178,7 +179,7 @@ web/
 | 真实 L1/SIM 32×32 板卡、CH340X 驱动、真实 USB 枚举/合并、真实拔线/休眠/重新枚举 | 未测试；串口路径仅通过串口替身（真实 SimBoard 字节流）验证 |
 | 真实 Web Serial 权限弹窗、系统 COM 列表、原生保存/目录选择器 | 未测试；自动化使用串口替身与结构化 FSA 句柄模拟，浏览器下载为真实事件 |
 | 浏览器 Ctrl+加减号缩放 | 未自动化；应用内字号 90%–150% 与 520×360 短屏中英文 100/125/150% 已检查 |
-| 在线托管、HTTPS 线上地址、真实旧版升级 | 未提供；当前仅本地构建与本地预览，尚未公开发布 |
+| 在线托管、HTTPS 线上地址、真实旧版升级 | 已通过手动 GitHub Pages 工作流部署到 <https://hachimi-auv.github.io/ArrayReader/>；公网匿名验收通过。真实旧版升级与跨版本更新提示尚未验证；不启用 push 自动部署 |
 
 能力边界（与“帮助 → 浏览器与设备能力…”一致）：
 
@@ -198,7 +199,7 @@ web/
 3. **固定安装仅限当前浏览器**：配方保存在当前浏览器配置的 localStorage v2；未验证跨浏览器/跨机器/真实重启与硬件掉电；旧版/损坏/指纹或线序不符进入复核，不自动套用；存储失败显式报错并回滚，但浏览器完全拒绝存储时刷新后无法保证清除旧记录；软件无法检测无源阵列是否被换掉。
 4. **FSA 目录模式与 Worker 未接入**：CSV UI 只提供单文件“另存为 CSV…”与浏览器下载，不提供目录选择入口；单文件 FSA 遇多卷明确拒绝；CSV 导出在主线程执行，未使用 Web Worker，大表导出期间 UI 主线程仍会被长任务占用；单文件浏览器下载需在内存中组装整文件，低内存设备可能卡顿或失败。
 5. **没有 URL 深链路由**：应用为页签式单页；刷新会回到应用外壳/欢迎页，hash 不驱动视图切换；可分享具体页面的链接属于后续功能。
-6. **无在线托管/自动部署声明**：当前仅本地构建与本地预览，尚未公开发布，也没有在线地址；本文档不宣称任何在线站点、CI 或自动部署可用；真实旧版升级、CDN 缓存与公网匿名访问均未验证。
+6. **在线托管与部署范围**：站点通过手动 `workflow_dispatch` 工作流部署到 GitHub Pages，未启用 push 自动部署。公网匿名验收于 2026-12-31 通过；真实旧版升级、跨版本更新提示、CDN 缓存行为、真实 Web Serial 实板、系统原生选择器与其他浏览器/操作系统仍未验证。
 7. **桌面契约差异（未改桌面源码）**：网页为实现“显式排除必须阻止、未确认不得自动采用、未知身份不算已验证”独立落实判定；桌面 `validate_combo` 对修订级显式排除只给复核，不读取 `curve_compat` 快照与旧 `boards` 别名，不校验快照来源，对未确认 swipe 草稿返回 ok，且未对 `0x1` 做数字规范化。桌面可能允许网页阻止的旧档，或剥离部分未知扩展字段；桌面真实修复不在本项目范围。
 8. **样片档案的部分桌面能力无编辑入口**：R₀ 空载基线、逐线线阻、外部串联路径仅解析/展示/保留并导出，不提供录入、版本化、恢复或自动扣除；临时调零未接入 UI；压力使用曲线原始电阻与 PCHIP/linear 换算，无温度补偿模型，不自动扣线阻。
 9. **设备健康/范围**：健康对话框展示 INFO/STATUS/温度/计数；不提供固件刷新、桌面 EXE 更新、任意插件、云同步或固件中心。
@@ -234,11 +235,11 @@ npm run test:long   # 可选的 10 分钟 500 Hz 实时长跑
 
 - 依赖与许可清单见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；Inter 字体以 `@fontsource-variable/inter` 本地打包（OFL-1.1），许可文本为 [LICENSE-Inter.txt](LICENSE-Inter.txt)；uPlot（MIT）与 fflate（MIT）本地打包；Vue（MIT）为 UI 运行时。
 - 协议、R16 表、样片处理与 CSV/记录兼容性参照 ArrayReader 桌面源码实现；本网页项目是配套实现，不是桌面应用的复制品。教程文案与结构来自同一项目的桌面教程/i18n 资源，网页教程为改编的只读工作台视图。
-- 品牌与主题：SMIL/ArrayReader 品牌图、PWA 图标与 14 套主题来自同一项目桌面仓；在已检查的桌面文件中未见这些品牌标记的单独再分发许可。它们在项目内使用，但**公开再分发或第三方托管前必须确认品牌许可，或替换为自己的品牌资产**；移除/替换品牌图不影响功能。本网页项目未声明新的仓库级开源许可（`package.json` 为 `UNLICENSED`），不要假定可脱离项目与品牌上下文单独再分发；本文档不构成法律意见。
+- 品牌与主题：SMIL/ArrayReader 品牌图、PWA 图标与 14 套主题来自同一项目桌面仓；所有者已确认可随网页版源码、主题与品牌图形资产公开托管。该确认不改变本网页项目未声明新的仓库级开源许可（`package.json` 为 `UNLICENSED`）的状态，也不要假定可脱离项目与品牌上下文单独再分发；本文档不构成法律意见。
 
 ## 英文摘要 / English summary
 
-ArrayReader Web is a static, local-first Vue 3 + TypeScript + Vite workbench for browser-side array readout, built as a desktop-compatible companion (desktop reference baseline read 2026-12-30, APP_VERSION 1.3.2). It is **not yet publicly released** and has no online URL; run it locally. It has no accounts, backend, cloud storage or telemetry — experimental data, sensor profiles, recordings and settings stay in the browser.
+ArrayReader Web is a static, local-first Vue 3 + TypeScript + Vite workbench for browser-side array readout, built as a desktop-compatible companion (desktop reference baseline read 2026-12-30, APP_VERSION 1.3.2). It is deployed at <https://hachimi-auv.github.io/ArrayReader/> via a manual GitHub Pages workflow (2026-12-31) and passed anonymous verification in a fresh, logged-out Chrome context: HTTPS home and assets, refresh with local-data persistence, capabilities, simulation, real CSV download, sample-profile import/export, offline reopen and controlled serial-missing degradation. Real hardware/Web Serial, native file pickers, other browsers/OS and real old-to-new update prompts remain untested. It has no accounts, backend, cloud storage or telemetry — experimental data, sensor profiles, recordings and settings stay in the browser.
 
 It covers L1 V1-mini 12×12 and SIM 32×32 boards with simulator and Web Serial transports sharing one V1 protocol parser/state machine, traceable mapping provenance (declared combos, confirmed presets, manual editing, or explicit board-only resistance; never inferred from array size), multi-combo selection, board × combo applicability (allowed / needs-review / blocked) with separate restriction sources (`board_models` vs legacy `boards`; current revision `compat` vs `curve_compat` snapshot), unconfirmed swipe drafts, fixed installs with reconnect Keep/Change/board-only, frozen-snapshot recording/replay, a unified CSV export wizard with real browser downloads or File System Access saving, a sensor library with desktop JSON interchange, backup/restore, 14 themes, zh/en i18n, and a PWA app shell with offline support and user-gated updates. Applicability, fixed restore, reconnect Keep and start guards re-evaluate the current library, so library-side revision drift is caught.
 
@@ -246,4 +247,4 @@ The browser capability window (Help → Browser & device capabilities…) probes
 
 Quick start from `web/`: `npm ci`, `npm run dev`, `npm run typecheck`, `npm test`, `npm run test:perf`, `npm run test:e2e`, `npm run test:long`, `npm run build`, `npm run preview`. Node.js 22–24 and npm ≥10 are required; the default production base is `/ArrayReader/` (override with `VITE_BASE`). All tests and fixtures are self-contained under `tests/` (synthetic data); evidence output defaults to the ignored local directory `web/test-results/local-acceptance/` and can be redirected with `ARRAYREADER_ACCEPTANCE_DIR`, but evidence is not shipped in the repository.
 
-Known limits: no real hardware/serial validation (stand-in evidence only); native file pickers untested; gesture-recognition wiring assistant not delivered; FSA directory mode and Web Workers are not wired into the UI; fixed installs are browser-local; no URL deep-link routing; the web deliberately differs from the desktop `validate_combo` on revision-level exclusions, `curve_compat` snapshots, legacy `boards`, unconfirmed swipe drafts and hex normalization; no online hosting, CI or deployment is claimed. Licences and brand caveats are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSE-Inter.txt](LICENSE-Inter.txt): confirm permission for the SMIL/ArrayReader brand assets (or replace them) before public redistribution; the web project declares no new repository-wide OSS licence.
+Known limits: no real hardware/serial validation (stand-in evidence only); native file pickers untested; gesture-recognition wiring assistant not delivered; FSA directory mode and Web Workers are not wired into the UI; fixed installs are browser-local; no URL deep-link routing; the web deliberately differs from the desktop `validate_combo` on revision-level exclusions, `curve_compat` snapshots, legacy `boards`, unconfirmed swipe drafts and hex normalization; deployment is a manual GitHub Pages workflow (no push auto-deploy), with public anonymous verification completed 2026-12-31, while real old-to-new upgrades, CDN cache behaviour and other browsers/OS remain untested. Licences and brand notes are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSE-Inter.txt](LICENSE-Inter.txt): the owner confirmed permission to host the SMIL/ArrayReader brand assets with the web source/theme; the web project declares no new repository-wide OSS licence.

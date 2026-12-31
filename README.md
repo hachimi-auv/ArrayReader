@@ -6,6 +6,14 @@ English · [简体中文](README.zh-CN.md)
 
 ![ArrayReader main window: rounded lavender workbench with a 12 × 12 resistance heatmap, shared timeline and selected-point inspector (simulated data)](docs/images/arrayreader-main-en-US.png)
 
+## Open in browser
+
+[Open ArrayReader Web](https://hachimi-auv.github.io/ArrayReader/) — a browser workbench for simulated and Web Serial array readout. No installation or account is required: choose a simulated board or connect a local readout board, view heatmaps, reuse sensor profiles, save records and download CSV.
+
+- Recommended: a current desktop version of Chrome or Edge on Windows. Connecting a real board needs Web Serial in a secure context (the HTTPS site or localhost); choose the serial port manually in the browser prompt on first connection. Browsers without Web Serial can still use simulated boards, profiles, replay and CSV export.
+- Experimental data, sensor profiles and recordings stay in this browser by default. The web app has no account, telemetry or backend and does not upload your data. Clearing site data or switching browser/device does not carry local items over; export anything you need to keep.
+- Long acquisitions, firmware work and desktop-only features are best handled by the desktop app. Desktop downloads and manuals remain available in [Download](#download) and [Documentation](#documentation).
+
 ## Download
 
 The current release is **ArrayReader 1.3.2** (Windows x64, 2026-12-30). The previous 1.3.1 release remains available unchanged. Go to [all releases](https://github.com/hachimi-auv/ArrayReader/releases) or [the latest release](https://github.com/hachimi-auv/ArrayReader/releases/latest).

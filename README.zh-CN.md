@@ -6,6 +6,14 @@
 
 ![ArrayReader 主窗口：圆角 HRS 薰衣草主题工作台，含 12 × 12 电阻热图、共享时间轴与选中点检查器（模拟数据）](docs/images/arrayreader-main-zh-CN.png)
 
+## 在线使用
+
+[打开 ArrayReader 网页版](https://hachimi-auv.github.io/ArrayReader/)——在电脑浏览器中使用模拟板或 Web Serial 连接本地读出板的工作台，无需安装桌面版或注册账号：可选择模拟板或连接本地读出板、查看热图、复用传感器档案、保存记录并下载 CSV。
+
+- 建议使用 Windows 桌面版 Chrome 或 Edge。连接真实板卡需要安全上下文（HTTPS 站点或 localhost）下的 Web Serial；首次连接时请在浏览器提示中手动选择串口。浏览器不支持 Web Serial 时，仍可使用模拟板、档案、回放和 CSV 导出。
+- 实验数据、传感器档案与记录默认保存在本机浏览器；网页版不需要账号，没有遥测或后端，也不会上传您的数据。清除站点数据或更换浏览器/设备不会带走本地内容；需要保留的内容请及时导出。
+- 长时间采集、固件操作和桌面版专属功能建议继续使用桌面版；桌面版下载与手册仍见[下载](#下载)和[文档](#文档)。
+
 ## 下载
 
 当前发布为 **ArrayReader 1.3.2**（Windows x64，2026-12-30）。旧 1.3.1 发布保持原样。见[全部发布](https://github.com/hachimi-auv/ArrayReader/releases)或[最新发布](https://github.com/hachimi-auv/ArrayReader/releases/latest)。
