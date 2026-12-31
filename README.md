@@ -2,6 +2,12 @@
 
 English · [简体中文](README.zh-CN.md)
 
+<p align="center">
+  <a href="https://hachimi-auv.github.io/ArrayReader/">
+    <img src="docs/images/arrayreader-web-button-en.png" alt="Open ArrayReader Web in your browser" width="340">
+  </a>
+</p>
+
 **ArrayReader** reads passive resistive sensor arrays and shows them as a live heatmap on Windows. The board reports resistance (R16); the desktop app can convert resistance to pressure when a matching sensor calibration curve is supplied. It is built around the **L1 V1-mini 12 × 12** readout board and also has offline SIM profiles for development.
 
 ![ArrayReader main window: rounded lavender workbench with a 12 × 12 resistance heatmap, shared timeline and selected-point inspector (simulated data)](docs/images/arrayreader-main-en-US.png)

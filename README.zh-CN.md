@@ -2,6 +2,12 @@
 
 [English](README.md) · 简体中文
 
+<p align="center">
+  <a href="https://hachimi-auv.github.io/ArrayReader/">
+    <img src="docs/images/arrayreader-web-button-zh-CN.png" alt="打开 ArrayReader 网页版" width="340">
+  </a>
+</p>
+
 **ArrayReader** 用于读取无源电阻传感器阵列，并在 Windows 上实时显示为电阻热图。板卡输出电阻（R16）；当提供与传感器匹配的标定曲线时，上位机可由电阻估算压力。项目以 **L1 V1-mini 12 × 12** 读出板为目标，也提供用于开发的离线 SIM 配置。
 
 ![ArrayReader 主窗口：圆角 HRS 薰衣草主题工作台，含 12 × 12 电阻热图、共享时间轴与选中点检查器（模拟数据）](docs/images/arrayreader-main-zh-CN.png)
