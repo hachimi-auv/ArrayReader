@@ -21,9 +21,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QBrush, QColor, QPainter, QPalette, QPen
 from PySide6.QtWidgets import (
-    QApplication, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout, QWidget,
+    QApplication, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from .. import i18n as _i18n
@@ -99,11 +100,401 @@ def _phase_text(phase: str) -> str:
     return _t("未知阶段", "Unknown phase") if key else ""
 
 
-class UpdateActivityStrip(QFrame):
-    """ZH: 非中断底栏：后台下载进度/取消/展开详情，完成后显示“更新已下载：安装/稍后/打开位置”。
-    EN: Non-interrupting bottom strip: background progress/cancel/expandable details, then the “Update downloaded: Install/Later/Open location” prompt.
+# ---------------------------------------------------------------------------
+# Status-bar task item and non-modal details panel | ZH: 状态栏任务项与非模态详情层
+# ---------------------------------------------------------------------------
+def _qcolor(value: Any, fallback: str = "#0078D4") -> QColor:
+    "ZH: 安全解析颜色；无效时回退。 EN: Parse a colour safely with fallback."
+    c = QColor(str(value or fallback))
+    return c if c.isValid() else QColor(fallback)
 
- 该控件始终作为主窗口的子控件显示（非独立窗口、非模态），显示时不激活窗口也不抢占键盘焦点。"""
+
+class _StatusProgressLine(QWidget):
+    """ZH: 自绘 3px 状态栏进度/活动线，继承主题色，绝不使用系统进度框。
+    EN: Custom-painted 3px status-bar progress/activity line; inherits theme colours and never uses a system progress widget."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("updateActivityProgressLine")
+        self.setFixedHeight(3)
+        self.setFixedWidth(76)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.setFocusPolicy(Qt.NoFocus)
+        self._value = 0
+        self._indeterminate = False
+        self._tone = "accent"
+        self._colors: dict = {}
+        self._phase = 0.0
+        self._timer = QTimer(self)
+        self._timer.setInterval(60)
+        self._timer.timeout.connect(self._advance)
+
+    def value(self) -> int:
+        "ZH: 兼容旧进度值语义（0–1000）。 EN: Compatibility progress value (0–1000)."
+        return int(self._value)
+
+    def minimum(self) -> int:
+        return 0
+
+    def maximum(self) -> int:
+        return 1000
+
+    def is_indeterminate(self) -> bool:
+        return bool(self._indeterminate)
+
+    def set_colors(self, colors) -> None:
+        self._colors = dict(colors or {})
+        self.update()
+
+    def set_state(self, progress, *, indeterminate: bool = False, tone: str = "accent") -> None:
+        try:
+            pct = 0 if progress is None else max(0, min(100, int(progress)))
+        except Exception:
+            pct = 0
+        self._value = int(pct * 10)
+        self._indeterminate = bool(indeterminate)
+        self._tone = str(tone or "accent")
+        if self._indeterminate and self.isVisible():
+            if not self._timer.isActive():
+                self._timer.start()
+        else:
+            self._timer.stop()
+        self.update()
+
+    def _advance(self) -> None:
+        self._phase = (self._phase + 0.055) % 1.0
+        self.update()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._indeterminate and not self._timer.isActive():
+            self._timer.start()
+
+    def hideEvent(self, event):
+        self._timer.stop()
+        super().hideEvent(event)
+
+    def _tone_color(self) -> QColor:
+        c = self._colors or {}
+        mapping = {
+            "accent": ("accent", "#0078D4"),
+            "ok": ("ok", "#2E7D32"),
+            "warn": ("warn", "#B26A00"),
+            "error": ("error", "#C62828"),
+            "weak": ("weak", "#777777"),
+        }
+        key, fallback = mapping.get(self._tone, mapping["accent"])
+        return _qcolor(c.get(key), fallback)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        try:
+            p.setRenderHint(QPainter.Antialiasing, True)
+            w = float(max(1, self.width()))
+            h = float(max(1, self.height()))
+            c = self._colors or {}
+            track = _qcolor(c.get("border") or c.get("weak"), "#999999")
+            track.setAlpha(120)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QBrush(track))
+            p.drawRoundedRect(QRectF(0.0, 0.0, w, h), h / 2.0, h / 2.0)
+            fill = self._tone_color()
+            if self._indeterminate:
+                seg = max(16.0, w * 0.34)
+                x = -seg + (w + seg) * self._phase
+                x0 = max(0.0, x)
+                x1 = min(w, x + seg)
+                if x1 > x0:
+                    p.setBrush(QBrush(fill))
+                    p.drawRoundedRect(QRectF(x0, 0.0, x1 - x0, h), h / 2.0, h / 2.0)
+            else:
+                ratio = max(0.0, min(1.0, self._value / 1000.0))
+                fw = w * ratio
+                if fw > 0:
+                    p.setBrush(QBrush(fill))
+                    p.drawRoundedRect(QRectF(0.0, 0.0, max(fw, min(2.0, w)), h), h / 2.0, h / 2.0)
+        finally:
+            p.end()
+
+
+class _UpdateTaskSlot(QWidget):
+    "ZH: 状态栏中更新入口的单一占位（任务项或 sb_update 二选一）。 EN: Single status-bar slot for the update entry (either the task item or sb_update)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("sb_update_task")
+        self.setAttribute(Qt.WA_StyledBackground, False)
+        self.setAutoFillBackground(False)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
+
+
+class _StatusTaskItem(QPushButton):
+    """ZH: VS Code 风格状态栏更新任务项：紧凑文案 + 自绘进度线；Tab 聚焦、Enter/Space/单击打开详情、右键取消入口。
+    EN: VS Code-style status-bar update task item: compact copy + custom progress line; Tab focus, Enter/Space/click opens details, right-click exposes cancel."""
+
+    def __init__(self, strip):
+        super().__init__("")
+        self._strip = strip
+        self._view: dict = {}
+        self._status: dict = {}
+        self._density = "normal"
+        self._context_menu = None
+        self.setObjectName("updateActivityTask")
+        self.setFlat(True)
+        self.setAutoDefault(False)
+        self.setDefault(False)
+        self.setFocusPolicy(Qt.TabFocus)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.setStyleSheet("padding:0;")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(7, 0, 7, 0)
+        lay.setSpacing(6)
+        self.lbl_text = QLabel("")
+        self.lbl_text.setObjectName("updateActivityText")
+        self.lbl_text.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.lbl_text.setFocusPolicy(Qt.NoFocus)
+        self.lbl_text.setStyleSheet("padding:0;background:transparent;border:0;")
+        lay.addWidget(self.lbl_text, 0, Qt.AlignVCenter)
+        self.progress_line = _StatusProgressLine(self)
+        self.progress_line.hide()
+        lay.addWidget(self.progress_line, 0, Qt.AlignVCenter)
+        self.clicked.connect(self._strip._on_status_clicked)
+
+    def set_density(self, mode: str) -> None:
+        mode = mode if mode in ("normal", "compact", "minimal") else "normal"
+        if mode == self._density:
+            return
+        self._density = mode
+        self._apply_status()
+
+    def set_view(self, view: dict, status: dict) -> None:
+        self._view = dict(view or {})
+        self._status = dict(status or {})
+        self._apply_status()
+
+    def _apply_status(self) -> None:
+        s = self._status or {}
+        mode = self._density
+        key = "text_minimal" if mode == "minimal" else ("text_compact" if mode == "compact" else "text_full")
+        text = str(s.get(key) or s.get("icon") or "•")
+        self.lbl_text.setText(text)
+        self.lbl_text.setVisible(bool(text))
+        summary = str(s.get("summary") or text)
+        detail = str(s.get("detail") or "")
+        acc = str(s.get("accessible") or summary)
+        tip = str(s.get("tooltip") or (summary + ("\n" + detail if detail else "")))
+        self.setToolTip(tip)
+        self.setAccessibleName(acc)
+        self.setAccessibleDescription(detail or summary)
+        show_line = bool(s.get("show_line")) and mode == "normal" and (s.get("progress") is not None or bool(s.get("indeterminate")))
+        self.progress_line.setVisible(show_line)
+        if show_line:
+            self.progress_line.set_state(s.get("progress"), indeterminate=bool(s.get("indeterminate")), tone=str(s.get("tone") or "accent"))
+        else:
+            self.progress_line.set_state(None, indeterminate=False, tone=str(s.get("tone") or "accent"))
+        hint = self.sizeHint()
+        self.setFixedSize(hint.width(), hint.height())
+        self.updateGeometry()
+        self.update()
+
+    def sizeHint(self) -> QSize:
+        fm = self.lbl_text.fontMetrics()
+        text = self.lbl_text.text() or "•"
+        h = max(22, fm.height() + 6)
+        if self._density == "minimal":
+            return QSize(max(24, fm.horizontalAdvance(text) + 16), h)
+        if self._density == "compact":
+            return QSize(max(40, fm.horizontalAdvance(text) + 18), h)
+        show_line = bool(self._status.get("show_line"))
+        tw = fm.horizontalAdvance(text)
+        w = tw + 14 + (82 if show_line else 0)
+        return QSize(max(96, w), h)
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() in (QEvent.FontChange, QEvent.StyleChange, QEvent.PaletteChange):
+            self.updateGeometry()
+            self.update()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if not self.hasFocus():
+            return
+        p = QPainter(self)
+        try:
+            accent = _qcolor(self._strip.theme_color("accent"), "#0078D4")
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(accent, 1))
+            p.drawRoundedRect(self.rect().adjusted(1, 1, -2, -2), 3, 3)
+        finally:
+            p.end()
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            self.click()
+            event.accept()
+            return
+        if event.key() == Qt.Key_Escape:
+            self._strip.request_close_details()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def contextMenuEvent(self, event):
+        menu = self.build_context_menu()
+        if menu is None:
+            return
+        self._context_menu = menu
+        menu.popup(event.globalPos())
+
+    def build_context_menu(self):
+        view = self._view or {}
+        if not view:
+            return None
+        labels = view.get("labels") or {}
+        strip = self._strip
+        menu = QMenu(self)
+        menu.setObjectName("updateTaskContextMenu")
+
+        def add(text, sig, enabled=True):
+            act = menu.addAction(str(text))
+            act.setEnabled(bool(enabled))
+            act.triggered.connect(lambda checked=False, s=sig: s.emit())
+            return act
+
+        details_open = bool(view.get("details_visible"))
+        add(labels.get("details_collapse" if details_open else "details") or _t("详情", "Details"), strip.details_clicked)
+        add(labels.get("open_window") or _t("打开更新窗口", "Open update window"), strip.open_window_clicked)
+        if view.get("show_cancel"):
+            menu.addSeparator()
+            add(labels.get("cancel") or _t("取消下载", "Cancel download"), strip.cancel_clicked, view.get("cancel_enabled", True))
+        if view.get("show_retry"):
+            add(labels.get("retry") or _t("重试下载", "Retry download"), strip.retry_clicked, view.get("retry_enabled", True))
+        if view.get("show_install") or view.get("show_later") or view.get("show_open"):
+            menu.addSeparator()
+            if view.get("show_install"):
+                add(labels.get("install") or _t("安装", "Install"), strip.install_clicked)
+            if view.get("show_later"):
+                add(labels.get("later") or _t("稍后", "Later"), strip.later_clicked)
+            if view.get("show_open"):
+                add(labels.get("open") or _t("打开位置", "Open location"), strip.open_folder_clicked)
+        if view.get("show_dismiss"):
+            menu.addSeparator()
+            add(labels.get("dismiss") or _t("关闭", "Dismiss"), strip.dismiss_clicked)
+        return menu
+
+
+class _UpdateDetailsPanel(QFrame):
+    """ZH: 非模态更新详情层：与状态栏任务项共用同一快照；关闭不取消任务、不弹模态框、不抢焦点。
+    EN: Non-modal update details panel sharing the task snapshot with the status-bar item; closing never cancels the task, opens no modal and steals no focus."""
+
+    close_requested = Signal()
+
+    def __init__(self, host):
+        super().__init__(host)
+        self._host = host
+        self.setObjectName("updateTaskDetails")
+        self.setWindowModality(Qt.NonModal)
+        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setFrameShape(QFrame.NoFrame)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(12, 10, 12, 10)
+        outer.setSpacing(8)
+        header = QHBoxLayout()
+        header.setContentsMargins(0, 0, 0, 0)
+        header.setSpacing(6)
+        self.lbl_icon = QLabel("")
+        self.lbl_icon.setObjectName("updateActivityIcon")
+        self.lbl_icon.setFocusPolicy(Qt.NoFocus)
+        self.lbl_icon.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        header.addWidget(self.lbl_icon, 0, Qt.AlignVCenter)
+        self.lbl_summary = QLabel("")
+        self.lbl_summary.setObjectName("updateActivitySummary")
+        self.lbl_summary.setWordWrap(True)
+        self.lbl_summary.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.lbl_summary.setFocusPolicy(Qt.NoFocus)
+        header.addWidget(self.lbl_summary, 1)
+        self.btn_close = QPushButton("✕")
+        self.btn_close.setObjectName("updateActivityClose")
+        self.btn_close.setFlat(True)
+        self.btn_close.setAutoDefault(False)
+        self.btn_close.setDefault(False)
+        self.btn_close.setFocusPolicy(Qt.TabFocus)
+        self.btn_close.setFixedSize(22, 22)
+        self.btn_close.setCursor(Qt.PointingHandCursor)
+        header.addWidget(self.btn_close, 0, Qt.AlignTop)
+        outer.addLayout(header)
+        self.lbl_detail = QLabel("")
+        self.lbl_detail.setObjectName("updateActivityDetailText")
+        self.lbl_detail.setWordWrap(True)
+        self.lbl_detail.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.lbl_detail.setFocusPolicy(Qt.NoFocus)
+        outer.addWidget(self.lbl_detail)
+        actions = QHBoxLayout()
+        actions.setContentsMargins(0, 0, 0, 0)
+        actions.setSpacing(6)
+        self.btn_open_folder = self._make_button("open_folder")
+        self.btn_open_window = self._make_button("open_window")
+        actions.addWidget(self.btn_open_folder)
+        actions.addWidget(self.btn_open_window)
+        actions.addStretch(1)
+        self.btn_later = self._make_button("later")
+        self.btn_install = self._make_button("install", primary=True)
+        self.btn_cancel = self._make_button("cancel")
+        self.btn_retry = self._make_button("retry")
+        self.btn_dismiss = self._make_button("dismiss")
+        for btn in (self.btn_later, self.btn_install, self.btn_cancel, self.btn_retry, self.btn_dismiss):
+            actions.addWidget(btn)
+            btn.setVisible(False)
+        outer.addLayout(actions)
+        self.setVisible(False)
+
+    def _make_button(self, name: str, *, primary: bool = False) -> QPushButton:
+        btn = QPushButton("")
+        btn.setObjectName("primary" if primary else ("updateActivityBtn_" + name))
+        btn.setAutoDefault(False)
+        btn.setDefault(False)
+        btn.setFocusPolicy(Qt.TabFocus)
+        btn.setVisible(False)
+        return btn
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape:
+            self.close_requested.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def apply_theme(self, colors) -> None:
+        c = dict(colors or {})
+        bg = str(c.get("panel") or c.get("bg") or "#FFFFFF")
+        border = str(c.get("border") or "#CCCCCC")
+        text = str(c.get("text") or "#222222")
+        weak = str(c.get("weak") or "#777777")
+        selected = str(c.get("selected") or c.get("panel") or "#EEEEEE")
+        accent = str(c.get("accent") or "#0078D4")
+        self.setStyleSheet(
+            "QFrame#updateTaskDetails{background:%s;border:1px solid %s;border-radius:6px;}"
+            "QFrame#updateTaskDetails QLabel{background:transparent;border:0;color:%s;}"
+            "QFrame#updateTaskDetails QLabel#updateActivitySummary{font-weight:600;font-size:13px;color:%s;}"
+            "QFrame#updateTaskDetails QLabel#updateActivityDetailText{font-size:12px;color:%s;}"
+            "QFrame#updateTaskDetails QLabel#updateActivityIcon{font-weight:600;color:%s;}"
+            "QPushButton#updateActivityClose{border:0;background:transparent;color:%s;padding:0;min-height:0;}"
+            "QPushButton#updateActivityClose:hover{background:%s;color:%s;}"
+            "QPushButton#updateActivityClose:focus{border:1px solid %s;}"
+            % (bg, border, text, text, weak, accent, weak, selected, text, accent)
+        )
+
+
+class UpdateActivityStrip(QWidget):
+    """ZH: 状态栏后台更新任务控制器：拥有嵌入状态栏的紧凑任务项、行内取消与非模态详情层；不再悬浮/覆盖主窗口底部。
+    EN: Controller for the status-bar background update task: owns the compact task item embedded in the status bar, inline cancel and non-modal details panel; never floats over the host."""
+
     install_clicked = Signal()
     later_clicked = Signal()
     open_folder_clicked = Signal()
@@ -111,119 +502,323 @@ class UpdateActivityStrip(QFrame):
     retry_clicked = Signal()
     dismiss_clicked = Signal()
     details_clicked = Signal()
+    details_closed = Signal()
+    open_window_clicked = Signal()
 
     def __init__(self, host: QWidget):
         super().__init__(host)
         self._host = host
         self._view: dict = {}
+        self._active = False
+        self._density = "normal"
+        self._last_colors: dict = {}
+        self._notified_active = False
         self.setObjectName("updateActivityStrip")
-        self.setFrameShape(QFrame.StyledPanel)
-        self.setFrameShadow(QFrame.Raised)
-        self.setAutoFillBackground(True)
         self.setWindowModality(Qt.NonModal)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
-        self.setAttribute(Qt.WA_StyledBackground, True)
         self.setFocusPolicy(Qt.NoFocus)
+        self.setAttribute(Qt.WA_StyledBackground, False)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.setAutoFillBackground(False)
+        # ZH: 独立使用时控制器只作为不可见容器，保证子任务项可见可点；生产主窗口会把任务槽嵌入状态栏。 EN: Standalone controller is an invisible 1×1 container so the child task slot is visible/clickable; the production main window embeds the slot in the status bar.
+        self.setFixedSize(1, 1)
+        self.slot = _UpdateTaskSlot(self)
+        self.status_item = _StatusTaskItem(self)
+        self.inline_cancel = QPushButton("✕")
+        self.inline_cancel.setObjectName("updateActivityCancelInline")
+        self.inline_cancel.setFlat(True)
+        self.inline_cancel.setAutoDefault(False)
+        self.inline_cancel.setDefault(False)
+        self.inline_cancel.setFocusPolicy(Qt.TabFocus)
+        self.inline_cancel.setFixedSize(18, 18)
+        self.inline_cancel.setCursor(Qt.PointingHandCursor)
+        self.inline_cancel.setStyleSheet("padding:0;")
+        self.inline_cancel.clicked.connect(lambda checked=False: self.cancel_clicked.emit())
+        lay = QHBoxLayout(self.slot)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(1)
+        lay.addWidget(self.status_item, 0, Qt.AlignVCenter)
+        lay.addWidget(self.inline_cancel, 0, Qt.AlignVCenter)
+        self.inline_cancel.hide()
+        self.slot.hide()
+        self.details_panel = _UpdateDetailsPanel(host)
+        self.details_panel.btn_install.clicked.connect(lambda: self.install_clicked.emit())
+        self.details_panel.btn_later.clicked.connect(lambda: self.later_clicked.emit())
+        self.details_panel.btn_open_folder.clicked.connect(lambda: self.open_folder_clicked.emit())
+        self.details_panel.btn_cancel.clicked.connect(lambda: self.cancel_clicked.emit())
+        self.details_panel.btn_retry.clicked.connect(lambda: self.retry_clicked.emit())
+        self.details_panel.btn_dismiss.clicked.connect(lambda: self.dismiss_clicked.emit())
+        self.details_panel.btn_open_window.clicked.connect(lambda: self.open_window_clicked.emit())
+        self.details_panel.btn_close.clicked.connect(self._on_close_requested)
+        self.details_panel.close_requested.connect(self._on_close_requested)
+        self._sync_theme()
+        self._apply_density()
         try:
-            self.setPalette(host.palette())
+            host.installEventFilter(self)
         except Exception:
             pass
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(12, 9, 12, 9)
-        outer.setSpacing(6)
-        top = QHBoxLayout()
-        top.setContentsMargins(0, 0, 0, 0)
-        top.setSpacing(8)
-        self.lbl_summary = QLabel("")
-        self.lbl_summary.setObjectName("updateActivitySummary")
-        self.lbl_summary.setWordWrap(True)
-        self.lbl_summary.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.lbl_summary.setFocusPolicy(Qt.NoFocus)
-        top.addWidget(self.lbl_summary, 1)
-        self.progress_bar = QProgressBar()
-        self.progress_bar.setRange(0, 1000)
-        self.progress_bar.setValue(0)
-        self.progress_bar.setTextVisible(False)
-        self.progress_bar.setFixedHeight(8)
-        self.progress_bar.setMinimumWidth(96)
-        self.progress_bar.setMaximumWidth(150)
-        self.progress_bar.setFocusPolicy(Qt.NoFocus)
-        self.progress_bar.setVisible(False)
-        top.addWidget(self.progress_bar, 0, Qt.AlignVCenter)
-        self.btn_details = self._make_button("details", self.details_clicked)
-        top.addWidget(self.btn_details)
-        outer.addLayout(top)
-        self.details_panel = QWidget(self)
-        self.details_panel.setObjectName("updateActivityDetails")
-        dl = QVBoxLayout(self.details_panel)
-        dl.setContentsMargins(0, 0, 0, 0)
-        dl.setSpacing(2)
-        self.lbl_detail = QLabel("")
-        self.lbl_detail.setObjectName("updateActivityDetailText")
-        self.lbl_detail.setWordWrap(True)
-        self.lbl_detail.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.lbl_detail.setFocusPolicy(Qt.NoFocus)
-        dl.addWidget(self.lbl_detail)
-        self.details_panel.setVisible(False)
-        outer.addWidget(self.details_panel)
-        actions = QHBoxLayout()
-        actions.setContentsMargins(0, 0, 0, 0)
-        actions.setSpacing(6)
-        actions.addStretch(1)
-        self.btn_open_folder = self._make_button("open_folder", self.open_folder_clicked)
-        self.btn_later = self._make_button("later", self.later_clicked)
-        self.btn_install = self._make_button("install", self.install_clicked, primary=True)
-        self.btn_cancel = self._make_button("cancel", self.cancel_clicked)
-        self.btn_retry = self._make_button("retry", self.retry_clicked)
-        self.btn_dismiss = self._make_button("dismiss", self.dismiss_clicked)
-        for btn in (self.btn_open_folder, self.btn_later, self.btn_install,
-                    self.btn_cancel, self.btn_retry, self.btn_dismiss):
-            actions.addWidget(btn)
-            btn.setVisible(False)
-        outer.addLayout(actions)
-        self.setFocusPolicy(Qt.NoFocus)
-        self.hide()
 
-    def _make_button(self, name: str, signal, *, primary: bool = False) -> QPushButton:
-        "ZH: 创建不抢焦点/非默认按钮并连接信号。 EN: Create a non-focused, non-default button wired to a signal."
-        btn = QPushButton("")
-        btn.setObjectName("primary" if primary else ("updateActivityBtn_" + name))
-        btn.setAutoDefault(False)
-        btn.setDefault(False)
-        btn.setFocusPolicy(Qt.TabFocus)
-        btn.setVisible(False)
-        btn.clicked.connect(lambda: signal.emit())
-        return btn
+    # ---- legacy attribute facade -----------------------------------------
+    @property
+    def lbl_summary(self):
+        return self.details_panel.lbl_summary
 
-    def is_non_modal(self) -> bool:
-        "ZH: 语义检查：本提示条不是模态窗口。 EN: Semantic check: this strip is never a modal window."
-        return bool(self.windowModality() == Qt.NonModal and not self.isWindow())
+    @property
+    def lbl_detail(self):
+        return self.details_panel.lbl_detail
+
+    @property
+    def progress_bar(self):
+        return self.status_item.progress_line
+
+    @property
+    def btn_details(self):
+        return self.status_item
+
+    @property
+    def btn_install(self):
+        return self.details_panel.btn_install
+
+    @property
+    def btn_later(self):
+        return self.details_panel.btn_later
+
+    @property
+    def btn_open_folder(self):
+        return self.details_panel.btn_open_folder
+
+    @property
+    def btn_cancel(self):
+        return self.inline_cancel
+
+    @property
+    def details_cancel_btn(self):
+        return self.details_panel.btn_cancel
+
+    @property
+    def btn_retry(self):
+        return self.details_panel.btn_retry
+
+    @property
+    def btn_dismiss(self):
+        return self.details_panel.btn_dismiss
+
+    @property
+    def btn_open_window(self):
+        return self.details_panel.btn_open_window
+
+    @property
+    def btn_close(self):
+        return self.details_panel.btn_close
+
+    # ---- embedding / visibility -----------------------------------------
+    def attach_to_layout(self, layout, index: int = 1):
+        "ZH: 将任务项挂到状态栏布局（与 sb_update 同一槽位）；不重建任务或协调器。 EN: Embed the task slot into the status-bar layout (same slot as sb_update); never rebuilds the task or coordinator."
+        self._statusbar_layout = layout
+        parent = layout.parentWidget() if layout is not None else self._host
+        if parent is not None and self.slot.parentWidget() is not parent:
+            self.slot.setParent(parent)
+        if layout is not None and layout.indexOf(self.slot) < 0:
+            layout.insertWidget(max(0, int(index)), self.slot)
+        self.slot.setVisible(bool(self._active))
+        if self._active:
+            self._notified_active = None
+            self._notify_host_active(True)
+        return self.slot
+
+    def is_active(self) -> bool:
+        return bool(self._active)
+
+    def isVisible(self) -> bool:
+        try:
+            return bool(self.slot is not None and self.slot.isVisible())
+        except Exception:
+            return False
+
+    def show(self) -> None:
+        self._active = True
+        try:
+            if self.slot.parentWidget() is self:
+                QWidget.setVisible(self, True)
+            self.slot.setVisible(True)
+        except Exception:
+            pass
+        self._sync_inline_cancel()
+        self._notify_host_active(True)
+
+    def hide(self) -> None:
+        was = bool(self._active)
+        self._active = False
+        try:
+            self.details_panel.hide()
+        except Exception:
+            pass
+        try:
+            self.slot.hide()
+        except Exception:
+            pass
+        if was:
+            self._notify_host_active(False)
+
+    def setVisible(self, visible: bool) -> None:
+        if visible:
+            self.show()
+        else:
+            self.hide()
+
+    def detach(self) -> None:
+        try:
+            self.details_panel.hide()
+        except Exception:
+            pass
+        try:
+            self._host.removeEventFilter(self)
+        except Exception:
+            pass
+
+    def _notify_host_active(self, active: bool) -> None:
+        active = bool(active)
+        if self._notified_active == active:
+            return
+        self._notified_active = active
+        fn = getattr(self._host, "_set_update_task_active", None)
+        if callable(fn):
+            try:
+                fn(active)
+            except Exception:
+                pass
+
+    # ---- theme / density -------------------------------------------------
+    def theme_colors(self) -> dict:
+        c = getattr(self._host, "colors", None)
+        out = dict(c) if isinstance(c, dict) and c else {}
+        try:
+            pal = self.palette()
+            if "accent" not in out:
+                out["accent"] = pal.color(QPalette.Highlight).name()
+            if "text" not in out:
+                out["text"] = pal.color(QPalette.WindowText).name()
+            if "panel" not in out:
+                out["panel"] = pal.color(QPalette.Window).name()
+            if "border" not in out:
+                out["border"] = pal.color(QPalette.Mid).name()
+        except Exception:
+            pass
+        return out
+
+    def theme_color(self, key: str, fallback: str = "") -> str:
+        return str(self.theme_colors().get(key) or fallback)
+
+    def _sync_theme(self) -> None:
+        colors = self.theme_colors()
+        self._last_colors = dict(colors)
+        self.details_panel.apply_theme(colors)
+        self.status_item.progress_line.set_colors(colors)
+
+    def _apply_theme_if_needed(self) -> None:
+        colors = self.theme_colors()
+        if colors != self._last_colors:
+            self._sync_theme()
+        else:
+            self.status_item.progress_line.set_colors(colors)
+
+    def _density_for_width(self, width) -> str:
+        try:
+            w = int(width or 0)
+        except Exception:
+            w = 0
+        if w >= 880:
+            return "normal"
+        if w >= 600:
+            return "compact"
+        return "minimal"
+
+    def _apply_density(self, width=None) -> None:
+        if width is None:
+            try:
+                width = self._host.width()
+            except Exception:
+                width = 0
+        self._density = self._density_for_width(width)
+        self.status_item.set_density(self._density)
+        self._sync_inline_cancel()
+
+    def apply_density(self, width=None) -> None:
+        self._apply_density(width)
+
+    def _sync_inline_cancel(self) -> None:
+        view = self._view or {}
+        show = bool(self._active and view.get("show_cancel") and self._density == "normal")
+        try:
+            self.inline_cancel.setVisible(show)
+            if show:
+                self.inline_cancel.setEnabled(bool(view.get("cancel_enabled", True)))
+                label = _t("取消后台下载", "Cancel background download")
+                self.inline_cancel.setAccessibleName(label)
+                self.inline_cancel.setToolTip(label)
+            self.slot.updateGeometry()
+        except Exception:
+            pass
+
+    # ---- rendering -------------------------------------------------------
+    def _fallback_status(self, view: dict) -> dict:
+        state = str(view.get("state") or "")
+        summary = str(view.get("summary") or "")
+        detail = str(view.get("detail") or "")
+        progress = view.get("progress")
+        if state == "ready":
+            icon, tone, full, compact, minimal = "↑", "ok", summary, _t("↑ 可安装", "↑ Ready"), "↑"
+        elif state == "failed":
+            icon, tone, full, compact, minimal = "!", "error", summary, _t("! 失败", "! Failed"), "!"
+        elif state == "cancelled":
+            icon, tone, full, compact, minimal = "×", "weak", summary, _t("× 已取消", "× Cancelled"), "×"
+        elif state == "deferred":
+            icon, tone, full, compact, minimal = "⏸", "warn", summary, _t("⏸ 等待", "⏸ Waiting"), "⏸"
+        elif progress is not None:
+            icon, tone = "↓", "accent"
+            pct = max(0, min(100, int(progress)))
+            ver = str(view.get("version") or view.get("target_version") or "")
+            full = ("%s %s %d%%" % (icon, ver, pct)).strip()
+            compact = "%s %d%%" % (icon, pct)
+            minimal = icon
+        else:
+            icon, tone = "⟳", "accent"
+            full = summary or _t("⟳ 正在检查更新…", "⟳ Checking…")
+            compact, minimal = full, icon
+        return {"icon": icon, "tone": tone, "text_full": full, "text_compact": compact, "text_minimal": minimal,
+                "accessible": summary or full, "summary": summary, "detail": detail,
+                "tooltip": (summary + ("\n" + detail if detail else "")).strip(),
+                "progress": progress, "indeterminate": bool(view.get("indeterminate", False)), "show_line": progress is not None or bool(view.get("indeterminate", False))}
 
     def render(self, view: dict) -> None:
-        "ZH: 用协调器提供的快照渲染文本、进度与按钮；不主动显示/激活/抢焦点。 EN: Render text, progress and buttons from the coordinator snapshot; never shows/activates/steals focus itself."
+        "ZH: 用同一任务快照渲染状态栏任务项与详情层；不主动显示详情、不激活窗口、不抢焦点。 EN: Render both the status-bar task item and details panel from one task snapshot; never auto-opens details, activates the window or steals focus."
         self._view = dict(view or {})
-        labels = self._view.get("labels") or {}
-        self.lbl_summary.setText(str(self._view.get("summary") or ""))
-        self.lbl_summary.setAccessibleName(str(self._view.get("summary") or ""))
-        self.lbl_detail.setText(str(self._view.get("detail") or ""))
-        progress = self._view.get("progress")
-        if progress is None:
-            self.progress_bar.setVisible(False)
-        else:
-            try:
-                pct = max(0, min(100, int(progress)))
-            except Exception:
-                pct = 0
-            self.progress_bar.setValue(int(pct * 10))
-            self.progress_bar.setVisible(True)
-            self.progress_bar.setAccessibleName(str(self._view.get("summary") or ""))
-            self.progress_bar.setAccessibleDescription(str(self._view.get("detail") or ""))
-        show_details = bool(self._view.get("show_details"))
-        details_open = bool(self._view.get("details_open"))
-        self.btn_details.setVisible(show_details)
-        self.btn_details.setText(str(labels.get("details_collapse" if details_open else "details") or _t("详情", "Details")))
-        self.btn_details.setAccessibleName(self.btn_details.text())
-        self.details_panel.setVisible(bool(show_details and details_open))
+        self._apply_theme_if_needed()
+        self._apply_density()
+        status = dict(self._view.get("status") or {})
+        if not status:
+            status = self._fallback_status(self._view)
+        self.status_item.set_view(self._view, status)
+        self._sync_inline_cancel()
+        self._render_details(self._view)
+        try:
+            self.slot.updateGeometry()
+        except Exception:
+            pass
+
+    def _render_details(self, view: dict) -> None:
+        panel = self.details_panel
+        labels = view.get("labels") or {}
+        status = view.get("status") or {}
+        summary = str(view.get("summary") or "")
+        detail = str(view.get("detail") or "")
+        panel.lbl_summary.setText(summary)
+        panel.lbl_detail.setText(detail)
+        icon = str(status.get("icon") or "")
+        panel.lbl_icon.setText(icon)
+        panel.lbl_icon.setVisible(bool(icon))
+        panel.setAccessibleName(summary)
+        panel.setAccessibleDescription(detail)
         mapping = (
             ("btn_install", "show_install", "install"),
             ("btn_later", "show_later", "later"),
@@ -231,38 +826,124 @@ class UpdateActivityStrip(QFrame):
             ("btn_cancel", "show_cancel", "cancel"),
             ("btn_retry", "show_retry", "retry"),
             ("btn_dismiss", "show_dismiss", "dismiss"),
+            ("btn_open_window", "show_open_window", "open_window"),
         )
         for attr, flag, label_key in mapping:
-            btn = getattr(self, attr)
-            visible = bool(self._view.get(flag))
+            btn = getattr(panel, attr)
+            visible = bool(view.get(flag))
+            if attr == "btn_open_window" and "show_open_window" not in view:
+                visible = True
             btn.setVisible(visible)
             if visible:
                 text = str(labels.get(label_key) or "")
                 if text:
                     btn.setText(text)
                     btn.setAccessibleName(text)
-        self.btn_cancel.setEnabled(bool(self._view.get("cancel_enabled", True)))
-        self.btn_retry.setEnabled(bool(self._view.get("retry_enabled", True)))
-        self.adjustSize()
-        self.place()
+                    btn.setToolTip(text)
+        panel.btn_cancel.setEnabled(bool(view.get("cancel_enabled", True)))
+        panel.btn_retry.setEnabled(bool(view.get("retry_enabled", True)))
+        close_label = str(labels.get("close_details") or _t("关闭详情", "Close details"))
+        panel.btn_close.setAccessibleName(close_label)
+        panel.btn_close.setToolTip(close_label)
+        details_visible = bool(view.get("details_visible", bool(view.get("details_open") or view.get("prompt_visible"))))
+        if details_visible:
+            panel.setVisible(True)
+            self._position_details()
+            try:
+                panel.raise_()
+            except Exception:
+                pass
+            self._wire_tab_order()
+        else:
+            panel.hide()
 
-    def place(self) -> None:
-        "ZH: 将提示条贴靠主窗口底部中央，保持在窗口内。 EN: Anchor the strip at the bottom centre of the host window, clamped inside it."
+    def _wire_tab_order(self) -> None:
+        try:
+            chain = [self.status_item]
+            if self.inline_cancel.isVisible():
+                chain.append(self.inline_cancel)
+            panel = self.details_panel
+            for btn in (panel.btn_open_folder, panel.btn_open_window, panel.btn_later, panel.btn_install,
+                        panel.btn_cancel, panel.btn_retry, panel.btn_dismiss, panel.btn_close):
+                if btn.isVisible():
+                    chain.append(btn)
+            for a, b in zip(chain, chain[1:]):
+                QWidget.setTabOrder(a, b)
+        except Exception:
+            pass
+
+    def _position_details(self) -> None:
+        "ZH: 将详情层锚定在状态栏上方右侧（不再底部居中覆盖）；窗口内钳制。 EN: Anchor the details panel at bottom-right above the status bar (never bottom-centre overlay); clamp inside the host."
         host = self._host
-        if host is None:
+        panel = getattr(self, "details_panel", None)
+        if host is None or panel is None:
             return
         try:
             hw = max(1, int(host.width()))
             hh = max(1, int(host.height()))
-            width = max(280, min(660, hw - 24))
-            self.setFixedWidth(width)
-            self.adjustSize()
-            height = max(1, int(self.sizeHint().height()))
-            x = max(8, (hw - width) // 2)
-            y = max(8, hh - height - 16)
-            self.move(x, y)
+            w = max(300, min(460, hw - 24))
+            panel.setFixedWidth(w)
+            panel.adjustSize()
+            h = max(120, int(panel.sizeHint().height()))
+            h = min(h, max(120, hh - 60))
+            sb = getattr(host, "statusbar", None)
+            if sb is not None and sb.isVisible():
+                top = int(sb.mapTo(host, QPoint(0, 0)).y())
+                bottom = top - 8
+            else:
+                bottom = hh - 8
+            y = max(8, min(bottom - h, hh - h - 8))
+            x = max(8, hw - w - 12)
+            panel.setGeometry(x, y, w, h)
         except Exception:
             pass
+
+    def place(self) -> None:
+        "ZH: 兼容入口：仅重排详情层位置，不再把任务条悬浮在底部中央。 EN: Compatibility entry: repositions the details panel only; never floats a strip at the bottom centre."
+        self._position_details()
+
+    # ---- UI callbacks ----------------------------------------------------
+    def _on_status_clicked(self) -> None:
+        self.details_clicked.emit()
+
+    def _on_close_requested(self) -> None:
+        try:
+            self.details_panel.hide()
+        except Exception:
+            pass
+        self.details_closed.emit()
+
+    def request_close_details(self) -> None:
+        self._on_close_requested()
+
+    def current_view(self) -> dict:
+        return dict(self._view)
+
+    def current_summary(self) -> str:
+        return str(self._view.get("summary") or "")
+
+    def build_context_menu(self):
+        return self.status_item.build_context_menu()
+
+    def is_non_modal(self) -> bool:
+        "ZH: 语义检查：状态栏任务项与详情层均非模态、非独立窗口。 EN: Semantic check: both task item and details panel are non-modal and never separate windows."
+        return bool(self.windowModality() == Qt.NonModal and not self.isWindow()
+                    and self.details_panel.windowModality() == Qt.NonModal and not self.details_panel.isWindow())
+
+    def eventFilter(self, obj, event):
+        "ZH: 宿主尺寸变化时仅重排已打开的详情层；不再重排悬浮任务条。 EN: Reposition only the open details panel when the host resizes; never re-anchor a floating strip."
+        try:
+            if obj is self._host and event.type() in (QEvent.Resize, QEvent.Show, QEvent.Move):
+                if self._active:
+                    self._apply_density()
+                try:
+                    if self.details_panel.isVisible():
+                        QTimer.singleShot(0, self._position_details)
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        return super().eventFilter(obj, event)
 
 
 class BackgroundUpdateCoordinator(QObject):
@@ -297,6 +978,13 @@ class BackgroundUpdateCoordinator(QObject):
         self._path = ""
         self._prompt_shown = False
         self._details_open = False
+        self._handoff_notice = None
+        self._prompt_dismissed = False
+        self._prompt_auto_shown = False
+        self._cancelled_at = 0.0
+        self._last_version = ""
+        self._last_download_info: dict = {}
+        self._last_view: Optional[dict] = None
         self._starts = 0
         self._failed_identity: Any = None
         self._cancelled_identity: Any = None
@@ -313,10 +1001,8 @@ class BackgroundUpdateCoordinator(QObject):
         self._strip.retry_clicked.connect(self._on_retry_clicked)
         self._strip.dismiss_clicked.connect(self._on_dismiss_clicked)
         self._strip.details_clicked.connect(self._on_details_clicked)
-        try:
-            host.installEventFilter(self)
-        except Exception:
-            pass
+        self._strip.details_closed.connect(self._on_details_closed)
+        self._strip.open_window_clicked.connect(self._on_open_window_clicked)
         self._timer = QTimer(self)
         self._timer.setInterval(max(10, int(timer_interval_ms)))
         self._timer.timeout.connect(self._on_timer)
@@ -578,6 +1264,7 @@ class BackgroundUpdateCoordinator(QObject):
                     pass
                 thread = dl.get("thread")
             self._state = "closed"
+            self._handoff_notice = None
             self._prompt_shown = False
             self._auto_pending = False
             self._policy_invalidate("background_shutdown")
@@ -586,7 +1273,7 @@ class BackgroundUpdateCoordinator(QObject):
             except Exception:
                 pass
             try:
-                self.host.removeEventFilter(self)
+                self._strip.detach()
             except Exception:
                 pass
         if thread is not None and thread.is_alive():
@@ -645,9 +1332,11 @@ class BackgroundUpdateCoordinator(QObject):
             "auto_pending": bool(self._auto_pending),
             "deferred_reason": self._deferred_reason,
             "prompt_shown": bool(self._prompt_shown),
-            "details_open": bool(self._details_open),
+            "prompt_visible": bool(self._prompt_visible_locked()),
+            "prompt_dismissed": bool(self._prompt_dismissed),
+            "details_open": bool(self._details_visible_locked() or (getattr(self._strip, "details_panel", None) is not None and self._strip.details_panel.isVisible())),
             "started_count": int(self._starts),
-            "target_version": str((self._pending_target or {}).get("version") or plan.get("version") or ""),
+            "target_version": str((self._pending_target or {}).get("version") or plan.get("version") or self._last_version or ""),
             "progress": int(dl.get("progress", 0) or 0),
             "received": int(dl.get("received", 0) or 0),
             "total": int(dl.get("total", 0) or 0),
@@ -661,8 +1350,25 @@ class BackgroundUpdateCoordinator(QObject):
             "ticket_current": ticket_current,
             "policy_generation": int(self._current_context().get("policy_generation", -1)) if self._current_context() else -1,
             "strip_visible": bool(self._strip.isVisible()),
+            "status_item_visible": bool(getattr(self._strip, "status_item", None) is not None and self._strip.status_item.isVisible()),
+            "strip_active": bool(self._strip.is_active()),
             "strip_parent_is_host": bool(self._strip.parentWidget() is self.host),
+            "strip_parent_is_statusbar": bool(getattr(getattr(self.host, "statusbar", None), "isAncestorOf", lambda _w: False)(self._strip)),
+            "status_item_parent_is_statusbar": bool(getattr(getattr(self.host, "statusbar", None), "isAncestorOf", lambda _w: False)(getattr(self._strip, "status_item", None))),
             "strip_modal": bool(self._strip.windowModality() != Qt.NonModal),
+            "details_panel_visible": bool(getattr(getattr(self._strip, "details_panel", None), "isVisible", lambda: False)()),
+            "status_text": str(((self._last_view or {}).get("status") or {}).get("text_full") or ""),
+            "status_text_compact": str(((self._last_view or {}).get("status") or {}).get("text_compact") or ""),
+            "status_text_minimal": str(((self._last_view or {}).get("status") or {}).get("text_minimal") or ""),
+            "status_accessible": str(((self._last_view or {}).get("status") or {}).get("accessible") or ""),
+            "status_icon": str(((self._last_view or {}).get("status") or {}).get("icon") or ""),
+            "status_tone": str(((self._last_view or {}).get("status") or {}).get("tone") or ""),
+            "status_mode": str(getattr(self._strip, "_density", "")),
+            "indeterminate": bool(((self._last_view or {}).get("status") or {}).get("indeterminate", False)),
+            "total_known": bool(int(dl.get("total", 0) or 0) > 0),
+            "version": str((self._last_view or {}).get("version") or plan.get("version") or self._last_version or ""),
+            "handoff_state": str(getattr(self.host, "_update_handoff_state", "") or ""),
+            "handoff_notice": str(getattr(self.host, "_update_handoff_notice_text", "") or ""),
             "active_modal": bool(modal),
             "guard": self._guard,
             "shutdown": bool(self._shutdown),
@@ -698,6 +1404,14 @@ class BackgroundUpdateCoordinator(QObject):
                     self._state = "verifying" if str(dl.get("phase") or "") in ("verifying", "cached", "verified") else "downloading"
                 return
             self._consume_worker_result_locked(dl)
+            return
+        if self._state == "cancelled":
+            # ZH: 取消态保留数秒供辨认与重试，然后自动回到空闲；不自动重试。 EN: Keep the cancelled status item briefly for recognition/retry, then return to idle automatically; never auto-retry.
+            if self._cancelled_at and (time.monotonic() - self._cancelled_at) > 5.0:
+                self._state = "idle"
+                self._details_open = False
+                self._prompt_shown = False
+                self._cancelled_at = 0.0
             return
         if self._state in ("ready", "prompt_pending", "later"):
             if not self._ready_context_valid_locked():
@@ -877,7 +1591,13 @@ class BackgroundUpdateCoordinator(QObject):
         }
         self._download = dl
         self._state = "downloading"
+        self._handoff_notice = None
         self._details_open = False
+        self._prompt_dismissed = False
+        self._prompt_auto_shown = False
+        self._cancelled_at = 0.0
+        self._last_version = str(target.get("version") or "")
+        self._last_download_info = {}
         self._starts += 1
         self._auto_pending = False
         self._pending_target = None
@@ -963,6 +1683,12 @@ class BackgroundUpdateCoordinator(QObject):
     def _consume_worker_result_locked(self, dl: dict) -> None:
         if dl is not self._download:
             return
+        try:
+            self._last_download_info = {"received": int(dl.get("received", 0) or 0),
+                                        "total": int(dl.get("total", 0) or 0),
+                                        "rate_bps": float(dl.get("rate_bps", 0.0) or 0.0)}
+        except Exception:
+            self._last_download_info = {}
         self._download = None
         if dl.get("invalidated"):
             self._cleanup_download_file_locked(dl)
@@ -979,6 +1705,7 @@ class BackgroundUpdateCoordinator(QObject):
             if code == "cancelled" or dl.get("cancel_requested"):
                 self._state = "cancelled"
                 self._cancelled_identity = dl.get("context")
+                self._cancelled_at = time.monotonic()
                 self._error = ""
                 self._error_code = ""
             elif code in INVALIDATING_PLAN_CODES:
@@ -1036,6 +1763,10 @@ class BackgroundUpdateCoordinator(QObject):
         self._path = str(plan.get("installer_path") or dl.get("path") or "")
         self._state = "ready"
         self._prompt_shown = False
+        self._prompt_dismissed = False
+        self._prompt_auto_shown = False
+        self._cancelled_at = 0.0
+        self._last_version = version
         self._auto_pending = False
         self._error = ""
         self._error_code = ""
@@ -1070,6 +1801,8 @@ class BackgroundUpdateCoordinator(QObject):
         self._pending_target = None
         self._pending_context = None
         self._prompt_shown = False
+        self._details_open = False
+        self._handoff_notice = None
         self._state = "invalidated"
 
     def _invalidate_ready_locked(self, reason: str) -> None:
@@ -1083,10 +1816,15 @@ class BackgroundUpdateCoordinator(QObject):
         self._pending_target = None
         self._pending_context = None
         self._prompt_shown = False
+        self._details_open = False
+        self._handoff_notice = None
         self._state = "invalidated"
 
     def _handle_guard_locked(self, guard: str) -> None:
         if self._state == "installing":
+            return
+        if self._handoff_notice is not None:
+            # ZH: 主窗口驱动的复用/待确认提示不受退出守卫重置；守卫结束后继续保留直到宿主清除或关闭。 EN: Host-driven reuse/pending notices survive guard resets until the host clears them or closes.
             return
         self._guard = guard
         if self._download is not None and self._download.get("running"):
@@ -1096,6 +1834,7 @@ class BackgroundUpdateCoordinator(QObject):
             self._armed = False
             self._check_consumed = True
             self._state = "idle"
+            self._details_open = False
             return
         if self._state == "deferred":
             self._auto_pending = False
@@ -1110,6 +1849,7 @@ class BackgroundUpdateCoordinator(QObject):
             self._plan = None
             self._plan_identity = ""
             self._prompt_shown = False
+            self._details_open = False
             self._state = "later"
             return
 
@@ -1129,20 +1869,64 @@ class BackgroundUpdateCoordinator(QObject):
                 prompted.add(ident)
         self._ticket = None
         self._prompt_shown = False
+        self._prompt_dismissed = True
+        self._details_open = False
         self._auto_pending = False
         self._state = "later"
 
     # ---- UI actions -------------------------------------------------------
+    def _prompt_visible_locked(self) -> bool:
+        "ZH: 校验成功且策略允许时的一次性“立即安装/稍后”提示是否应显示（用户关闭后不再自动弹出）。 EN: Whether the one-time verified Install now/Later prompt should be visible (never auto-reopens after the user closes it)."
+        return bool(self._state == "ready" and self._prompt_shown and not self._prompt_dismissed)
+
+    def _details_visible_locked(self) -> bool:
+        "ZH: 详情层可见 = 用户主动打开或一次性完成提示；两者都绑定同一任务。 EN: Details are visible when opened by the user or by the one-time ready prompt; both bind to the same task."
+        return bool(self._details_open or self._prompt_visible_locked())
+
     def _on_details_clicked(self) -> None:
+        "ZH: 单击/键盘/右键打开或关闭详情；关闭只隐藏详情，不取消下载或安装。 EN: Mouse/keyboard/context opens or closes details; closing only hides details and never cancels the download or install."
         with self._lock:
-            self._details_open = not self._details_open
+            if self._details_visible_locked():
+                self._details_open = False
+                self._prompt_dismissed = True
+            else:
+                self._details_open = True
+                self._prompt_dismissed = False
             self._render_locked()
+
+    def _on_details_closed(self) -> None:
+        "ZH: 关闭详情层：只清显示标志并抑制本次完成提示再次自动弹出；不取消任务、不改状态机。 EN: Details closed: only clear visibility and suppress re-showing this completion prompt; never cancels the task or changes the state machine."
+        with self._lock:
+            self._details_open = False
+            if self._state in ("ready", "prompt_pending", "later"):
+                self._prompt_dismissed = True
+            self._render_locked()
+
+    def _on_open_window_clicked(self) -> None:
+        "ZH: 从详情进入既有软件更新窗口；先关闭详情，任务保持原状。 EN: Enter the existing Software Updates dialog from details; close details first and leave the task unchanged."
+        with self._lock:
+            self._details_open = False
+            if self._handoff_notice is not None and str((self._handoff_notice or {}).get("state") or "") not in ("confirming", "confirming_slow", "withdrawing", "withdrawing_slow"):
+                self._handoff_notice = None
+            if self._state in ("ready", "prompt_pending"):
+                self._prompt_dismissed = True
+            self._render_locked()
+        fn = getattr(self.host, "_open_software_updates", None)
+        if callable(fn):
+            try:
+                fn()
+            except Exception as exc:
+                with self._lock:
+                    self._last_error = type(exc).__name__ + ": " + str(exc)
 
     def _on_later_clicked(self) -> None:
         with self._lock:
             if self._state not in ("ready", "prompt_pending", "later"):
                 return
             self._mark_later_locked()
+            self._details_open = False
+            self._prompt_dismissed = True
+            self._render_locked()
 
     def _on_open_folder_clicked(self) -> None:
         with self._lock:
@@ -1161,6 +1945,23 @@ class BackgroundUpdateCoordinator(QObject):
 
     def _on_cancel_clicked(self) -> None:
         with self._lock:
+            hn = self._handoff_notice or {}
+            if hn and str(hn.get("state") or "") in ("confirming", "confirming_slow"):
+                fn = getattr(self.host, "_cancel_pending_handoff", None)
+                if callable(fn):
+                    try:
+                        fn(reason="user_cancel")
+                    except Exception as exc:
+                        self._last_error = type(exc).__name__ + ": " + str(exc)
+                return
+            if hn and str(hn.get("state") or "") in ("withdrawing", "withdrawing_slow"):
+                fn = getattr(self.host, "_recheck_pending_handoff", None)
+                if callable(fn):
+                    try:
+                        fn()
+                    except Exception as exc:
+                        self._last_error = type(exc).__name__ + ": " + str(exc)
+                return
             dl = self._download
             if dl is not None and dl.get("running"):
                 dl["cancel_requested"] = True
@@ -1168,6 +1969,7 @@ class BackgroundUpdateCoordinator(QObject):
                     dl["cancel"].set()
                 except Exception:
                     pass
+                self._render_locked()
                 return
             if self._state == "deferred":
                 self._auto_pending = False
@@ -1175,21 +1977,40 @@ class BackgroundUpdateCoordinator(QObject):
                 self._pending_target = None
                 self._pending_context = None
                 self._invalidate_plan_policy("user_cancelled")
+                self._cancelled_at = time.monotonic()
                 self._state = "cancelled"
+                self._render_locked()
                 return
 
     def _on_retry_clicked(self) -> None:
         with self._lock:
+            hn = self._handoff_notice or {}
+            if hn:
+                state = str(hn.get("state") or "")
+                fn_name = "_recheck_pending_handoff" if state in ("confirming", "confirming_slow", "withdrawing", "withdrawing_slow") else "_retry_handoff_notice"
+                fn = getattr(self.host, fn_name, None)
+                if callable(fn):
+                    try:
+                        fn()
+                    except Exception as exc:
+                        self._last_error = type(exc).__name__ + ": " + str(exc)
+                return
             if self._state not in ("failed", "cancelled"):
                 return
             if self._guard_reason():
                 return
+            self._error = ""
+            self._error_code = ""
+            self._cancelled_at = 0.0
+            self._details_open = False
             if not self._auto_allowed_now():
                 self._state = "idle"
+                self._render_locked()
                 return
             target = self._target_now()
             if target is None or not self._is_installer_target(target):
                 self._state = "idle"
+                self._render_locked()
                 return
             busy = self._busy_state()
             plan = self._policy().auto_download_plan(busy)
@@ -1199,17 +2020,34 @@ class BackgroundUpdateCoordinator(QObject):
                 self._pending_context = self._current_context()
                 self._deferred_reason = plan.reason_code
                 self._state = "deferred"
+                self._render_locked()
                 return
             if not plan.allowed:
                 self._state = "idle"
+                self._render_locked()
                 return
             self._start_download_locked(target)
+            self._render_locked()
 
     def _on_dismiss_clicked(self) -> None:
         with self._lock:
+            if self._handoff_notice is not None:
+                # ZH: 撤回未确认时不允许用“关闭”隐藏保护提示；确认后由宿主显示已取消/失败并清除。 EN: While withdrawal is unconfirmed, Dismiss must not hide the protective notice; after confirmation the host shows cancelled/failed and clears it.
+                if str((self._handoff_notice or {}).get("state") or "") in ("withdrawing", "withdrawing_slow"):
+                    return
+                self._handoff_notice = None
+                self._details_open = False
+                self._render_locked()
+                return
             if self._state in ("failed", "cancelled"):
                 self._state = "idle"
                 self._prompt_shown = False
+                self._prompt_dismissed = False
+                self._details_open = False
+                self._error = ""
+                self._error_code = ""
+                self._cancelled_at = 0.0
+                self._render_locked()
 
     def _on_install_clicked(self) -> None:
         with self._lock:
@@ -1264,7 +2102,9 @@ class BackgroundUpdateCoordinator(QObject):
                 return
             self._state = "installing"
             self._prompt_shown = False
-            self._strip.hide()
+            self._prompt_dismissed = True
+            self._details_open = False
+            self._render_locked()
         choice = "later"
         try:
             choice = str(confirm(None, fresh, manual=False) or "later")
@@ -1287,24 +2127,28 @@ class BackgroundUpdateCoordinator(QObject):
                     self._invalidate_plan_policy("background_install_started")
                     self._state = "installing"
                     self._prompt_shown = False
+                    self._details_open = False
                 else:
                     self._plan = fresh
                     self._path = str(fresh.get("installer_path") or self._path or "")
                     self._ticket = None
                     self._state = "later"
                     self._prompt_shown = False
+                    self._prompt_dismissed = True
+                    # ZH: 交接被保护/不确定时主窗口保留本地化 blocked 说明；在状态栏详情中展示，不拼英文异常，也不丢已下载计划。 EN: On protected/uncertain handoff the host keeps a localised blocked notice; show it in status/details without raw English or discarding the verified plan.
+                    self._details_open = bool(str(getattr(self.host, "_update_handoff_state", "") or "") == "blocked" or getattr(self, "_handoff_notice", None) is not None)
                     if ident:
                         prompted = getattr(self.host, "_update_prompted_identities", None)
                         if isinstance(prompted, set):
                             prompted.add(ident)
-                self._strip.hide()
+                self._render_locked()
             return
         with self._lock:
             self._plan = fresh
             self._path = str(fresh.get("installer_path") or self._path or "")
             self._ready_context = self._current_context()
             self._mark_later_locked()
-            self._strip.hide()
+            self._render_locked()
 
     def _verify_plan_fresh(self, plan: dict) -> dict:
         fn = getattr(self.host, "_verify_update_plan", None)
@@ -1322,16 +2166,24 @@ class BackgroundUpdateCoordinator(QObject):
                 pass
 
     # ---- rendering --------------------------------------------------------
+
     def _labels_locked(self) -> dict:
         return {
             "details": _t("详情", "Details"),
             "details_collapse": _t("收起", "Collapse"),
+            "close_details": _t("关闭详情", "Close details"),
             "install": _t("安装", "Install"),
             "later": _t("稍后", "Later"),
             "open": _t("打开位置", "Open location"),
+            "open_window": _t("打开更新窗口", "Open update window"),
             "cancel": _tr_or("ui.update.cancel", "取消下载", "Cancel download"),
             "retry": _tr_or("ui.update.retry", "重试下载", "Retry download"),
             "dismiss": _t("关闭", "Dismiss"),
+            "checking": _t("检查更新…", "Checking for updates…"),
+            "cancelled": _t("已取消下载", "Download cancelled"),
+            "installing": _t("正在交接安装", "Handing off to installer"),
+            "blocked": _tr_or("ui.update.handoff.blocked_chip", "更新交接受阻", "Update handoff blocked"),
+            "close_keeps": _t("关闭详情不会取消后台任务。", "Closing details does not cancel the background task."),
         }
 
     def _phase_label_locked(self, phase: str) -> str:
@@ -1341,12 +2193,14 @@ class BackgroundUpdateCoordinator(QObject):
         version = str(dl.get("version") or "")
         received = int(dl.get("received", 0) or 0)
         total = int(dl.get("total", 0) or 0)
-        pct = int(dl.get("progress", 0) or 0)
+        pct = int(round(received * 100.0 / total)) if total > 0 else 0
         rate = float(dl.get("rate_bps", 0.0) or 0.0)
         phase = str(dl.get("phase") or "")
-        lines = [
-            "%s %s / %s · %d%%" % (_t("已收", "Received"), format_bytes(received), format_bytes(total) if total > 0 else "—", pct),
-        ]
+        if total > 0:
+            first = "%s %s / %s · %d%%" % (_t("已收", "Received"), format_bytes(received), format_bytes(total), pct)
+        else:
+            first = "%s %s / — · %s" % (_t("已收", "Received"), format_bytes(received), _t("总量未知", "total unknown"))
+        lines = [first]
         rate_txt = format_rate(rate)
         if rate_txt:
             lines.append("%s %s" % (_t("速度", "Speed"), rate_txt))
@@ -1356,74 +2210,299 @@ class BackgroundUpdateCoordinator(QObject):
             lines.append("%s %s" % (_t("文件", "File"), fname))
         else:
             lines.append("%s %s" % (_t("文件", "File"), _t("下载缓存目录", "download cache folder")))
-        return "\n".join(lines)
+        lines.append(str(self._labels_locked().get("close_keeps") or ""))
+        return "\n".join([x for x in lines if x])
+
+    def _status_dict(self, summary: str, detail: str, icon: str, tone: str, full: str, compact: str,
+                     minimal: str, *, progress=None, indeterminate: bool = False, show_line: bool = False) -> dict:
+        tooltip = (summary + ("\n" + detail if detail else "")).strip()
+        return {
+            "icon": icon, "tone": tone, "text_full": full, "text_compact": compact, "text_minimal": minimal,
+            "accessible": summary or full, "summary": summary, "detail": detail, "tooltip": tooltip,
+            "progress": progress, "indeterminate": bool(indeterminate),
+            "show_line": bool(show_line and (progress is not None or indeterminate)),
+        }
+
+    def _plan_detail_locked(self, plan=None) -> str:
+        plan = plan if isinstance(plan, dict) and plan else (self._plan or {})
+        version = str(plan.get("version") or "")
+        filename = str(plan.get("filename") or Path(str(plan.get("installer_path") or self._path or "")).name)
+        info = self._last_download_info or {}
+        lines = []
+        if version:
+            lines.append("%s %s" % (_t("目标版本", "Target version"), version))
+        if info:
+            rec = int(info.get("received", 0) or 0)
+            total = int(info.get("total", 0) or 0)
+            if total > 0:
+                lines.append("%s %s / %s" % (_t("已下载", "Downloaded"), format_bytes(rec), format_bytes(total)))
+            elif rec > 0:
+                lines.append("%s %s" % (_t("已下载", "Downloaded"), format_bytes(rec)))
+            rate_txt = format_rate(info.get("rate_bps", 0.0))
+            if rate_txt:
+                lines.append("%s %s" % (_t("速度", "Speed"), rate_txt))
+        if filename:
+            lines.append("%s %s" % (_t("文件", "File"), filename))
+        lines.append(_t("已通过签名目录与文件校验。", "Verified against the signed catalog and file hash."))
+        lines.append(str(self._labels_locked().get("close_keeps") or ""))
+        return "\n".join([x for x in lines if x])
+
+    def _host_handoff_locked(self):
+        return (str(getattr(self.host, "_update_handoff_state", "") or ""),
+                str(getattr(self.host, "_update_handoff_notice_text", "") or ""))
+
+    def show_handoff_notice(self, state, notice, *, detail="", plan=None, slow=False):
+        "ZH: 由主窗口驱动的非阻塞提示：把普通复用/等待/待确认状态放进既有状态栏任务项与详情层，不弹模态框、不抢焦点、不取消计划。 EN: Host-driven non-blocking notice: render ordinary reuse/waiting/pending-confirmation state in the existing status-bar task item and details, never as a modal, never stealing focus or discarding the plan."
+        with self._lock:
+            self._handoff_notice = {
+                "state": str(state or "notice"), "notice": str(notice or ""), "detail": str(detail or ""),
+                "plan": dict(plan) if isinstance(plan, dict) else None, "slow": bool(slow),
+                "at": time.monotonic(),
+            }
+            self._details_open = True
+            self._prompt_dismissed = False
+            self._render_locked()
+            return dict(self._handoff_notice)
+
+    def clear_handoff_notice(self, *, render=True):
+        "ZH: 清除主窗口驱动的非阻塞提示并恢复常驻入口；不影响下载/计划。 EN: Clear the host-driven non-blocking notice and restore the permanent entry; never affects download or plan."
+        with self._lock:
+            if self._handoff_notice is None:
+                return
+            self._handoff_notice = None
+            self._details_open = False
+            if render:
+                self._render_locked()
+
+    def refresh_handoff_view(self):
+        "ZH: 宿主更新交接状态后重新渲染状态栏任务项（blocked 等既有提示保持可见，不改变任务）。 EN: Re-render the status-bar task item after host handoff state changes (keeps existing blocked notices visible; never changes the task)."
+        with self._lock:
+            self._render_locked()
+
+    def _handoff_notice_active_locked(self) -> bool:
+        return bool(self._handoff_notice is not None and self._state not in ("downloading", "verifying", "closed", "invalidated"))
+
+    def _build_handoff_notice_locked(self) -> Optional[dict]:
+        hn = self._handoff_notice or {}
+        state = str(hn.get("state") or "")
+        notice = str(hn.get("notice") or "")
+        detail = str(hn.get("detail") or "")
+        plan = hn.get("plan") if isinstance(hn.get("plan"), dict) else (self._plan if isinstance(self._plan, dict) else {})
+        version = str(plan.get("version") or self._last_version or "")
+        labels = dict(self._labels_locked())
+        plan_lines = self._plan_detail_locked(plan) if plan else ""
+        flags = {"show_cancel": False, "cancel_enabled": False, "show_retry": False, "retry_enabled": False,
+                 "show_later": False, "show_open": False, "show_install": False, "show_dismiss": False,
+                 "show_open_window": True, "details_visible": bool(self._details_visible_locked()),
+                 "prompt_visible": False, "visible": True}
+        def make(summary, detail_text, icon, tone, full, compact, minimal, **kw):
+            data = dict(flags)
+            data.update(kw)
+            data.update({"state": "handoff_notice", "summary": summary, "detail": detail_text,
+                         "labels": labels,
+                         "status": self._status_dict(summary, detail_text, icon, tone, full, compact, minimal),
+                         "progress": None, "version": version})
+            return data
+        text = detail + ("\n" + plan_lines if plan_lines else "")
+        details_visible = bool(self._details_visible_locked())
+        if state == "reused":
+            labels["dismiss"] = labels.get("dismiss") or _t("关闭", "Dismiss")
+            chip = _tr_or("ui.update.handoff.reused_chip", "复用中", "Reused")
+            return make(notice, text, "↻", "accent", "↻ %s %s" % (version, chip), "↻ " + chip, "↻",
+                        show_open_window=True, show_dismiss=True, details_visible=details_visible, visible=True)
+        if state == "preparing":
+            labels["retry"] = _tr_or("ui.update.handoff.retry", "重试", "Retry")
+            labels["dismiss"] = labels.get("dismiss") or _t("关闭", "Dismiss")
+            chip = _tr_or("ui.update.handoff.preparing_chip", "准备中", "Preparing")
+            return make(notice, text, "…", "accent", "… %s %s" % (version, chip), "… " + chip, "…",
+                        show_open_window=True, show_retry=True, retry_enabled=True, show_dismiss=True,
+                        details_visible=details_visible, visible=True)
+        if state in ("confirming", "confirming_slow"):
+            labels["cancel"] = _tr_or("ui.update.handoff.cancel_wait", "取消等待", "Cancel waiting")
+            labels["retry"] = _tr_or("ui.update.handoff.recheck_now", "重新检测", "Re-check")
+            chip = _tr_or("ui.update.handoff.confirming_chip", "等待确认", "Confirming")
+            return make(notice, text, "↗", "accent", "↗ %s %s" % (version, chip), "↗ " + chip, "↗",
+                        show_cancel=True, cancel_enabled=True, show_retry=True, retry_enabled=True,
+                        show_open_window=False, details_visible=details_visible, visible=True)
+        if state in ("withdrawing", "withdrawing_slow"):
+            labels["retry"] = _tr_or("ui.update.handoff.retry_withdraw", "重试撤回", "Retry withdrawal")
+            chip = _tr_or("ui.update.handoff.withdrawing_slow_chip" if state == "withdrawing_slow" else "ui.update.handoff.withdrawing_chip",
+                          "撤回待确认" if state == "withdrawing_slow" else "撤回中",
+                          "Withdrawal unconfirmed" if state == "withdrawing_slow" else "Withdrawing")
+            return make(notice, text, "…", "accent", "… %s %s" % (version, chip), "… " + chip, "…",
+                        show_retry=True, retry_enabled=True, show_open_window=False,
+                        details_visible=details_visible, visible=True)
+        if state in ("cancelled_notice", "cancelled"):
+            labels["retry"] = _tr_or("ui.update.handoff.retry", "重试", "Retry")
+            labels["dismiss"] = labels.get("dismiss") or _t("关闭", "Dismiss")
+            chip = _tr_or("ui.update.handoff.cancelled_chip", "已取消等待", "Waiting cancelled")
+            return make(notice, text, "×", "weak", "× %s %s" % (version, chip), "× " + chip, "×",
+                        show_retry=True, retry_enabled=True, show_dismiss=True, show_open_window=True,
+                        details_visible=details_visible, visible=True)
+        return make(notice or _t("更新提示", "Update notice"), text, "i", "accent", notice, notice, "i",
+                    show_open_window=True, show_dismiss=True, details_visible=details_visible, visible=True)
 
     def _build_view_locked(self) -> Optional[dict]:
         labels = self._labels_locked()
         st = self._state
+        version = ""
+        detail = ""
+        flags = {"show_cancel": False, "cancel_enabled": False, "show_retry": False, "retry_enabled": False,
+                 "show_later": False, "show_open": False, "show_install": False, "show_dismiss": False,
+                 "show_open_window": True, "details_visible": False, "prompt_visible": False, "visible": True}
+        visible = self._details_visible_locked()
+        flags["details_visible"] = visible
+        flags["prompt_visible"] = self._prompt_visible_locked()
+        if self._handoff_notice_active_locked():
+            return self._build_handoff_notice_locked()
+
+        def make(summary, detail_text, icon, tone, full, compact, minimal, **kw):
+            data = dict(flags)
+            data.update(kw)
+            data.update({"state": st if st not in ("waiting_check",) else "checking", "summary": summary,
+                         "detail": detail_text, "labels": labels,
+                         "status": self._status_dict(summary, detail_text, icon, tone, full, compact, minimal,
+                                                     progress=data.pop("progress", None),
+                                                     indeterminate=data.pop("indeterminate", False),
+                                                     show_line=data.pop("show_line", False)),
+                         "progress": None, "version": version})
+            return data
+
+        # Checking is a distinct status even before a download task exists (the startup check arms the coordinator).
+        if st in ("idle", "waiting_check") and self._armed and not self._check_consumed:
+            summary = _t("正在检查更新…", "Checking for updates…")
+            detail = _t("正在读取签名目录并核对当前版本；尚未开始下载。", "Reading the signed catalog and checking the current version; no download has started.")
+            return make(summary, detail, "⟳", "accent", "⟳ " + _t("检查中…", "Checking…"),
+                        "⟳ " + _t("检查中", "Checking"), "⟳", progress=None, indeterminate=True, show_line=True,
+                        show_open_window=False, visible=True)
+
         if st in ("downloading", "verifying"):
             dl = self._download or {}
             version = str(dl.get("version") or "")
             phase = str(dl.get("phase") or "")
             received = int(dl.get("received", 0) or 0)
             total = int(dl.get("total", 0) or 0)
-            pct = int(round(received * 100.0 / total)) if total > 0 else int(dl.get("progress", 0) or 0)
+            pct = int(round(received * 100.0 / total)) if total > 0 else 0
             pct = max(0, min(100, pct))
             verifying = st == "verifying" or phase in ("verifying", "cached", "verified")
             cancelling = bool(dl.get("cancel_requested"))
+            detail = self._detail_lines_locked(dl)
             if cancelling:
                 summary = _t("正在取消后台下载…", "Cancelling background download…")
-            elif verifying:
+                icon, tone = "×", "warn"
+                full = "× %s %s" % (version, _t("取消中", "Cancelling"))
+                compact, minimal = "× " + _t("取消中", "Cancelling"), "×"
+                return make(summary, detail, icon, tone, full, compact, minimal, progress=(pct if total > 0 else None),
+                            indeterminate=(total <= 0), show_line=True, show_cancel=True, cancel_enabled=False,
+                            show_open_window=True, visible=True)
+            if verifying:
                 if phase == "cached":
                     summary = _t("已缓存，正在复核更新 %s…" % version, "Cached; re-verifying update %s…" % version)
                 else:
                     summary = _t("正在校验更新 %s…" % version, "Verifying update %s…" % version)
-            else:
+                full = "⟳ %s %s" % (version, _t("校验中", "Verifying"))
+                compact, minimal = "⟳ " + _t("校验中", "Verifying"), "⟳"
+                # Never call this “verified/ready” until build_install_plan succeeds and state becomes ready.
+                return make(summary, detail, "⟳", "accent", full, compact, minimal, progress=None,
+                            indeterminate=True, show_line=True, show_cancel=True, cancel_enabled=True,
+                            show_open_window=True, visible=True)
+            if total > 0:
                 summary = _t("正在后台下载更新 %s · %d%%" % (version, pct), "Downloading update %s in background · %d%%" % (version, pct))
-            return {
-                "state": st, "summary": summary, "detail": self._detail_lines_locked(dl),
-                "progress": pct, "details_open": bool(self._details_open), "show_details": True,
-                "show_cancel": True, "cancel_enabled": not cancelling, "show_retry": False,
-                "show_later": False, "show_open": False, "show_install": False, "show_dismiss": False,
-                "labels": labels,
-            }
+                full = "↓ %s %d%%" % (version, pct)
+                compact, minimal = "↓ %d%%" % pct, "↓"
+                return make(summary, detail, "↓", "accent", full, compact, minimal, progress=pct,
+                            indeterminate=False, show_line=True, show_cancel=True, cancel_enabled=True,
+                            show_open_window=True, visible=True)
+            summary = _t("正在后台下载更新 %s · 已收 %s" % (version, format_bytes(received)),
+                         "Downloading update %s in background · %s received" % (version, format_bytes(received)))
+            full = "↓ %s %s" % (version, format_bytes(received))
+            compact, minimal = "↓ " + format_bytes(received), "↓"
+            return make(summary, detail, "↓", "accent", full, compact, minimal, progress=None,
+                        indeterminate=True, show_line=True, show_cancel=True, cancel_enabled=True,
+                        show_open_window=True, visible=True)
+
         if st == "deferred":
+            version = str((self._pending_target or {}).get("version") or "")
             if self._deferred_reason == "deferred_recording":
                 summary = _t("已暂停自动下载：正在录制，录制结束后继续", "Auto-download paused while recording; it resumes after recording stops")
             else:
                 summary = _t("已暂停自动下载：高负载采集，空闲后继续", "Auto-download paused during high-load acquisition; it resumes when idle")
             detail = _t("不会停止采集或录制；恢复空闲后自动继续下载。", "Capture and recording are never stopped; the download resumes automatically when idle.")
-            return {
-                "state": st, "summary": summary, "detail": detail, "progress": None,
-                "details_open": bool(self._details_open), "show_details": True,
-                "show_cancel": True, "cancel_enabled": True, "show_retry": False,
-                "show_later": False, "show_open": False, "show_install": False, "show_dismiss": False,
-                "labels": labels,
-            }
-        if st == "ready":
+            return make(summary, detail, "⏸", "warn", "⏸ %s %s" % (version, _t("已暂停", "Paused")),
+                        "⏸ " + _t("已暂停", "Paused"), "⏸", show_cancel=True, cancel_enabled=True, visible=True)
+
+        if st in ("ready", "prompt_pending", "later"):
             plan = self._plan or {}
-            version = str(plan.get("version") or "")
-            filename = str(plan.get("filename") or Path(str(plan.get("installer_path") or self._path or "")).name)
+            version = str(plan.get("version") or self._last_version or "")
             summary = _t("更新已下载：%s" % version, "Update downloaded: %s" % version)
-            detail = _t("已通过签名目录与文件校验：%s" % filename, "Verified against the signed catalog and file hash: %s" % filename)
-            return {
-                "state": st, "summary": summary, "detail": detail, "progress": None,
-                "details_open": bool(self._details_open), "show_details": False,
-                "show_cancel": False, "cancel_enabled": False, "show_retry": False,
-                "show_later": True, "show_open": True, "show_install": True, "show_dismiss": False,
-                "labels": labels,
-            }
+            detail = self._plan_detail_locked()
+            hs, notice = self._host_handoff_locked()
+            blocked = bool(hs == "blocked" and notice)
+            if blocked:
+                summary = notice
+                detail = notice + "\n" + detail
+                return make(summary, detail, "!", "warn", "! %s %s" % (version, _t("交接受阻", "Blocked")),
+                            "! " + _t("交接受阻", "Blocked"), "!", show_install=True, show_later=True,
+                            show_open=True, show_open_window=True, details_visible=True, visible=True)
+            return make(summary, detail, "↑", "ok", "↑ %s %s" % (version, _t("可安装", "Ready")),
+                        "↑ " + _t("可安装", "Ready"), "↑", show_install=True, show_later=True, show_open=True,
+                        show_open_window=True, details_visible=visible, prompt_visible=bool(self._prompt_visible_locked()),
+                        visible=True)
+
         if st == "failed":
+            version = str(self._plan.get("version") if isinstance(self._plan, dict) else self._last_version or "")
+            hs, notice = self._host_handoff_locked()
+            blocked = bool(hs == "blocked" and notice)
+            if blocked:
+                summary = notice
+                detail = notice + "\n" + self._plan_detail_locked()
+                return make(summary, detail, "!", "warn", "! %s %s" % (version, _t("交接受阻", "Blocked")),
+                            "! " + _t("交接受阻", "Blocked"), "!", show_install=True, show_later=False,
+                            show_dismiss=True, show_open_window=True, details_visible=True, visible=True)
             err = self._error or _t("未知错误", "unknown error")
             summary = _t("后台更新失败：%s" % err, "Background update failed: %s" % err)
             detail = "%s: %s\n%s" % (_t("错误代码", "Error code"), self._error_code or "—", err)
-            return {
-                "state": st, "summary": summary, "detail": detail, "progress": None,
-                "details_open": bool(self._details_open), "show_details": True,
-                "show_cancel": False, "cancel_enabled": False, "show_retry": True, "retry_enabled": True,
-                "show_later": False, "show_open": False, "show_install": False, "show_dismiss": True,
-                "labels": labels,
-            }
+            return make(summary, detail, "!", "error", "! %s %s" % (version, _t("失败", "Failed")),
+                        "! " + _t("失败", "Failed"), "!", show_retry=True, retry_enabled=True,
+                        show_dismiss=True, show_open_window=True, visible=True)
+
+        if st == "cancelled":
+            version = str(self._last_version or "")
+            summary = _t("已取消后台下载", "Background download cancelled")
+            detail = _t("取消只停止本次后台下载并清理本次新建的半成品；不会自动重试。可点击重试或关闭。",
+                        "Cancel stops this background download and removes partials created by it; it never retries automatically. You can Retry or Dismiss.")
+            detail = detail + "\n" + str(labels.get("close_keeps") or "")
+            return make(summary, detail, "×", "weak", "× %s %s" % (version, _t("已取消", "Cancelled")),
+                        "× " + _t("已取消", "Cancelled"), "×", show_retry=True, retry_enabled=True,
+                        show_dismiss=True, show_open_window=True, visible=True)
+
+        if st == "installing":
+            version = str((self._plan or {}).get("version") or self._last_version or "")
+            hs, notice = self._host_handoff_locked()
+            if hs == "blocked" and notice:
+                summary = notice
+                detail = notice + "\n" + self._plan_detail_locked()
+                return make(summary, detail, "!", "warn", "! %s %s" % (version, _t("交接受阻", "Blocked")),
+                            "! " + _t("交接受阻", "Blocked"), "!", show_open_window=True,
+                            details_visible=True, visible=True)
+            pending_txt = str(labels.get("installing") or "")
+            if hs in ("pending", "handoff"):
+                summary = _t("正在交接安装：%s" % version, "Handing off to install: %s" % version)
+                detail = notice or _tr_or("ui.update.exit.pending", "正在停止并保存，请稍候…", "Stopping and saving; please wait…")
+                if hs == "pending":
+                    full = "↗ %s %s" % (version, _t("等待确认", "Waiting"))
+                    compact = "↗ " + _t("等待", "Waiting")
+                else:
+                    full = "↗ %s %s" % (version, _t("正在交接", "Handing off"))
+                    compact = "↗ " + _t("交接中", "Handing off")
+                return make(summary, detail, "↗", "accent", full, compact, "↗",
+                            show_open_window=True, details_visible=visible, visible=True)
+            summary = _t("正在交接安装…", "Handing off to the installer…")
+            detail = _tr_or("ui.update.exit.pending", "正在停止并保存，请稍候…", "Stopping and saving; please wait…")
+            return make(summary, detail, "↗", "accent", "↗ " + _t("正在交接", "Handing off"),
+                        "↗ " + _t("交接中", "Handing off"), "↗", show_open_window=True,
+                        details_visible=visible, visible=True)
+
         return None
 
     def _render_locked(self) -> None:
@@ -1431,28 +2510,39 @@ class BackgroundUpdateCoordinator(QObject):
 
     def _update_strip_locked(self) -> None:
         st = self._state
-        if self._shutdown or st in ("idle", "invalidated", "installing", "closed", "waiting_check", "later", "cancelled", "prompt_pending"):
+        if self._shutdown or st in ("closed", "invalidated"):
             try:
                 self._strip.hide()
             except Exception:
                 pass
+            self._last_view = None
             return
+        if st == "later" and self._handoff_notice is None:
+            hs, _notice = self._host_handoff_locked()
+            if hs != "blocked":
+                try:
+                    self._strip.hide()
+                except Exception:
+                    pass
+                self._last_view = None
+                return
         view = self._build_view_locked()
         if view is None:
             try:
                 self._strip.hide()
             except Exception:
                 pass
+            self._last_view = None
             return
         try:
             self._strip.render(view)
-            if not self._strip.isVisible():
-                self._strip.show()
-            try:
-                self._strip.raise_()
-            except Exception:
-                pass
-            self._strip.place()
+            self._last_view = dict(view)
+            if view.get("visible", True):
+                if not self._strip.isVisible():
+                    self._strip.show()
+                self._strip.place()
+            else:
+                self._strip.hide()
         except Exception as exc:
             self._last_error = type(exc).__name__ + ": " + str(exc)
 

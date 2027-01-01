@@ -2,8 +2,10 @@
 EN: Software-update confirmation dialog and download formatting; UI only, never installs or exits."""
 from __future__ import annotations
 
+import json
+
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton
+from PySide6.QtWidgets import QApplication, QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QPlainTextEdit, QWidget
 
 from ..i18n import tr as _tr
 
@@ -111,3 +113,97 @@ class UpdateReadyDialog(QDialog):
     def reject(self):
         self.choice = "later"
         super().reject()
+
+class HandoffBlockedDialog(QDialog):
+    """ZH: 更新交接受阻对话框：普通冲突用本地化说明，技术信息放入可复制详情；提供“重新检测”和“查看详情”；不删除锁、不杀进程、不启动安装器。
+    EN: Blocked handoff dialog: localised summary for ordinary conflicts, copyable technical details, and Re-check / View details actions; never deletes locks, terminates processes or starts an installer."""
+
+    def __init__(self, parent, *, inspection: dict, message: str, technical: str = "", title: str | None = None):
+        super().__init__(parent)
+        self.setModal(True)
+        self.choice = "close"
+        self.inspection = dict(inspection or {})
+        self.technical_text = str(technical or "")
+        self.setWindowTitle(title or _tr("ui.update.handoff.title"))
+        try:
+            pw = int(parent.width()) if parent is not None else 640
+        except Exception:
+            pw = 640
+        self.setMinimumWidth(max(420, min(680, pw - 100)))
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(16, 14, 16, 14)
+        lay.setSpacing(9)
+        self.title_label = QLabel(title or _tr("ui.update.handoff.title"))
+        self.title_label.setStyleSheet("font-weight:600;")
+        lay.addWidget(self.title_label)
+        self.message_label = QLabel(str(message or ""))
+        self.message_label.setWordWrap(True)
+        self.message_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.message_label.setObjectName("updateHandoffMessage")
+        lay.addWidget(self.message_label)
+        self.details_panel = QWidget(self)
+        dl = QVBoxLayout(self.details_panel)
+        dl.setContentsMargins(0, 0, 0, 0)
+        dl.setSpacing(4)
+        copy_row = QHBoxLayout()
+        copy_row.setContentsMargins(0, 0, 0, 0)
+        self.btn_copy = QPushButton(_tr("ui.update.handoff.copy"))
+        self.btn_copy.setAutoDefault(False)
+        self.btn_copy.setAccessibleName(_tr("ui.update.handoff.copy"))
+        self.btn_copy.clicked.connect(self._copy_details)
+        copy_row.addWidget(self.btn_copy)
+        copy_row.addStretch(1)
+        dl.addLayout(copy_row)
+        self.details_edit = QPlainTextEdit(self.details_panel)
+        self.details_edit.setObjectName("updateHandoffDetails")
+        self.details_edit.setReadOnly(True)
+        self.details_edit.setPlainText(self.technical_text)
+        self.details_edit.setAccessibleName(_tr("ui.update.handoff.technical"))
+        self.details_edit.setMinimumHeight(170)
+        dl.addWidget(self.details_edit)
+        self.details_panel.setVisible(False)
+        lay.addWidget(self.details_panel)
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self.btn_recheck = QPushButton(_tr("ui.update.handoff.recheck"))
+        self.btn_recheck.setObjectName("primary")
+        self.btn_recheck.setAutoDefault(False)
+        self.btn_recheck.setAccessibleName(_tr("ui.update.handoff.recheck"))
+        self.btn_recheck.clicked.connect(lambda: self._choose("recheck"))
+        row.addWidget(self.btn_recheck)
+        self.btn_details = QPushButton(_tr("ui.update.handoff.details"))
+        self.btn_details.setAutoDefault(False)
+        self.btn_details.setAccessibleName(_tr("ui.update.handoff.details"))
+        self.btn_details.clicked.connect(self._toggle_details)
+        row.addWidget(self.btn_details)
+        row.addStretch(1)
+        self.btn_close = QPushButton(_tr("ui.update.handoff.close"))
+        self.btn_close.setAutoDefault(False)
+        self.btn_close.setAccessibleName(_tr("ui.update.handoff.close"))
+        self.btn_close.clicked.connect(lambda: self._choose("close"))
+        row.addWidget(self.btn_close)
+        lay.addLayout(row)
+
+    def _choose(self, choice: str):
+        self.choice = choice
+        self.accept()
+
+    def _toggle_details(self):
+        show = not self.details_panel.isVisible()
+        self.details_panel.setVisible(show)
+        self.btn_details.setText(_tr("ui.update.handoff.collapse_details" if show else "ui.update.handoff.details"))
+        self.adjustSize()
+
+    def _copy_details(self):
+        try:
+            QApplication.clipboard().setText(self.technical_text)
+        except Exception:
+            pass
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Escape:
+            self.choice = "close"
+            self.reject()
+            return
+        super().keyPressEvent(e)
+

@@ -944,7 +944,9 @@ def test_launcher_fake_spawn():
             assert banned not in text, ("unexpected script token", banned)
         assert str(out) not in text and str(cache) not in text, "script must not interpolate paths; config carries them"
         cfg = json.loads(config.read_text(encoding="utf-8"))
-        assert cfg["schema"] == 1 and cfg["kind"] == "arrayreader.update.launcher" and cfg["mode"] == "interactive_no_args"
+        # ZH: 新 schema 2 增加 app_dir/token/mutex/lock_path；旧 schema 1 记录仍由恢复测试覆盖。 EN: Schema 2 adds app_dir/token/mutex/lock_path; legacy schema 1 records are covered by the recovery tests.
+        assert cfg["schema"] == 2 and cfg["kind"] == "arrayreader.update.launcher" and cfg["mode"] == "interactive_no_args"
+        assert cfg["app_dir"] and cfg["launch_token"] and cfg["mutex_name"] and cfg["lock_path"] == str(state_dir / L.LOCK_NAME)
         assert cfg["identity"] == plan["identity"] and cfg["installer_path"] == plan["installer_path"]
         assert cfg["filename"] == plan["filename"] and cfg["expected_sha256"] == plan["asset_sha256"]
         assert cfg["expected_bytes"] == plan["bytes"] and cfg["original_pid"] == os.getpid()

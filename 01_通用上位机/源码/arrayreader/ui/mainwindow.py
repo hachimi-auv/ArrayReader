@@ -6,6 +6,7 @@ from .. import i18n as _i18n
 import copy
 import hashlib
 import html
+import inspect
 import json
 import math
 import os
@@ -272,6 +273,17 @@ class MainWindow(QMainWindow):
         self._install_exit_in_progress = False
         self._install_exit_active = False
         self._install_exit_plan = None
+        # ZH: 供状态栏/详情只读的交接阶段：idle / pending / handoff / blocked；notice 为当前语言的简短说明。 EN: Read-only handoff stage for the status bar/details: idle / pending / handoff / blocked; notice holds a short localised explanation.
+        self._update_handoff_state = "idle"
+        self._update_handoff_notice_text = ""
+        # ZH: 最近一次启动器结果与其统一分类；只用于进度绑定/错误记录，绝不作为额外退出许可。 EN: Last launcher result and its unified classification; used for progress binding/diagnostics only, never as extra exit permission.
+        self._last_handoff_info = None
+        self._last_handoff_outcome = ""
+        self._last_handoff_outcome_message = ""
+        self._last_handoff_plan = None
+        self._pending_handoff = None
+        self._handoff_confirm_timer = None
+        self._last_handoff_check = None
         self._update_close_request_thread = None
         self._update_close_timer = None
         self._update_close_nonce = None
@@ -420,6 +432,7 @@ class MainWindow(QMainWindow):
         try:
             from .update_background import BackgroundUpdateCoordinator
             self.update_background = BackgroundUpdateCoordinator(self, cache_root=cache_root)
+            self._mount_update_task_item()
         except Exception as exc:
             self.update_background = None
             try:
@@ -2466,7 +2479,7 @@ class MainWindow(QMainWindow):
                 self._log("ERROR", _tr("ui.palette.command_error"), "%s: %s" % (type(exc).__name__, exc))
 
     def _rail_activate_page(self, page: int) -> bool:
-        "ZH: 活动栏页面入口统一行为：点当前页只收放侧栏；点其他页或空工作区则导航并在需要时展开侧栏；齿轮/更多只开菜单。 EN: Shared behavior for rail page entries: the current page toggles the sidebar only; another page or empty workspace navigates and expands a collapsed sidebar; gear/More only open menus."
+        "ZH: 活动栏页面入口四格规则（按点击前实际活动页与实际显示状态）：展开时点当前页只收起且页面不变，点另一有效页切页并继续展开；收起时点当前页只展开且页面不变，点另一有效页切页并继续收起；空工作区首次点击打开目标并保持原状态；齿轮/更多只开菜单。 EN: Four-state rule for rail page entries using the actual active page and visibility at click time: expanded+current collapses only, expanded+other navigates and stays expanded; collapsed+current expands only, collapsed+other navigates and stays collapsed; the first click from an empty workspace opens the target and keeps the prior sidebar state; gear/More only open menus."
         if isinstance(page, bool) or not isinstance(page, int):
             return False
         if not (0 <= page < len(getattr(self, "_rail_page_buttons", []))):
@@ -2483,10 +2496,8 @@ class MainWindow(QMainWindow):
             self._sync_rail_checks()
             self._sync_rail_hints()
             return True
-        # ZH: 其他页或空工作区：复用统一导航入口；若侧栏已收起则一次点击展开。 EN: Other page or empty workspace: reuse the single navigation entry; a collapsed sidebar expands in the same click.
+        # ZH: 其他有效页或空工作区：只复用统一导航入口；不设置展开覆盖，点击前后的侧栏显示状态保持不变。 EN: Other valid page or empty workspace: navigate through the single entry only; never force an expand override, so the pre-click sidebar visibility is preserved.
         self._set_page(page)
-        if not side_visible:
-            self._side_override = True
         self._arrange()
         self._sync_rail_checks()
         self._sync_rail_hints()
@@ -2865,6 +2876,12 @@ class MainWindow(QMainWindow):
         "ZH: 按实际宽度与字体度量动态决定状态栏细节，优先保留更新、目标、来源、状态、录制与温度，空间不足时隐藏细节而不是截断核心文案。 EN: Fit status items using actual width and font metrics: keep update, target, source, state, recording and temperature first; hide secondary details instead of clipping core copy."
         if not hasattr(self, "sb_items"):
             return
+        strip = getattr(self, "_update_task_strip", None)
+        try:
+            if strip is not None:
+                strip.apply_density(self.width())
+        except Exception:
+            pass
         for nm in ("proto", "mode", "request", "recv", "draw", "gap"):
             if nm in self.sb_items:
                 self.sb_items[nm].setVisible(False)
@@ -2873,7 +2890,9 @@ class MainWindow(QMainWindow):
         if source is not None:
             source.setVisible(self.width() >= 700)
         self.sb_items["record"].setVisible(self.width() >= 760)
-        base = [self.sb_update, self.sb_items["board"], self.sb_state, self.sb_items["record"], self.sb_temp]
+        active_update = getattr(self, "sb_update_task", None)
+        update_entry = active_update if (self._update_task_active() and active_update is not None) else self.sb_update
+        base = [update_entry, self.sb_items["board"], self.sb_state, self.sb_items["record"], self.sb_temp]
         if source is not None and source.isVisible():
             base.append(source)
         used = sum(max(0, w.sizeHint().width()) + 6 for w in base) + 10
@@ -3974,7 +3993,7 @@ class MainWindow(QMainWindow):
             self.refresh()
 
     def _boards_apply_target(self, key: str):
-        """ZH: 选中新连接/已连接的模拟板，清空上一板热图派生显示，必要时展开侧栏并进入热图等待“开始仿真”；不自动发 START。 EN: Select the newly or already connected simulator, clear the previous board's derived heat state, expand the sidebar when space allows and open Heat waiting for Start; never sends START automatically."""
+        """ZH: 选中新连接/已连接的模拟板，清空上一板热图派生显示并进入热图等待“开始仿真”；不改变侧栏显示状态、不自动发 START。 EN: Select the newly or already connected simulator, clear the previous board's derived heat state and open Heat waiting for Start; never changes sidebar visibility and never sends START automatically."""
         b = self.engine.boards.get(key)
         if b is None:
             return False
@@ -3994,11 +4013,7 @@ class MainWindow(QMainWindow):
         else:
             self._controls_key = key
             self._load_capture_controls(key)
-        if self.width() >= 900:
-            self._side_override = True
-            self._arrange()
-            self._sync_rail_checks()
-            self._sync_rail_hints()
+        # ZH: 多板切换只切目标与页面，不偷偷展开或收起侧栏；侧栏状态仅由用户显式操作/自适应断点决定。 EN: Board switching only changes target and page; it never expands or collapses the sidebar behind the user's back, leaving sidebar state to explicit actions and adaptive breakpoints.
         self._set_page(PAGE_HEAT)
         self.refresh()
         self._log("INFO", _tr("ui.board.title"), f"{self.engine.board_display(b)} · {_tr('ui.board.connected_idle')} · {_tr('ui.board.waiting_start')}")
@@ -8307,8 +8322,61 @@ class MainWindow(QMainWindow):
             self.sb_update.setToolTip(tip)
             self.sb_update.setAccessibleName(text)
             self.sb_update.setAccessibleDescription(tip)
-        if self.sb_update.isHidden():
+        # ZH: 状态栏仅显示一个更新入口：有后台任务项时隐藏常驻更新 chip，任务结束后恢复。 EN: Only one update entry in the status bar: hide the permanent chip while the task item is active and restore it afterwards.
+        if self._update_task_active():
+            if not self.sb_update.isHidden():
+                self.sb_update.setVisible(False)
+        elif self.sb_update.isHidden() and not getattr(self, "_closed", False):
             self.sb_update.setVisible(True)
+
+    def _mount_update_task_item(self):
+        "ZH: 把协调器的后台任务项挂到状态栏现有更新入口旁（同一槽位二选一），不重建任务。 EN: Embed the coordinator's background task item beside the existing status-bar update entry (one of the two visible at a time) without rebuilding the task."
+        bg = getattr(self, "update_background", None)
+        if bg is None or not hasattr(self, "statusbar") or not hasattr(self, "sb_update"):
+            return
+        try:
+            strip = bg.strip()
+            lay = self.statusbar.layout()
+            idx = lay.indexOf(self.sb_update) if lay is not None else -1
+            slot = strip.attach_to_layout(lay, idx + 1 if idx >= 0 else 1)
+            self.sb_update_task = slot
+            self._update_task_strip = strip
+            strip.apply_density(self.width())
+            strip.hide()
+            if not self.sb_update.isVisible():
+                self.sb_update.setVisible(True)
+        except Exception as exc:
+            try:
+                self._log("WARN", _tr("ui.update.title"), "mount task item: " + type(exc).__name__ + ": " + str(exc))
+            except Exception:
+                pass
+
+    def _update_task_active(self) -> bool:
+        "ZH: 是否存在活动的状态栏后台任务（以逻辑 active 为准，窗口未显示时也不误判）。 EN: Whether a background task is logically active (not merely visible), even before the window is shown."
+        strip = getattr(self, "_update_task_strip", None)
+        if strip is None:
+            bg = getattr(self, "update_background", None)
+            strip = bg.strip() if bg is not None and hasattr(bg, "strip") else None
+        try:
+            return bool(strip is not None and strip.is_active())
+        except Exception:
+            return False
+
+    def _set_update_task_active(self, active: bool):
+        "ZH: 协调器任务项显示/隐藏时保持状态栏仅一处更新入口，并重排密度与次要条目。 EN: Keep exactly one update entry when the coordinator task item shows/hides, then refit density and secondary items."
+        if not hasattr(self, "sb_update"):
+            return
+        try:
+            if active:
+                if self.sb_update.isVisible():
+                    self.sb_update.setVisible(False)
+            else:
+                self._refresh_software_chip()
+                if not getattr(self, "_closed", False):
+                    self.sb_update.setVisible(True)
+            self._arrange_status_items()
+        except Exception:
+            pass
 
     def _software_auto_check(self):
         if self._closed or self._software_auto_checked:
@@ -8646,6 +8714,14 @@ class MainWindow(QMainWindow):
         cache_dir = plan.get("cache_dir") or (Path(self._cache_root) / "software_downloads")
         kwargs = {"pid": os.getpid(), "cache_dir": cache_dir}
         try:
+            params = inspect.signature(fn).parameters
+            if "wait_tick" in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+                kwargs["wait_tick"] = self._handoff_wait_tick
+            if "defer_confirmation" in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+                kwargs["defer_confirmation"] = True
+        except Exception:
+            pass
+        try:
             info = fn(plan, **kwargs)
         except TypeError:
             info = fn(plan, os.getpid(), self._cache_root)
@@ -8654,6 +8730,132 @@ class MainWindow(QMainWindow):
                 raise RuntimeError(str(info.get("error") or "launcher failed"))
             return info
         return {"ok": True, "result": info}
+
+    def _handoff_wait_tick(self):
+        "ZH: 并发交接有界等待期间处理挂起的 Qt 事件，保持重绘与定时器响应；_install_exit_in_progress 与更新锁阻止重入退出或新操作。 EN: Process pending Qt events while a bounded concurrent-handoff wait is in progress so repaint and timers stay responsive; _install_exit_in_progress and the update lock prevent re-entrant exit or new work."
+        try:
+            app = QApplication.instance()
+            if app is not None:
+                app.processEvents()
+        except Exception:
+            pass
+
+    @staticmethod
+    def _handoff_outcome(info):
+        "ZH: 统一解释启动器结果，作为所有退出入口唯一判据：仅确认 started 且没有 exit_allowed=False/未确认标记才允许退出一次；reused 只可绑定进度；preparing 表示同计划仍在准备；confirming 表示本窗口已启动监视器但尚未收到可信就绪；previous_failed/cancelled/failed 为明确失败。缺失、未确认或矛盾返回绝不当作 started。 EN: Single interpretation of every launcher result and the only exit criterion: only started without exit_allowed=False or unconfirmed markers may exit once; reused only binds progress; preparing means same-plan preparation; confirming means this window spawned a monitor but has not received trusted readiness; previous_failed/cancelled/failed are explicit failures. Missing/unconfirmed/contradictory results are never treated as started."
+        if not isinstance(info, dict) or info.get("ok") is False:
+            return "failed"
+        outcome = str(info.get("outcome") or "").strip().lower()
+        known = ("started", "reused", "preparing", "confirming", "previous_failed", "cancelled", "failed")
+        non_start = ("reused", "preparing", "confirming", "previous_failed", "cancelled", "failed")
+        if outcome not in known:
+            outcome = ""
+        exit_allowed = info.get("exit_allowed")
+        pending_flag = bool(info.get("pending_confirmation") is True or info.get("confirmation_pending") is True)
+        started_false = bool("started" in info and info.get("started") is False)
+        started_true = bool(info.get("started") is True)
+        # Priority: explicit refusal or unconfirmed markers always beat started/outcome.
+        if exit_allowed is False or started_false or pending_flag:
+            if outcome in non_start:
+                return outcome
+            if info.get("preparing") is True:
+                return "preparing"
+            if pending_flag:
+                return "confirming"
+            if info.get("reused") is True or info.get("duplicate") is True:
+                return "reused" if info.get("already_started") is True else "preparing"
+            if outcome == "started" or started_true:
+                return "preparing"
+            if started_false and outcome == "" and not pending_flag:
+                return "preparing"
+            return "failed"
+        if outcome in known:
+            return outcome
+        if info.get("preparing") is True:
+            return "preparing"
+        if info.get("reused") is True or info.get("duplicate") is True:
+            return "reused" if info.get("already_started") is True else "preparing"
+        if started_true:
+            return "started"
+        if "started" in info:
+            return "preparing"
+        return "failed"
+
+    @staticmethod
+    def _is_handoff_conflict_error(exc):
+        "ZH: 仅真正的交接冲突/判断不明进入“重新检测/查看详情”流程；前次失败等明确失败直接提示且不循环。 EN: Only genuine handoff conflicts/uncertainty enter Re-check/Details; explicit failures such as a previous failed attempt are shown directly without looping."
+        code = str(getattr(exc, "code", "") or "")
+        return code in ("handoff_in_progress", "handoff_uncertain", "handoff_foreign",
+                        "handoff_access_denied", "handoff_archive_failed",
+                        "handoff_mutex_unavailable", "handoff_archive_unsafe")
+
+    def _handoff_outcome_message(self, outcome, info=None):
+        "ZH: 把统一结果分类映射为当前语言的简短非退出说明；不含底层英文异常。 EN: Map the unified outcome to a concise localised non-exit message without raw English exception text."
+        if outcome == "reused":
+            return _tr("ui.update.handoff.reused")
+        if outcome == "preparing":
+            return _tr("ui.update.handoff.preparing")
+        if outcome in ("confirming", "confirming_slow"):
+            return _tr("ui.update.handoff.confirming_slow" if outcome == "confirming_slow" else "ui.update.handoff.confirming")
+        if outcome == "withdrawing":
+            return _tr("ui.update.handoff.withdrawing")
+        if outcome == "withdrawing_slow":
+            return _tr("ui.update.handoff.withdrawing_slow")
+        if outcome in ("cancelled_notice", "cancelled"):
+            return _tr("ui.update.handoff.cancelled_notice")
+        if outcome == "previous_failed":
+            return _tr("ui.update.handoff.previous_failed")
+        if outcome == "started":
+            return ""
+        code = ""
+        if isinstance(info, dict):
+            code = str(info.get("code") or "")
+        return _tr("ui.update.handoff.failed", _0=code or "launcher_failed")
+
+    def _handoff_outcome_detail(self, outcome, info=None, *, slow=False, reason=""):
+        "ZH: 非阻塞状态栏详情的简短说明；只包含可操作信息，不拼接原始英文异常。 EN: Concise details for the non-blocking status-bar details; actionable only, never raw English exceptions."
+        if outcome == "reused":
+            return _tr("ui.update.handoff.reused_detail")
+        if outcome == "preparing":
+            return _tr("ui.update.handoff.preparing_detail")
+        if outcome in ("confirming", "confirming_slow"):
+            detail = _tr("ui.update.handoff.confirming_slow_detail" if (slow or outcome == "confirming_slow") else "ui.update.handoff.confirming_detail")
+            if reason:
+                detail += "\n" + _tr("ui.update.handoff.confirming_reason", _0=str(reason))
+            return detail
+        if outcome in ("withdrawing", "withdrawing_slow"):
+            detail = _tr("ui.update.handoff.withdrawing_slow_detail" if (slow or outcome == "withdrawing_slow") else "ui.update.handoff.withdrawing_detail")
+            if reason:
+                detail += "\n" + _tr("ui.update.handoff.confirming_reason", _0=str(reason))
+            return detail
+        if outcome in ("cancelled_notice", "cancelled"):
+            return _tr("ui.update.handoff.cancelled_detail")
+        return ""
+
+    def _present_handoff_notice(self, state, notice, *, detail="", plan=None, slow=False):
+        "ZH: 使用既有底部状态栏任务项/更新详情展示普通复用、准备、待确认或取消提示；非模态、不抢焦点、不遮挡。 EN: Present ordinary reuse/preparing/pending/cancel notices through the existing bottom status-bar task item/details; non-modal, no focus steal, no overlay."
+        try:
+            bg = getattr(self, "update_background", None)
+            if bg is not None and hasattr(bg, "show_handoff_notice"):
+                bg.show_handoff_notice(state, notice, detail=detail, plan=plan, slow=slow)
+                return True
+            if hasattr(self, "sb_update"):
+                try:
+                    self.sb_update.setText(str(notice or "")[:64])
+                    self.sb_update.setToolTip("\n".join(x for x in (str(notice or ""), str(detail or "")) if x))
+                except Exception:
+                    pass
+            return False
+        except Exception:
+            return False
+
+    def _clear_handoff_notice(self, *, render=True):
+        try:
+            bg = getattr(self, "update_background", None)
+            if bg is not None and hasattr(bg, "clear_handoff_notice"):
+                bg.clear_handoff_notice(render=render)
+        except Exception:
+            pass
 
     def _show_install_error(self, message: str):
         "ZH: 显示安装交接失败原因（日志 + 可见消息框）；测试可替换以记录而不弹模态框。 EN: Show install handoff failure (log + visible message box); tests may replace it to record without a modal."
@@ -8665,6 +8867,142 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, _tr("ui.update.title"), message)
         except Exception:
             pass
+
+    def _update_handoff_inspection(self, plan, exc=None):
+        "ZH: 取得交接受阻证据（优先异常附带的只读检查）；仅只读，不清理任何文件。 EN: Get handoff block evidence (prefer read-only inspection attached to the exception); never cleans files."
+        insp = getattr(exc, "inspection", None) if exc is not None else None
+        if isinstance(insp, dict) and insp:
+            return insp
+        try:
+            from .. import update_launcher as ul
+            cache_dir = plan.get("cache_dir") or (Path(self._cache_root) / "software_downloads")
+            return ul.inspect_handoff(cache_dir=cache_dir, plan=plan, timeout=45.0)
+        except Exception as e:
+            return {"schema": 1, "state": "uncertain", "active": True, "reclaimable": False,
+                    "code": "handoff_inspect_failed", "detail": type(e).__name__ + ": " + str(e)}
+
+    def _handoff_localized_message(self, exc, inspection=None):
+        "ZH: 把交接状态映射成当前语言的用户说明（不含底层英文异常）；技术信息只进入详情。 EN: Map handoff state to a localised user message (never raw English exception text); technical data goes only into Details."
+        code = str(getattr(exc, "code", "") or "")
+        state = str((inspection or {}).get("state") or "")
+        if code == "handoff_previous_failed":
+            return _tr("ui.update.handoff.previous_failed")
+        if code in ("handoff_cancelled", "launcher_cancelled"):
+            return _tr("ui.update.handoff.cancelled")
+        if code == "handoff_foreign" or state == "foreign":
+            return _tr("ui.update.handoff.foreign")
+        if code in ("handoff_access_denied", "handoff_mutex_unavailable") or str((inspection or {}).get("code") or "") == "handoff_access_denied":
+            return _tr("ui.update.handoff.access_denied")
+        if code == "handoff_archive_failed":
+            return _tr("ui.update.handoff.archive_failed")
+        if state == "active" or code == "handoff_in_progress" or code.startswith("active"):
+            return _tr("ui.update.handoff.busy")
+        if state == "uncertain" or code in ("handoff_uncertain", "handoff_record_unreadable", "handoff_state_corrupt"):
+            return _tr("ui.update.handoff.uncertain")
+        return _tr("ui.update.handoff.failed", _0=code or "handoff_unknown")
+
+    def _handoff_technical_text(self, exc, inspection):
+        "ZH: 生成可复制的技术详情（错误码、只读检查证据、路径）；不包含安装器执行权限。 EN: Build copyable technical details (error code, read-only inspection evidence, paths); grants no installer execution rights."
+        try:
+            code = str(getattr(exc, "code", "") or "")
+            message = str(getattr(exc, "detail", "") or getattr(exc, "message", "") or exc)
+        except Exception:
+            code, message = "", ""
+        order = ("state", "code", "active", "reclaimable", "detail", "identity", "same_plan", "existing",
+                 "evidence", "paths")
+        summary = {}
+        for k in order:
+            if isinstance(inspection, dict) and k in inspection:
+                summary[k] = inspection[k]
+        lines = [_tr("ui.update.handoff.technical"),
+                 "%s: %s" % ("error_code", code or "unknown"),
+                 "%s: %s" % ("error_detail", message)]
+        try:
+            lines.append(json.dumps(summary, ensure_ascii=False, indent=1, default=str))
+        except Exception:
+            lines.append(str(summary))
+        return "\n".join(lines)
+
+    def _resolve_update_handoff_block(self, exc, fresh_plan):
+        "ZH: 交接判断不明/活动冲突时保留保护并给出“重新检测/查看详情”；重新检测确认结束后仅重试同一验证计划，不绕验签/降级/权限；重试结果仍走统一结果分类，只有本次确认 started 才返回 retry_ok，复用/准备/失败/取消均不退出。返回 retry_ok/blocked/reused/preparing/previous_failed/failed/cancelled。 EN: On uncertain/active handoff conflicts keep protection and offer Re-check/View details; after a confirmed-ended re-check retry only the same verified plan without bypassing verification/downgrade/permissions; the retry result still goes through the unified outcome classification so only a confirmed started handoff returns retry_ok, while reuse/preparing/failure/cancel never exit. Returns retry_ok/blocked/reused/preparing/previous_failed/failed/cancelled."
+        try:
+            from .. import update_launcher as ul
+            from .update_dialogs import HandoffBlockedDialog
+        except Exception:
+            return "blocked"
+        inspection = self._update_handoff_inspection(fresh_plan, exc)
+        message = self._handoff_localized_message(exc, inspection)
+        self._update_handoff_notice_text = message
+        self._last_handoff_outcome_message = message
+        while True:
+            dlg = HandoffBlockedDialog(self, inspection=inspection, message=message,
+                                       technical=self._handoff_technical_text(exc, inspection))
+            try:
+                dlg.exec()
+                choice = str(getattr(dlg, "choice", "close") or "close")
+            finally:
+                try:
+                    dlg.deleteLater()
+                except Exception:
+                    pass
+            if choice != "recheck":
+                return "blocked"
+            try:
+                again = ul.inspect_handoff(cache_dir=fresh_plan.get("cache_dir") or (Path(self._cache_root) / "software_downloads"),
+                                           plan=fresh_plan, timeout=45.0)
+            except Exception as e:
+                again = {"schema": 1, "state": "uncertain", "active": True, "reclaimable": False,
+                         "code": "handoff_inspect_failed", "detail": type(e).__name__ + ": " + str(e)}
+            state = str((again or {}).get("state") or "")
+            if state in ("ended", "empty"):
+                try:
+                    info = self._launch_update_handoff(fresh_plan)
+                except Exception as exc2:
+                    code2 = str(getattr(exc2, "code", "") or "")
+                    if self._is_handoff_conflict_error(exc2):
+                        exc = exc2
+                        inspection = self._update_handoff_inspection(fresh_plan, exc2)
+                        message = self._handoff_localized_message(exc2, inspection)
+                        self._update_handoff_notice_text = message
+                        self._last_handoff_outcome_message = message
+                        continue
+                    # ZH: 重新检测后的重试若遇到前次并发尝试失败/取消或其他启动失败，直接作为明确失败返回，不循环弹保护框，也不退出。 EN: If the post-recheck retry hits a previously failed/cancelled concurrent attempt or another launch failure, return it as an explicit failure without looping the protection dialog or exiting.
+                    if code2 == "handoff_previous_failed":
+                        outcome = "previous_failed"
+                        msg2 = self._handoff_outcome_message("previous_failed")
+                    elif code2 in ("handoff_cancelled", "launcher_cancelled"):
+                        outcome = "cancelled"
+                        msg2 = self._handoff_outcome_message("cancelled")
+                    else:
+                        outcome = "failed"
+                        msg2 = _tr("ui.update.handoff.failed", _0=code2 or "launcher_failed")
+                    self._last_handoff_info = None
+                    self._last_handoff_outcome = outcome
+                    self._last_handoff_outcome_message = msg2
+                    self._update_handoff_notice_text = msg2
+                    return outcome
+                outcome = self._handoff_outcome(info)
+                self._last_handoff_info = dict(info) if isinstance(info, dict) else None
+                self._last_handoff_outcome = outcome
+                if outcome == "started":
+                    self._update_handoff_notice_text = ""
+                    self._last_handoff_outcome_message = ""
+                    return "retry_ok"
+                msg2 = self._handoff_outcome_message(outcome, info)
+                self._update_handoff_notice_text = msg2
+                self._last_handoff_outcome_message = msg2
+                return outcome
+            inspection = again
+            if state == "active":
+                message = _tr("ui.update.handoff.rechecked_active")
+            elif state == "foreign":
+                message = _tr("ui.update.handoff.rechecked_foreign")
+            elif state == "uncertain":
+                message = _tr("ui.update.handoff.rechecked_uncertain")
+            else:
+                message = _tr("ui.update.handoff.rechecked_failed")
+            self._update_handoff_notice_text = message
+            self._last_handoff_outcome_message = message
 
     def _confirm_install_ready(self, dialog, plan, *, manual=False):
         "ZH: 显示一次“更新已准备好”确认；弹窗前冻结目标，确认后再校验版本、固件与快照，任一变化都取消并要求重新确认。 EN: Show the single “Update is ready” confirmation; freeze targets before the dialog and recheck version, firmware and snapshot after confirmation, cancelling and requiring fresh confirmation on any change."
@@ -8807,13 +9145,543 @@ class MainWindow(QMainWindow):
             self._update_lock_enabled = {}
         self._install_exit_in_progress = locked
 
-    def _abort_install_exit(self, message: str):
+    # ------------------------------------------------------------------ pending launcher readiness | ZH: 启动器就绪待确认（异步）
+    def _present_handoff_result_notice(self, outcome, msg, fresh, info=None):
+        "ZH: 普通复用/准备：不弹 QMessageBox、不写 ERROR；释放退出锁并保留窗口/计划/工作区，在既有状态栏任务项与详情层显示非阻塞简短提示。 EN: Ordinary reuse/preparing: no QMessageBox and no ERROR log; release the exit lock, keep window/plan/workspace and show a concise non-blocking notice in the existing status-bar task item/details."
+        detail = self._handoff_outcome_detail(outcome, info)
+        self._last_handoff_plan = dict(fresh) if isinstance(fresh, dict) else None
+        self._last_handoff_outcome = str(outcome)
+        self._last_handoff_outcome_message = str(msg or "")
+        self._update_handoff_notice_text = str(msg or "")
+        self._abort_install_exit(str(msg or ""), show_dialog=False, handoff_state=str(outcome), notice=str(msg or ""))
+        self._present_handoff_notice(str(outcome), str(msg or ""), detail=detail, plan=fresh)
+        try:
+            self._log("INFO", _tr("ui.update.title"), "handoff " + str(outcome) + "; window kept; non-blocking status notice")
+        except Exception:
+            pass
+
+    def _present_cancelled_notice(self, fresh=None, info=None):
+        "ZH: 已取消等待/交接：不弹模态警告；释放退出锁并在状态栏提示启动器不会后台安装，可稍后重试。 EN: Cancelled waiting/handoff: no modal warning; release the exit lock and tell in the status bar that no background install will occur; retry remains available."
+        msg = _tr("ui.update.handoff.cancelled_notice")
+        detail = _tr("ui.update.handoff.cancelled_detail")
+        if isinstance(fresh, dict):
+            self._last_handoff_plan = dict(fresh)
+        self._last_handoff_outcome = "cancelled"
+        self._last_handoff_outcome_message = msg
+        self._update_handoff_notice_text = msg
+        self._abort_install_exit(msg, show_dialog=False, handoff_state="cancelled", notice=msg)
+        self._present_handoff_notice("cancelled_notice", msg, detail=detail, plan=self._last_handoff_plan)
+        try:
+            self._log("INFO", _tr("ui.update.title"), "handoff waiting cancelled; installer not started")
+        except Exception:
+            pass
+
+    def _ensure_handoff_confirm_timer(self):
+        if self._handoff_confirm_timer is None:
+            timer = QTimer(self)
+            timer.setInterval(120)
+            timer.timeout.connect(self._poll_handoff_confirmation)
+            self._handoff_confirm_timer = timer
+        if not self._handoff_confirm_timer.isActive():
+            self._handoff_confirm_timer.start()
+
+    def _stop_handoff_confirm_timer(self):
+        try:
+            if self._handoff_confirm_timer is not None:
+                self._handoff_confirm_timer.stop()
+        except Exception:
+            pass
+
+    def _enter_pending_handoff(self, info, fresh):
+        "ZH: 进入可恢复的待确认状态：未收到本任务可信 waiting 前不退出、不关闭、不重复启动；QTimer 非阻塞轮询，GUI 保持响应。 EN: Enter a recoverable pending-confirmation state: no exit/close/second start before trusted waiting for this task; a QTimer polls non-blockingly so the GUI stays responsive."
+        if not isinstance(info, dict):
+            msg = _tr("ui.update.handoff.failed", _0="launcher_unconfirmed")
+            self._last_handoff_outcome = "failed"
+            self._update_handoff_notice_text = msg
+            self._abort_install_exit(msg, show_dialog=True, handoff_state="failed", notice=msg)
+            return False
+        token = str(info.get("launch_token") or "")
+        launcher_pid = info.get("launcher_pid")
+        original_pid = info.get("original_pid")
+        if (not token or type(launcher_pid) is not int or launcher_pid <= 0
+                or original_pid != os.getpid() or str(info.get("identity") or "") != str((fresh or {}).get("identity") or "")):
+            msg = _tr("ui.update.handoff.failed", _0="launcher_unconfirmed")
+            self._last_handoff_info = dict(info)
+            self._last_handoff_outcome = "failed"
+            self._last_handoff_outcome_message = msg
+            self._update_handoff_notice_text = msg
+            self._abort_install_exit(msg, show_dialog=True, handoff_state="failed", notice=msg)
+            try:
+                self._log("ERROR", _tr("ui.update.title"), "pending launcher result lacks trusted ownership/identity")
+            except Exception:
+                pass
+            return False
+        now = time.monotonic()
+        timeout_s = float(info.get("confirmation_timeout_seconds") or 3.0)
+        self._pending_handoff = {
+            "info": dict(info), "plan": dict(fresh) if isinstance(fresh, dict) else {},
+            "started_at": now, "slow_deadline": now + max(0.5, timeout_s),
+            "max_deadline": now + max(60.0, timeout_s + 60.0),
+            "slow_notified": False, "reason": "starting",
+            "cancel_requested": False, "cancel_reason": "", "cancel_after_close": False,
+            "cancel_retry_at": 0.0, "withdraw_notice": "", "cancel_confirmed": False,
+        }
+        self._last_handoff_info = dict(info)
+        self._last_handoff_plan = dict(fresh) if isinstance(fresh, dict) else None
+        self._last_handoff_outcome = "confirming"
+        msg = self._handoff_outcome_message("confirming")
+        self._last_handoff_outcome_message = msg
+        self._update_handoff_state = "confirming"
+        self._update_handoff_notice_text = msg
+        self._present_handoff_notice("confirming", msg, detail=self._handoff_outcome_detail("confirming", info), plan=fresh)
+        try:
+            self._log("INFO", _tr("ui.update.title"), "handoff awaiting readiness confirmation; launcher_pid=%s" % launcher_pid)
+        except Exception:
+            pass
+        # Non-blocking immediate check; if readiness is already present, complete synchronously.
+        first = self._poll_handoff_confirmation(initial=True)
+        if first == "started":
+            return True
+        if first in ("failed", "cancelled"):
+            return False
+        self._ensure_handoff_confirm_timer()
+        return False
+
+    def _present_withdraw_notice(self, pending, *, slow=False):
+        state = "withdrawing_slow" if slow else "withdrawing"
+        msg = self._handoff_outcome_message(state)
+        detail = self._handoff_outcome_detail(state, None, slow=slow, reason=str((pending or {}).get("reason") or ""))
+        self._last_handoff_outcome = state
+        self._last_handoff_outcome_message = msg
+        self._update_handoff_state = state
+        self._update_handoff_notice_text = msg
+        self._present_handoff_notice(state, msg, detail=detail, plan=(pending or {}).get("plan"), slow=slow)
+
+    def _complete_cancel_lost_to_started(self, *, info=None, plan=None, res=None):
+        "ZH: 取消到达时安装器已实际启动：绝不声称已取消/已停止，按已确认启动处理并仅关闭一次窗口。 EN: Cancellation arrived after the installer actually started: never claim cancelled/stopped; treat as confirmed start and close this window exactly once."
+        self._stop_handoff_confirm_timer()
+        pending = self._pending_handoff if isinstance(self._pending_handoff, dict) else {}
+        self._pending_handoff = None
+        base = dict(info or pending.get("info") or self._last_handoff_info or {})
+        base.update({"outcome": "started", "started": True, "exit_allowed": True, "confirmed_started": True,
+                     "pending_confirmation": False, "status": "installer_started", "code": ""})
+        self._last_handoff_info = base
+        self._last_handoff_outcome = "started"
+        self._last_handoff_outcome_message = ""
+        self._update_handoff_state = "handoff"
+        self._update_handoff_notice_text = ""
+        self._clear_handoff_notice(render=False)
+        try:
+            self._log("WARN", _tr("ui.update.title"), "cancellation arrived after installer started; not claiming stopped; closing this window once")
+        except Exception:
+            pass
+        if self._install_exit_active:
+            return "started"
+        self._install_exit_active = True
+        QTimer.singleShot(0, self._close_for_update)
+        return "started"
+
+    def _finalize_handoff_record(self, *, mode="cancel", reason="user_cancel", attempt=0):
+        "ZH: 撤回已确认后，异步重试把最终状态/lock 记录写完整（超时写 failed/launcher_not_ready；手动/外部取消写 cancelled + cancel_token），不在 UI 线程做长重试；每 250ms 短尝试，最多 12 次。 EN: After withdrawal is confirmed, asynchronously retry finishing the terminal state/lock record (timeout writes failed/launcher_not_ready; manual/external cancel writes cancelled + cancel_token); never a long UI-thread retry; short attempts every 250ms, at most 12."
+        info = getattr(self, "_last_handoff_info", None)
+        plan = getattr(self, "_last_handoff_plan", None)
+        if not isinstance(info, dict) or not isinstance(plan, dict):
+            return False
+        try:
+            from .. import update_launcher as ul
+        except Exception:
+            return False
+        done = False
+        try:
+            if mode == "timeout_failed":
+                res = ul.mark_handoff_failed(info, code="launcher_not_ready",
+                                             message="update launcher not ready before confirmation timeout; cancelled stale attempt",
+                                             plan=plan, pid=os.getpid())
+                done = bool((res or {}).get("ok"))
+            else:
+                res = ul.cancel_pending_handoff(info, reason=str(reason or "user_cancel"), plan=plan, pid=os.getpid())
+                writes = (res or {}).get("writes") or {}
+                done = bool(writes.get("state_written") and (writes.get("lock_written") or writes.get("lock_read") != "ok"))
+        except Exception:
+            done = False
+        if not done and attempt < 12 and not getattr(self, "_closed", False):
+            QTimer.singleShot(120, lambda: self._finalize_handoff_record(mode=mode, reason=reason, attempt=attempt + 1))
+        return done
+
+    def _handle_cancel_confirmed(self, *, info=None, plan=None, res=None, schedule_close=True):
+        "ZH: 启动器已确认撤回：超时原因按失败完成（launcher_not_ready），手动/外部取消按已取消完成；撤回时关窗的请求在确认后关闭窗口。 EN: Launcher confirmed withdrawal: timeout reason finishes as failure (launcher_not_ready), manual/external cancel finishes as cancelled; a close-during-withdrawal request closes the window after confirmation."
+        pending = self._pending_handoff if isinstance(self._pending_handoff, dict) else {}
+        close_after = bool(pending.get("cancel_after_close"))
+        reason = str(pending.get("cancel_reason") or "")
+        if reason == "confirmation_timeout":
+            raw = "update launcher not ready before confirmation timeout; cancelled stale attempt"
+            try:
+                from .. import update_launcher as ul
+                ul.mark_handoff_failed(info or dict(pending.get("info") or {}), code="launcher_not_ready",
+                                       message=raw, plan=plan or dict(pending.get("plan") or {}), pid=os.getpid())
+            except Exception:
+                pass
+            if close_after:
+                self._stop_handoff_confirm_timer()
+                self._pending_handoff = None
+                self._last_handoff_outcome = "failed"
+                self._update_handoff_state = "failed"
+                self._abort_install_exit("", show_dialog=False, handoff_state="failed")
+                try:
+                    self._log("INFO", _tr("ui.update.title"), "handoff timeout withdraw confirmed for window close; closing")
+                except Exception:
+                    pass
+                self._finalize_handoff_record(mode="timeout_failed")
+                if schedule_close:
+                    QTimer.singleShot(0, self.close)
+                return "failed"
+            msg = _tr("ui.update.handoff.failed", _0="launcher_not_ready")
+            out = self._fail_pending_handoff("launcher_not_ready", msg, info=info, plan=plan)
+            self._finalize_handoff_record(mode="timeout_failed")
+            return out
+        cancel_reason = str(pending.get("cancel_reason") or "user_cancel")
+        if close_after:
+            self._finish_pending_cancelled(_tr("ui.update.handoff.cancelled_notice"), info=info, plan=plan)
+            self._finalize_handoff_record(mode="cancel", reason=cancel_reason)
+            if schedule_close:
+                QTimer.singleShot(0, self.close)
+            return "cancelled"
+        self._finish_pending_cancelled(_tr("ui.update.handoff.cancelled_notice"), info=info, plan=plan)
+        self._finalize_handoff_record(mode="cancel", reason=cancel_reason)
+        return "cancelled"
+
+    def _start_pending_withdraw(self, reason, *, schedule_close=True):
+        "ZH: 统一手动取消、超时、关窗与外部取消：立即撤销本窗口退出意图、进入 withdrawing（确认前不显示已取消/不放行第二份），非阻塞写取消信号并继续跟踪。 EN: Unify manual cancel, timeout, window close and external cancel: immediately revoke this window exit intent, enter withdrawing (never show cancelled or allow a second task before confirmation), write the cancellation signal non-blockingly and keep tracking."
+        pending = self._pending_handoff
+        if not isinstance(pending, dict):
+            return {"ok": True, "requested": True, "confirmed": True, "status": "cancelled"}
+        now = time.monotonic()
+        if not pending.get("cancel_requested"):
+            pending["cancel_requested"] = True
+            pending["cancel_reason"] = str(reason or "user_cancel")
+            pending["withdraw_started_at"] = now
+        if reason == "window_close":
+            pending["cancel_after_close"] = True
+        self._install_exit_active = False
+        info = dict(pending.get("info") or {})
+        plan = dict(pending.get("plan") or {})
+        res = {}
+        try:
+            from .. import update_launcher as ul
+            res = ul.cancel_pending_handoff(info, reason=str(pending.get("cancel_reason") or reason or "user_cancel"),
+                                            plan=plan, pid=os.getpid())
+        except Exception as exc:
+            res = {"ok": False, "requested": False, "confirmed": False, "code": type(exc).__name__,
+                   "status": "cancel_unconfirmed", "message": str(exc)}
+        pending = self._pending_handoff
+        if not isinstance(pending, dict):
+            return res if isinstance(res, dict) else {"ok": False}
+        pending["last_cancel_result"] = dict(res) if isinstance(res, dict) else {}
+        pending["cancel_retry_at"] = now + 0.25
+        if not isinstance(res, dict):
+            res = {}
+        if res.get("started") or res.get("code") == "already_started":
+            if isinstance(res.get("confirmation"), dict) and res.get("confirmation"):
+                self._last_handoff_check = dict(res.get("confirmation"))
+            self._complete_cancel_lost_to_started(info=info, plan=plan, res=res)
+            return res
+        if res.get("confirmed"):
+            if isinstance(res.get("confirmation"), dict) and res.get("confirmation"):
+                self._last_handoff_check = dict(res.get("confirmation"))
+            self._handle_cancel_confirmed(info=info, plan=plan, res=res, schedule_close=schedule_close)
+            return res
+        slow = not bool(res.get("requested"))
+        self._present_withdraw_notice(pending, slow=slow)
+        try:
+            self._log("INFO", _tr("ui.update.title"), "handoff withdrawal requested; requested=%s confirmed=%s code=%s" % (bool(res.get("requested")), bool(res.get("confirmed")), res.get("code")))
+        except Exception:
+            pass
+        self._ensure_handoff_confirm_timer()
+        return res
+    def _pending_result_code(self):
+        pending = getattr(self, "_pending_handoff", None)
+        if isinstance(pending, dict):
+            return "pending"
+        st = str(getattr(self, "_last_handoff_outcome", "") or getattr(self, "_update_handoff_state", "") or "")
+        if st in ("started", "handoff"):
+            return "started"
+        if st == "cancelled":
+            return "cancelled"
+        if st in ("failed", "previous_failed"):
+            return "failed"
+        return "pending"
+
+    def _poll_withdraw_confirmation(self, pending, *, info, plan, ul):
+        "ZH: 撤回中轮询：重试取消信号/短写入、核对启动器确认；确认前保持 withdrawing（不显示已取消、不放行第二份、不退出）；安装器已启动则按 started 处理。 EN: Poll while withdrawing: retry cancel signal/short writes and check launcher confirmation; stay withdrawing until confirmation (never cancelled/second task/exit); treat installer-started evidence as started."
+        now = time.monotonic()
+        res = pending.get("last_cancel_result") if isinstance(pending.get("last_cancel_result"), dict) else {}
+        if now >= float(pending.get("cancel_retry_at") or 0):
+            try:
+                res = ul.cancel_pending_handoff(info, reason=str(pending.get("cancel_reason") or "user_cancel"),
+                                                plan=plan, pid=os.getpid()) if ul is not None else {}
+            except Exception as exc:
+                res = {"ok": False, "requested": False, "confirmed": False, "code": type(exc).__name__}
+            pending["last_cancel_result"] = dict(res) if isinstance(res, dict) else {}
+            pending["cancel_retry_at"] = now + 0.25
+            if not isinstance(res, dict):
+                res = {}
+            if res.get("started") or res.get("code") == "already_started":
+                if isinstance(res.get("confirmation"), dict) and res.get("confirmation"):
+                    self._last_handoff_check = dict(res.get("confirmation"))
+                return self._complete_cancel_lost_to_started(info=info, plan=plan, res=res)
+            if res.get("confirmed"):
+                if isinstance(res.get("confirmation"), dict) and res.get("confirmation"):
+                    self._last_handoff_check = dict(res.get("confirmation"))
+                return self._handle_cancel_confirmed(info=info, plan=plan, res=res, schedule_close=True)
+        if not isinstance(res, dict):
+            res = {}
+        conf = {}
+        if ul is not None:
+            try:
+                conf = ul.check_cancel_confirmation(info, plan=plan, pid=os.getpid())
+            except Exception as exc:
+                conf = {"decision": "pending", "reason": "confirm_error:" + type(exc).__name__, "message": str(exc)}
+        else:
+            conf = {"decision": "pending", "reason": "launcher_import_failed"}
+        self._last_handoff_check = dict(conf) if isinstance(conf, dict) else {}
+        dec = str((conf or {}).get("decision") or "pending")
+        if dec == "confirmed":
+            return self._handle_cancel_confirmed(info=info, plan=plan, res=res, schedule_close=True)
+        if dec == "started":
+            return self._complete_cancel_lost_to_started(info=info, plan=plan, res=res)
+        pending["reason"] = str((conf or {}).get("reason") or "withdrawing")
+        requested = bool(res.get("requested"))
+        elapsed = now - float(pending.get("withdraw_started_at") or now)
+        slow = (not requested) or elapsed >= 1.5
+        state = "withdrawing_slow" if slow else "withdrawing"
+        msg = self._handoff_outcome_message(state)
+        detail = self._handoff_outcome_detail(state, None, slow=slow, reason=str(pending.get("reason") or ""))
+        if self._update_handoff_state != state or self._update_handoff_notice_text != msg:
+            self._last_handoff_outcome = state
+            self._last_handoff_outcome_message = msg
+            self._update_handoff_state = state
+            self._update_handoff_notice_text = msg
+            self._present_handoff_notice(state, msg, detail=detail, plan=plan, slow=slow)
+            try:
+                self._log("INFO", _tr("ui.update.title"), "handoff withdrawal still unconfirmed; reason=" + str(pending.get("reason") or ""))
+            except Exception:
+                pass
+        return "pending"
+
+    def _poll_handoff_confirmation(self, initial=False):
+        "ZH: 非阻塞核对：撤回中先按取消确认流程处理（确认前绝不退出/不显示已取消/不放行第二份）；未撤回时仅可信 ready 完成退出一次；failed/exited 明确失败并保留窗口；开始阶段超时触发统一撤回而不是直接失败；starting/缺失/旧代/矛盾/读失败继续待确认，不递归泵事件、不 sleep。 EN: Non-blocking poll: while withdrawing, use the cancellation-confirmation path first (never exit/show cancelled/allow a second task before confirmation); otherwise only trusted ready completes one exit; failed/exited fail explicitly and keep the window; initial timeout triggers unified withdrawal instead of direct failure; starting/missing/old/contradictory/read failures stay pending, never sleeping or recursively pumping events."
+        pending = getattr(self, "_pending_handoff", None)
+        if not isinstance(pending, dict):
+            self._stop_handoff_confirm_timer()
+            return None
+        if getattr(self, "_install_exit_active", False):
+            self._stop_handoff_confirm_timer()
+            return "started"
+        info = dict(pending.get("info") or {})
+        plan = dict(pending.get("plan") or {})
+        try:
+            from .. import update_launcher as ul
+        except Exception as exc:
+            ul = None
+            ev = {"decision": "pending", "reason": "launcher_import_failed:" + type(exc).__name__, "status": ""}
+        if pending.get("cancel_requested"):
+            return self._poll_withdraw_confirmation(pending, info=info, plan=plan, ul=ul)
+        if ul is not None:
+            try:
+                ev = ul.check_handoff_readiness(info, plan=plan, pid=os.getpid())
+            except Exception as exc:
+                ev = {"decision": "pending", "reason": "readiness_error:" + type(exc).__name__, "message": str(exc), "status": ""}
+        self._last_handoff_check = dict(ev) if isinstance(ev, dict) else {}
+        dec = str((ev or {}).get("decision") or "pending")
+        reason = str((ev or {}).get("reason") or "pending")
+        pending["reason"] = reason
+        now = time.monotonic()
+        if dec == "ready":
+            mark = None
+            if ul is not None:
+                try:
+                    mark = ul.mark_handoff_ready(info, plan=plan, pid=os.getpid())
+                except Exception as exc:
+                    mark = {"ok": False, "code": "write_failed", "error": str(exc)}
+            if isinstance(mark, dict) and mark.get("ok") is False:
+                if str(mark.get("code") or "") == "cancel_marker":
+                    self._start_pending_withdraw("external_cancel")
+                    return self._pending_result_code()
+                pending["reason"] = "ready_publication_retry"
+                return "pending"
+            self._complete_pending_handoff_success(ev)
+            return "started"
+        if dec == "cancelled":
+            self._start_pending_withdraw("external_cancel")
+            return self._pending_result_code()
+        if dec == "failed":
+            code = str((ev or {}).get("code") or "launcher_failed")
+            msg = _tr("ui.update.handoff.failed", _0=code)
+            return self._fail_pending_handoff(code, msg, info=info, plan=plan, ev=ev)
+        if dec == "exited":
+            code = str((ev or {}).get("code") or "launcher_failed")
+            raw = str((ev or {}).get("message") or "update launcher exited before confirming readiness")
+            if ul is not None:
+                try:
+                    ul.mark_handoff_failed(info, code=code, message=raw, plan=plan, pid=os.getpid())
+                except Exception:
+                    pass
+            msg = _tr("ui.update.handoff.failed", _0=code)
+            return self._fail_pending_handoff(code, msg, info=info, plan=plan, ev=ev)
+        # Pending/invalid/contradictory/starting/missing/old-generation/read-failure: never authorise exit.
+        if now >= float(pending.get("max_deadline") or (now + 60.0)):
+            self._start_pending_withdraw("confirmation_timeout")
+            return self._pending_result_code()
+        slow_due = now >= float(pending.get("slow_deadline") or now)
+        if slow_due and not pending.get("slow_notified"):
+            pending["slow_notified"] = True
+            state = "confirming_slow"
+            msg = self._handoff_outcome_message(state)
+            detail = self._handoff_outcome_detail(state, info, slow=True, reason=reason)
+            self._last_handoff_outcome = state
+            self._last_handoff_outcome_message = msg
+            self._update_handoff_state = state
+            self._update_handoff_notice_text = msg
+            self._present_handoff_notice(state, msg, detail=detail, plan=plan, slow=True)
+            try:
+                self._log("INFO", _tr("ui.update.title"), "handoff still awaiting readiness confirmation; reason=" + reason)
+            except Exception:
+                pass
+        return "pending"
+    def _complete_pending_handoff_success(self, ev=None):
+        "ZH: 收到可信就绪后才授权退出一次：停轮询、清非阻塞提示、安排关闭窗口；其它窗口/旧代绝不触发。 EN: Only after trusted readiness is received authorise one exit: stop polling, clear the non-blocking notice and schedule close; other windows/old generations never trigger this."
+        pending = self._pending_handoff
+        if isinstance(pending, dict) and pending.get("cancel_requested"):
+            return
+        self._stop_handoff_confirm_timer()
+        self._pending_handoff = None
+        info = dict((pending or {}).get("info") or self._last_handoff_info or {})
+        info.update({"outcome": "started", "started": True, "exit_allowed": True, "confirmed_started": True,
+                     "pending_confirmation": False, "status": str((ev or {}).get("status") or "waiting")})
+        self._last_handoff_info = info
+        self._last_handoff_outcome = "started"
+        self._last_handoff_outcome_message = ""
+        self._update_handoff_state = "handoff"
+        self._update_handoff_notice_text = ""
+        self._clear_handoff_notice(render=False)
+        if self._install_exit_active:
+            return
+        self._install_exit_active = True
+        try:
+            self._log("INFO", _tr("ui.update.title"), _tr("ui.update.exit.launcher_started"))
+        except Exception:
+            pass
+        QTimer.singleShot(0, self._close_for_update)
+
+    def _fail_pending_handoff(self, code, msg, *, info=None, plan=None, ev=None):
+        "ZH: 待确认期间失败/退出：停轮询、保留窗口/工作区、显示真正失败原因并允许重试。 EN: Failure/exit while pending: stop polling, keep window/workspace, show genuine failure reason and allow retry."
+        self._stop_handoff_confirm_timer()
+        pending = self._pending_handoff
+        self._pending_handoff = None
+        base_info = dict(info or (pending or {}).get("info") or {})
+        base_info.update({"outcome": "failed", "started": False, "exit_allowed": False, "status": "failed",
+                          "code": str(code or "launcher_failed"), "message": str(msg or "")})
+        self._last_handoff_info = base_info
+        self._last_handoff_outcome = "failed"
+        self._last_handoff_outcome_message = str(msg or "")
+        self._update_handoff_notice_text = str(msg or "")
+        self._update_handoff_state = "failed"
+        self._abort_install_exit(str(msg or ""), show_dialog=True, handoff_state="failed", notice=str(msg or ""))
+        return "failed"
+
+    def _finish_pending_cancelled(self, msg, *, info=None, plan=None):
+        "ZH: 取消/外部取消后释放退出锁、保留窗口与已下载计划，显示非阻塞已取消提示，可稍后重试。 EN: After cancel/external cancellation release the exit lock, keep window and downloaded plan, show a non-blocking cancelled notice; retry remains available."
+        self._stop_handoff_confirm_timer()
+        pending = self._pending_handoff
+        self._pending_handoff = None
+        base_info = dict(info or (pending or {}).get("info") or {})
+        base_info.update({"outcome": "cancelled", "started": False, "exit_allowed": False, "status": "cancelled"})
+        self._last_handoff_info = base_info
+        if isinstance(plan, dict):
+            self._last_handoff_plan = dict(plan)
+        elif isinstance((pending or {}).get("plan"), dict):
+            self._last_handoff_plan = dict((pending or {}).get("plan"))
+        self._last_handoff_outcome = "cancelled"
+        self._last_handoff_outcome_message = str(msg or "")
+        self._update_handoff_notice_text = str(msg or "")
+        self._abort_install_exit(str(msg or ""), show_dialog=False, handoff_state="cancelled", notice=str(msg or ""))
+        self._present_handoff_notice("cancelled_notice", str(msg or ""), detail=_tr("ui.update.handoff.cancelled_detail"), plan=self._last_handoff_plan)
+        try:
+            self._log("INFO", _tr("ui.update.title"), "handoff waiting cancelled; installer not started")
+        except Exception:
+            pass
+
+    def _cancel_pending_handoff(self, reason="user_cancel"):
+        "ZH: 统一撤回入口（手动取消/窗口关闭）：启动非阻塞撤回流程并立刻核对一次；仅当取消已确认（或安装器已确认启动）才返回 True；确认前保持 withdrawing/窗口，不显示已取消、不放行第二份、不阻塞 UI。 EN: Unified withdrawal entry (manual cancel/window close): start non-blocking withdrawal and check once; return True only when cancellation is confirmed (or installer start is confirmed); before confirmation keep withdrawing/window, never show cancelled, allow no second task, never block the UI."
+        pending = getattr(self, "_pending_handoff", None)
+        if not isinstance(pending, dict):
+            return True
+        try:
+            self._start_pending_withdraw(str(reason or "user_cancel"), schedule_close=False)
+        except Exception as exc:
+            try:
+                self._log("ERROR", _tr("ui.update.title"), "cancel handoff failed: " + type(exc).__name__ + ": " + str(exc))
+            except Exception:
+                pass
+            return False
+        try:
+            self._poll_handoff_confirmation()
+        except Exception:
+            pass
+        return not isinstance(getattr(self, "_pending_handoff", None), dict)
+
+    def _recheck_pending_handoff(self):
+        "ZH: 用户点击“重新检测/重试撤回”：撤回中重试取消写入并核对启动器确认（确认前保持 withdrawing）；普通待确认则做一次就绪核对；成功/失败/取消按同一安全规则处理。 EN: User Re-check/retry withdrawal: while withdrawing retry cancel writes and verify launcher confirmation (stay withdrawing until confirmed); while normally pending run one readiness check; ready/failed/cancelled follow the same safe rules."
+        pending = getattr(self, "_pending_handoff", None)
+        if not isinstance(pending, dict):
+            return self._retry_handoff_notice()
+        if pending.get("cancel_requested"):
+            try:
+                self._start_pending_withdraw(str(pending.get("cancel_reason") or "user_cancel"))
+            except Exception:
+                pass
+            return self._poll_handoff_confirmation()
+        res = self._poll_handoff_confirmation()
+        if res == "pending":
+            info = dict(pending.get("info") or {})
+            plan = dict(pending.get("plan") or {})
+            reason = str(pending.get("reason") or "pending")
+            pending["slow_notified"] = True
+            msg = self._handoff_outcome_message("confirming_slow")
+            detail = self._handoff_outcome_detail("confirming_slow", info, slow=True, reason=reason)
+            self._last_handoff_outcome = "confirming_slow"
+            self._last_handoff_outcome_message = msg
+            self._update_handoff_state = "confirming_slow"
+            self._update_handoff_notice_text = msg
+            self._present_handoff_notice("confirming_slow", msg, detail=detail, plan=plan, slow=True)
+        return res
+    def _retry_handoff_notice(self):
+        "ZH: 从已取消/准备/普通提示安全重试同一已验证计划；若旧启动器仍存活，启动器只返回 preparing/reused，不并发启动第二份。 EN: Safely retry the same verified plan from a cancelled/preparing/ordinary notice; if an old launcher is still alive the launcher only returns preparing/reused and never spawns a second copy."
+        if getattr(self, "_pending_handoff", None) is not None:
+            return False
+        if getattr(self, "_install_exit_in_progress", False) or getattr(self, "_install_exit_active", False):
+            return False
+        plan = getattr(self, "_last_handoff_plan", None)
+        if not isinstance(plan, dict) or not plan.get("installer_path"):
+            return False
+        try:
+            return bool(self._begin_install_exit(dict(plan)))
+        except Exception as exc:
+            try:
+                self._log("ERROR", _tr("ui.update.title"), "retry handoff failed: " + type(exc).__name__ + ": " + str(exc))
+            except Exception:
+                pass
+            return False
+
+    def _abort_install_exit(self, message: str, *, show_dialog: bool = True, handoff_state: str = "idle", notice: str = ""):
         "ZH: 中止退出并安装：撤销锁定与冻结、恢复入口、记录原因并显示可见错误；不关闭软件也不启动安装器。 EN: Abort exit-and-install: release lock and frozen state, restore entries, log the reason and show a visible error without closing the app or starting the installer."
         self._install_exit_in_progress = False
         self._install_exit_active = False
         self._install_exit_plan = None
         self._pending_update_exit = None
         self._install_confirm_prompting = False
+        self._update_handoff_state = str(handoff_state or "idle")
+        self._update_handoff_notice_text = str(notice or "")
         self._update_close_prompting = False
         self._accepted_close_request = None
         self._update_close_invalidated = None
@@ -8829,7 +9697,17 @@ class MainWindow(QMainWindow):
             self.refresh()
         except Exception:
             pass
-        self._show_install_error(message)
+        try:
+            bg = getattr(self, "update_background", None)
+            if bg is not None:
+                if hasattr(bg, "clear_handoff_notice"):
+                    bg.clear_handoff_notice(render=False)
+                if hasattr(bg, "refresh_handoff_view"):
+                    bg.refresh_handoff_view()
+        except Exception:
+            pass
+        if show_dialog:
+            self._show_install_error(message)
 
     def _persist_exit_state(self):
         "ZH: 两条退出路径共用的持久化步骤：写工作区、几何与设备选择并 sync，随后显式检查写入异常与 QSettings.status；失败返回 (False, 说明)，成功返回 (True, "")。 EN: Shared persistence step for both exit paths: write workspace, geometry and selected board, sync, then explicitly check write errors and QSettings.status; returns (False, detail) on failure and (True, "") on success."
@@ -9087,6 +9965,8 @@ class MainWindow(QMainWindow):
             self._abort_install_exit(_tr("ui.update.exit.blocked_stop_unconfirmed", _0=", ".join(unconf)))
             return False
         self._install_exit_plan = fresh
+        self._update_handoff_state = "pending"
+        self._update_handoff_notice_text = ""
         self._set_update_lock(True)
         try:
             self.sb_update.setText(_tr("ui.update.exit.pending"))
@@ -9104,10 +9984,121 @@ class MainWindow(QMainWindow):
         if str(fresh.get("current_version", current_now)) != current_now:
             self._abort_install_exit(_tr("ui.update.exit.version_changed"))
             return False
+        self._last_handoff_info = None
+        self._last_handoff_outcome = ""
+        self._last_handoff_outcome_message = ""
+        self._last_handoff_plan = dict(fresh)
+        self._update_handoff_state = "handoff"
         try:
             info = self._launch_update_handoff(fresh)
         except Exception as exc:
-            self._abort_install_exit(_tr("ui.update.exit.launch_failed", _0=str(exc)))
+            code = str(getattr(exc, "code", "") or "")
+            if self._is_handoff_conflict_error(exc):
+                resolved = self._resolve_update_handoff_block(exc, fresh)
+                if resolved == "retry_ok":
+                    retry_info = getattr(self, "_last_handoff_info", None)
+                    if isinstance(retry_info, dict) and self._handoff_outcome(retry_info) == "started":
+                        # ZH: 只有重新检测后由本窗口实际完成并确认的交接才允许退出一次。 EN: Only a handoff actually completed and confirmed by this window after Re-check permits one exit.
+                        self._last_handoff_outcome = "started"
+                        self._install_exit_active = True
+                        try:
+                            self._log("INFO", _tr("ui.update.title"), _tr("ui.update.handoff.retrying"))
+                        except Exception:
+                            pass
+                        QTimer.singleShot(0, self._close_for_update)
+                        return True
+                    # ZH: 重试未提供已确认启动证据（例如旧替身只返回 retry_ok）时不得退出。 EN: A retry without confirmed-start evidence (e.g. an old stub returning only retry_ok) must not exit.
+                    resolved = self._handoff_outcome(retry_info)
+                if resolved == "confirming":
+                    retry_info = getattr(self, "_last_handoff_info", None)
+                    if isinstance(retry_info, dict) and self._handoff_outcome(retry_info) == "confirming":
+                        return bool(self._enter_pending_handoff(retry_info, fresh))
+                    resolved = "failed"
+                if resolved == "blocked":
+                    msg = str(getattr(self, "_last_handoff_outcome_message", "") or "")
+                    if not msg:
+                        msg = self._handoff_localized_message(exc, self._update_handoff_inspection(fresh, exc))
+                    self._last_handoff_outcome = "blocked"
+                    self._update_handoff_notice_text = msg
+                    self._abort_install_exit(msg, show_dialog=False, handoff_state="blocked", notice=msg)
+                    try:
+                        self._log("ERROR", _tr("ui.update.title"), "handoff blocked: " + code + " :: " + str(getattr(exc, "detail", "") or getattr(exc, "message", "") or exc))
+                    except Exception:
+                        pass
+                    return False
+                if resolved in ("reused", "preparing"):
+                    msg = str(getattr(self, "_last_handoff_outcome_message", "") or "") or self._handoff_outcome_message(resolved)
+                    self._present_handoff_result_notice(resolved, msg, fresh, info=getattr(self, "_last_handoff_info", None))
+                    return False
+                if resolved == "cancelled":
+                    self._present_cancelled_notice(fresh, info=getattr(self, "_last_handoff_info", None))
+                    return False
+                if resolved not in ("previous_failed", "failed"):
+                    resolved = "failed"
+                msg = str(getattr(self, "_last_handoff_outcome_message", "") or "") or self._handoff_outcome_message(resolved)
+                self._last_handoff_outcome = resolved
+                self._update_handoff_notice_text = msg
+                self._abort_install_exit(msg, show_dialog=True, handoff_state=resolved, notice=msg)
+                try:
+                    self._log("ERROR", _tr("ui.update.title"),
+                              "handoff after re-check did not start by this window: outcome=" + resolved + "; window kept")
+                except Exception:
+                    pass
+                return False
+            # ZH: 非交接冲突（如启动器创建失败、前次并发尝试失败/取消）按明确结果处理；失败保留窗口并提示，取消用非阻塞提示；绝不退出。 EN: Non-conflict failures (spawn failure, previously failed concurrent attempt) are explicit; failures keep the window with a reason, cancellation uses a non-blocking notice; never exit.
+            if code in ("handoff_cancelled", "launcher_cancelled"):
+                self._last_handoff_outcome = "cancelled"
+                self._present_cancelled_notice(fresh)
+                return False
+            if code == "handoff_previous_failed":
+                outcome = "previous_failed"
+                msg = self._handoff_outcome_message(outcome)
+            else:
+                outcome = "failed"
+                msg = _tr("ui.update.handoff.failed", _0=code or "launcher_failed")
+            self._last_handoff_outcome = outcome
+            self._last_handoff_outcome_message = msg
+            self._update_handoff_notice_text = msg
+            self._abort_install_exit(msg, show_dialog=True, handoff_state=outcome, notice=msg)
+            try:
+                self._log("ERROR", _tr("ui.update.title"), "launcher failed: " + code + " :: " + str(exc))
+            except Exception:
+                pass
+            return False
+        # ZH: 统一结果判定：只有确认 started 且 exit_allowed 非 False 才关闭窗口退出一次；confirming 进入异步待确认；复用/准备用非阻塞状态栏提示；失败/取消不退出。 EN: Unified outcome: only confirmed started with exit_allowed not False closes/exits once; confirming enters async pending; reuse/preparing use non-blocking status notices; failures/cancellation never exit.
+        outcome = self._handoff_outcome(info)
+        self._last_handoff_info = dict(info) if isinstance(info, dict) else None
+        self._last_handoff_outcome = outcome
+        if outcome == "confirming":
+            return bool(self._enter_pending_handoff(info, fresh))
+        if outcome in ("reused", "preparing"):
+            msg = self._handoff_outcome_message(outcome, info)
+            self._present_handoff_result_notice(outcome, msg, fresh, info=info)
+            return False
+        if outcome == "cancelled":
+            self._present_cancelled_notice(fresh, info=info)
+            return False
+        if outcome != "started":
+            msg = self._handoff_outcome_message(outcome, info)
+            self._last_handoff_outcome_message = msg
+            self._update_handoff_notice_text = msg
+            self._abort_install_exit(msg, show_dialog=True, handoff_state=outcome, notice=msg)
+            try:
+                detail = ""
+                if isinstance(info, dict):
+                    detail = "status=%s launcher_pid=%s state_path=%s" % (
+                        info.get("status"), info.get("launcher_pid"), info.get("state_path"))
+                self._log("WARN", _tr("ui.update.title"),
+                          "handoff result did not start by this window: outcome=" + outcome + "; window kept; " + detail)
+            except Exception:
+                pass
+            return False
+        # Defensive: explicit exit refusal or unconfirmed started marker must not authorise exit.
+        if (not isinstance(info, dict) or info.get("started") is not True
+                or info.get("exit_allowed") is False or info.get("pending_confirmation") is True):
+            msg = self._handoff_outcome_message("preparing", info)
+            self._last_handoff_outcome = "preparing"
+            self._present_handoff_result_notice("preparing", msg, fresh, info=info)
             return False
         self._install_exit_active = True
         try:
@@ -10899,6 +11890,34 @@ class MainWindow(QMainWindow):
         return ok
 
     def closeEvent(self, e):
+        # ZH: 启动器尚未就绪/待确认或正在撤回时关闭窗口：发起/续接统一撤回（独立取消信号 + 短写入，不杀进程、不删锁）；仅当启动器确认撤回（或已确认启动）才允许关闭，撤回未确认时保持窗口并显示 withdrawing/withdrawing_slow。 EN: Closing while readiness is pending or withdrawal is in progress: start/continue unified withdrawal (independent cancel signal + short writes; never kill or delete locks); only close when the launcher confirms withdrawal (or installer start is confirmed); while unconfirmed keep the window and show withdrawing/withdrawing_slow.
+        if (isinstance(getattr(self, "_pending_handoff", None), dict)
+                and not getattr(self, "_install_exit_active", False)):
+            ok = False
+            try:
+                ok = bool(self._cancel_pending_handoff(reason="window_close"))
+            except Exception:
+                ok = False
+            if not ok:
+                try:
+                    e.ignore()
+                except Exception:
+                    pass
+                try:
+                    pending = self._pending_handoff or {}
+                    if pending.get("cancel_requested"):
+                        last_res = pending.get("last_cancel_result") if isinstance(pending.get("last_cancel_result"), dict) else {}
+                        slow = self._update_handoff_state == "withdrawing_slow" or not bool(last_res.get("requested"))
+                        self._present_withdraw_notice(pending, slow=slow)
+                    else:
+                        msg = _tr("ui.update.handoff.confirming_slow")
+                        self._update_handoff_notice_text = msg
+                        self._present_handoff_notice("confirming_slow", msg,
+                                                     detail=_tr("ui.update.handoff.confirming_slow_detail"),
+                                                     plan=pending.get("plan"), slow=True)
+                except Exception:
+                    pass
+                return
         # ZH: 08：后台 CSV 导出仍在进行时先明确询问；确认取消导出并等待清理后再继续退出，避免半份文件。 EN: 08: ask explicitly when a background CSV export is running; only after confirmed cancel+wait cleanup do we continue exiting (never leave partial files).
         if (not getattr(self, "_closed", False) and not getattr(self, "_exit_confirm_in_progress", False)
                 and not getattr(self, "_install_exit_active", False) and not getattr(self, "_update_close_prompting", False)):

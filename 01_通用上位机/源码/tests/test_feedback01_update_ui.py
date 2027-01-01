@@ -353,7 +353,9 @@ def test_exit_aborts_on_firmware_busy_launcher_failure_and_unconfirmed_stop():
             old_launch = w._launch_update_handoff
             def boom(p): raise RuntimeError("launcher boom")
             w._launch_update_handoff = boom
-            assert w._begin_install_exit(plan) is False and not launches and "launcher boom" in errors[-1], errors
+            # ZH: 旧断言要求把底层英文异常拼进中文弹窗；按“本地化摘要 + 技术详情只进日志/可复制详情”的新约束更新。 EN: The old assertion required raw English exception text in the dialog; updated for localised summary plus technical details only in logs/copyable details.
+            assert w._begin_install_exit(plan) is False and not launches and "launcher boom" not in errors[-1], errors
+            assert "更新交接" in errors[-1] or "launcher_failed" in errors[-1], errors
             assert not w._install_exit_in_progress and w.isVisible()
             w._launch_update_handoff = old_launch
             e.add_simulator(sim.make_l1(uid=bytes([0x92]) * 12, roles=(1, 2)))
@@ -441,6 +443,111 @@ def test_external_installer_close_request_ack_and_safe_exit():
                 if "b" in locals() and b.state in ("capturing", "waiting_first", "starting"): e.stop_capture(b.key)
             except Exception: pass
             _close_win(w2)
+def test_handoff_block_dialog_recheck_zip_and_localised_messages():
+    "ZH: 旧交接终态/损坏记录遇到保护提示：普通说明本地化且不拼英文异常；重新检测后旧终态归档并重试同一计划；损坏/不确定保留保护且只关闭不启动；详情可复制。 EN: Protection prompts for legacy-ended/corrupt handoffs: user copy is localised with no raw English exception; Re-check archives a confirmed-ended legacy record and retries only the same plan; corrupt/uncertain records keep protection on Close with no launch; details are copyable."
+    import time as _time
+    from arrayreader import update_launcher as L
+    from arrayreader.update_handoff import HandoffError
+    from arrayreader.ui import update_dialogs as UD
+    with tempfile.TemporaryDirectory(prefix="fb01_handoff_block_") as td:
+        folder = Path(td); qs, svc, plan, path, cache = _make_plan(folder)
+        w = _win(folder, qs, svc); launches = []; errors = []
+        w._launch_update_handoff = lambda p: (launches.append(dict(p)) or {"ok": True, "started": True})
+        w._show_install_error = lambda msg: errors.append(str(msg))
+        root = cache.parent / UH.HANDOFF_DIR_NAME; root.mkdir(parents=True, exist_ok=True)
+        paths = L.handoff_paths(cache_dir=cache)
+        old_ts = "2026-12-31T08:12:00Z"
+        lock = {"schema": 1, "kind": L.LAUNCHER_LOCK_KIND, "identity": "a" * 64, "original_pid": 11001,
+                "launcher_pid": 11002, "timeout_seconds": 45.0, "created_utc": old_ts,
+                "script_path": str(paths["script"]), "config_path": str(paths["config"]),
+                "state_path": str(paths["state"]), "log_path": str(paths["log"])}
+        state = {"schema": 1, "kind": L.LAUNCHER_STATE_KIND, "identity": "a" * 64,
+                 "installer_path": str(path), "filename": path.name, "version": VERSION,
+                 "current_version": "1.3.1", "channel": "stable", "source": "https://example.invalid/stable.json",
+                 "asset_sha256": "b" * 64, "bytes": int(path.stat().st_size), "original_pid": 11001,
+                 "launcher_pid": 11002, "installer_pid": 11003, "status": "installer_started",
+                 "code": "", "message": "installer started interactively with no arguments",
+                 "log_path": str(paths["log"]), "recovery_path": str(path), "updated_utc": old_ts}
+        orig_dialog = UD.HandoffBlockedDialog; seen = []
+        class FakeBlock:
+            def __init__(self, parent, *, inspection=None, message="", technical="", title=None):
+                self.inspection = dict(inspection or {}); self.message = message; self.technical = technical
+                self.choice = "recheck" if len(seen) == 0 else "close"; seen.append(self)
+            def exec(self): return 1
+            def deleteLater(self): pass
+        try:
+            paths["lock"].write_text(json.dumps(lock), encoding="utf-8")
+            paths["state"].write_text(json.dumps(state), encoding="utf-8")
+            old = _time.time() - 4 * 3600
+            for pth in (paths["lock"], paths["state"]): os.utime(pth, (old, old))
+            UD.HandoffBlockedDialog = FakeBlock
+            exc = HandoffError("legacy update handoff blocked", "handoff_uncertain")
+            assert w._resolve_update_handoff_block(exc, plan) == "retry_ok"
+            assert len(launches) == 1 and launches[0].get("identity") == plan.get("identity"), launches
+            assert len(seen) == 1 and "无法可靠确认" in seen[0].message and "legacy update handoff blocked" not in seen[0].message, seen[0].message
+            assert "handoff_uncertain" in seen[0].technical and "evidence" in seen[0].technical
+            # Re-check itself is read-only; archival is done by the real guarded launcher (covered by post-fix verify/core tests). Here launch is a recording stand-in.
+            assert paths["state"].is_file() and L.inspect_handoff(cache_dir=cache).get("state") == "ended"
+            # Corrupt state: re-check still uncertain, close keeps protection and does not launch.
+            seen.clear(); launches.clear()
+            paths["state"].write_text("{broken", encoding="utf-8")
+            blocker = HandoffError("handoff record unreadable", "handoff_uncertain")
+            assert w._resolve_update_handoff_block(blocker, plan) == "blocked"
+            assert launches == [] and paths["state"].read_text(encoding="utf-8") == "{broken", "uncertain record was cleaned or launched"
+            assert len(seen) == 2 and ("无法可靠" in seen[1].message) and "broken" not in seen[1].message, seen[1].message
+            # Dialog controls: localised buttons, details toggle/copy, Esc/Close do not cancel anything.
+            dlg = orig_dialog(w, inspection={"state": "uncertain", "code": "handoff_state_corrupt"},
+                              message="无法可靠确认上一次更新交接是否结束", technical="technical-evidence")
+            dlg.show(); _pump(0.05)
+            assert dlg.btn_recheck.text() in ("重新检测", "Re-check")
+            assert dlg.btn_details.text() in ("查看详情", "View details")
+            assert not dlg.details_panel.isVisible()
+            QTest.mouseClick(dlg.btn_details, Qt.LeftButton); _pump(0.03)
+            assert dlg.details_panel.isVisible() and dlg.details_edit.isReadOnly() and "technical-evidence" in dlg.details_edit.toPlainText()
+            QTest.mouseClick(dlg.btn_copy, Qt.LeftButton); _pump(0.03)
+            assert APP.clipboard().text() == "technical-evidence"
+            QTest.mouseClick(dlg.btn_close, Qt.LeftButton)
+            assert dlg.choice == "close"
+            dlg.deleteLater()
+            return {"recheck_retried_same_plan": True, "retry_launch_count": 1, "corrupt_preserved": True,
+                    "dialog_details_copy": True, "localised_no_raw_english": True,
+                    "archive_covered_by_core_and_post_fix_script": True}
+        finally:
+            UD.HandoffBlockedDialog = orig_dialog
+            try:
+                L.reset_handoff_state(cache_dir=cache)
+            except Exception:
+                pass
+            _close_win(w)
+
+
+def test_begin_install_exit_blocked_handoff_keeps_window_and_state():
+    "ZH: 交接保护/不确定时 _begin_install_exit 不关闭窗口、不标为已退出；本地化错误进日志/弹窗，交接状态标记为 blocked，录制仍被安全停止保存。 EN: When the handoff is protected/uncertain, _begin_install_exit keeps the window open and not active; localised error is shown/logged, handoff stage is blocked, and recording is still safely stopped/saved."
+    from arrayreader import update_launcher as L
+    from arrayreader.update_handoff import HandoffError
+    from arrayreader.ui import update_dialogs as UD
+    with tempfile.TemporaryDirectory(prefix="fb01_handoff_abort_") as td:
+        folder = Path(td); qs, svc, plan, path, cache = _make_plan(folder)
+        from arrayreader.engine import Engine
+        e = Engine(); w = _win(folder, qs, svc, engine=e); errors = []
+        w._show_install_error = lambda msg: errors.append(str(msg))
+        w._resolve_update_handoff_block = lambda exc, fresh: "blocked"
+        def blocked(p):
+            exc = HandoffError("another handoff is active", "handoff_in_progress")
+            exc.inspection = {"state": "active", "code": "active_installer", "active": True, "reclaimable": False,
+                              "detail": "installer pid 4242 active", "existing": {"status": "installer_started"}}
+            raise exc
+        w._launch_update_handoff = blocked
+        try:
+            assert w._begin_install_exit(plan) is False
+            assert w.isVisible() and not w._install_exit_active and not w._install_exit_in_progress
+            assert w._update_handoff_state == "blocked" and w._update_handoff_notice_text
+            assert "另一个更新交接" in w._update_handoff_notice_text and "another handoff" not in w._update_handoff_notice_text
+            assert errors == [], errors  # blocked dialog already shown by _resolve; no duplicate modal
+            return {"window_kept": True, "handoff_state": w._update_handoff_state, "localised_notice": w._update_handoff_notice_text}
+        finally:
+            _close_win(w)
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True); SCREEN.mkdir(parents=True, exist_ok=True)
     for name, fn in (("streaming_progress_before_response_ends_and_auto_prompt", test_streaming_progress_before_response_ends_and_auto_prompt),
@@ -450,7 +557,9 @@ def main():
                      ("idle_exit_saves_and_launches_once", test_idle_exit_saves_and_launches_once),
                      ("active_capture_recording_confirmation_and_safe_exit", test_active_capture_recording_confirmation_and_safe_exit),
                      ("exit_aborts_on_firmware_busy_launcher_failure_and_unconfirmed_stop", test_exit_aborts_on_firmware_busy_launcher_failure_and_unconfirmed_stop),
-                     ("external_installer_close_request_ack_and_safe_exit", test_external_installer_close_request_ack_and_safe_exit)):
+                     ("external_installer_close_request_ack_and_safe_exit", test_external_installer_close_request_ack_and_safe_exit),
+                     ("handoff_block_dialog_recheck_zip_and_localised_messages", test_handoff_block_dialog_recheck_zip_and_localised_messages),
+                     ("begin_install_exit_blocked_handoff_keeps_window_and_state", test_begin_install_exit_blocked_handoff_keeps_window_and_state)):
         note(name, fn)
     ok = all(v["passed"] for v in RES.values())
     out = {"ok": ok, "passed": sum(1 for v in RES.values() if v["passed"]), "total": len(RES), "results": RES}

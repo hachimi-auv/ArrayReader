@@ -1,5 +1,5 @@
-"""ZH: 工作台交互01 · 活动栏点击与侧栏收放回归：当前页收放、其他页导航并展开、空工作区、扩展中心、溢出菜单、键盘、抽屉、宽度记忆与采集不受影响。
-EN: Workbench interaction 01 · activity-rail click and sidebar toggle regression: current page toggles, other pages navigate/expand, empty workspace, extensions, overflow menu, keyboard, drawer, width memory and capture isolation.
+"""ZH: 工作台交互01 · 活动栏点击与侧栏收放回归（按 更新与交互修正01 · P1 四格规则更新）：展开/收起两态下当前页只收放、点其他有效页只导航并保持原侧栏状态；含空工作区首次点击保持原状态、扩展中心、溢出菜单、键盘、抽屉、宽度记忆与采集不受影响。
+EN: Workbench interaction 01 · activity-rail click and sidebar toggle regression (updated to the P1 four-state rule): in both expanded and collapsed states the current page only toggles the sidebar and another valid page only navigates while keeping the prior sidebar state; also covers empty workspace first click keeping state, extensions, overflow menu, keyboard, drawer, width memory and capture isolation.
 """
 from __future__ import annotations
 import json, os, sys, tempfile, time, traceback
@@ -8,7 +8,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 HERE = Path(__file__).resolve().parent; SRC = HERE.parent; ROOT = SRC.parents[1]
-OUT = ROOT / "08_验证" / "待复验" / "工作台交互与传感器库01" / "01_左侧导航"
+OUT = Path(os.environ.get("WB01_OUT") or (ROOT / "08_验证" / "待复验" / "工作台交互与传感器库01" / "01_左侧导航"))
 sys.path.insert(0, str(SRC)); sys.path.insert(0, str(HERE))
 from PySide6.QtCore import QSettings, QPoint, QSize, Qt
 from PySide6.QtTest import QTest
@@ -129,17 +129,21 @@ def test_all_table_combinations():
         assert len(c.activations) == act0, ("current rail click must not reactivate page", c.activations)
         assert list(w._workspace_model.open_ids) == open1 and list(w._workspace_model.mru) == mru0
         assert [i for i, b in enumerate(w.rail_buttons) if b.isChecked()] == [UI.PAGE_TREND]
-        # collapsed + other page -> navigate and expand in one click
+        # collapsed + other page -> navigate, sidebar stays collapsed (P1 four-state rule)
         click_rail(c, UI.PAGE_HEAT)
-        assert w.page == UI.PAGE_HEAT and w.side.isVisible() is True, (w.page, w.side.isVisible())
+        assert w.page == UI.PAGE_HEAT and w.side.isVisible() is False, (w.page, w.side.isVisible())
         assert w._workspace_model.active == "heatmap"
         # collapsed + current page -> expand without reactivation
         click_rail(c, UI.PAGE_HEAT)
+        assert w.page == UI.PAGE_HEAT and w.side.isVisible() is True, (w.page, w.side.isVisible())
+        # expanded + current page -> collapse again without reactivation
+        click_rail(c, UI.PAGE_HEAT)
         assert w.page == UI.PAGE_HEAT and w.side.isVisible() is False
         act1 = len(c.activations); mru1 = list(w._workspace_model.mru)
+        open1b = list(w._workspace_model.open_ids)
         click_rail(c, UI.PAGE_HEAT)
         assert w.page == UI.PAGE_HEAT and w.side.isVisible() is True
-        assert len(c.activations) == act1 and list(w._workspace_model.mru) == mru1
+        assert len(c.activations) == act1 and list(w._workspace_model.mru) == mru1 and list(w._workspace_model.open_ids) == open1b
         # Ctrl+B collapses; central tabs keep it collapsed; current rail icon expands without navigation
         w._toggle_side(); pump(0.1)
         assert w.side.isVisible() is False
@@ -170,12 +174,21 @@ def test_empty_workspace_and_disabled():
             w.workspace.request_close(vid); pump(0.05)
         assert w.page == -1, w.page
         assert [i for i, b in enumerate(w.rail_buttons) if b.isChecked()] == []
-        # ensure sidebar collapsed then click any available page icon -> open + expand
+        # ensure sidebar collapsed then click any available page icon -> open target, keep sidebar collapsed
         if w.side.isVisible():
             w._toggle_side(); pump(0.1)
         click_rail(c, UI.PAGE_REC)
-        assert w.page == UI.PAGE_REC and w.side.isVisible() is True, (w.page, w.side.isVisible())
+        assert w.page == UI.PAGE_REC and w.side.isVisible() is False, (w.page, w.side.isVisible())
         assert "records" in w._workspace_model.open_ids and w._workspace_model.active == "records"
+        # empty workspace while expanded: first click opens the target and keeps the sidebar expanded
+        for vid in list(w._workspace_model.open_ids):
+            w.workspace.request_close(vid); pump(0.05)
+        pump(0.15)
+        assert w.page == -1, w.page
+        w._toggle_side(); pump(0.1)
+        assert w.side.isVisible() is True
+        click_rail(c, UI.PAGE_TREND)
+        assert w.page == UI.PAGE_TREND and w.side.isVisible() is True, (w.page, w.side.isVisible())
         # disabled entry changes nothing
         w.rail_buttons[UI.PAGE_TREND].setEnabled(False)
         state0 = (w.page, w.side.isVisible(), list(w._workspace_model.open_ids), list(w._workspace_model.mru))
@@ -203,7 +216,7 @@ def test_keyboard_space_enter_and_overflow():
         QTest.keyClick(btn, Qt.Key_Return); pump(0.15)
         assert w.page == UI.PAGE_HEAT and w.side.isVisible() != after_space, (after_space, w.side.isVisible())
         assert [i for i, b in enumerate(w.rail_buttons) if b.isChecked()] == [UI.PAGE_HEAT]
-        # overflow menu: choose a hidden page entry -> navigate/expand; menu items share rail rule
+        # overflow menu: choose a hidden page entry while collapsed -> navigate and stay collapsed; menu items share rail rule
         w.resize(1440, 370); pump(0.25); w._arrange_rail(); pump(0.1)
         assert w._rail_hidden, "short window should overflow some rail entries"
         target = next((p for p in w._rail_hidden if p != w.page), None)
@@ -219,7 +232,7 @@ def test_keyboard_space_enter_and_overflow():
         act = next((a for a in menu.actions() if a.text() == title), None)
         assert act is not None, ([a.text() for a in menu.actions()], title)
         act.trigger(); pump(0.15)
-        assert w.page == target and w.side.isVisible() is True, (target, w.page, w.side.isVisible())
+        assert w.page == target and w.side.isVisible() is False, (target, w.page, w.side.isVisible())
         return {"space_toggle": True, "enter_toggle": True, "overflow_target": target}
     finally:
         c.close()
@@ -235,16 +248,17 @@ def test_drawer_width_memory_and_capture_isolation():
         w.set_language("en-US", persist=False); pump(0.15)
         assert w.side.isVisible() is False
         click_rail(c, UI.PAGE_HEAT)
-        assert w.page == UI.PAGE_HEAT and w.side.isVisible() is True and b.state == "capturing", (w.page, w.side.isVisible(), b.state)
+        assert w.page == UI.PAGE_HEAT and w.side.isVisible() is False and b.state == "capturing", (w.page, w.side.isVisible(), b.state)
         w.set_language("zh-CN", persist=False); pump(0.15)
-        assert w.side.isVisible() is True and b.state == "capturing"
+        assert w.page == UI.PAGE_HEAT and w.side.isVisible() is False and b.state == "capturing"
         assert b.session is sess and sess.active and dict(b.ports) == port0 and c.stops() == stop0, (c.stops(), stop0, b.state)
-        # width memory: widen/narrow sidebar via splitter, collapse, re-expand
+        # width memory: expand current HEAT, widen/narrow sidebar via splitter, collapse, re-expand
+        click_rail(c, UI.PAGE_HEAT); assert w.page == UI.PAGE_HEAT and w.side.isVisible() is True
         w.hsplit.setSizes([320, max(500, w.hsplit.width() - 320)]); pump(0.2)
         w._arrange(); pump(0.05)
         saved = int(w._side_last_width)
-        click_rail(c, UI.PAGE_HEAT); assert w.side.isVisible() is False
-        click_rail(c, UI.PAGE_HEAT); assert w.side.isVisible() is True
+        click_rail(c, UI.PAGE_HEAT); assert w.page == UI.PAGE_HEAT and w.side.isVisible() is False
+        click_rail(c, UI.PAGE_HEAT); assert w.page == UI.PAGE_HEAT and w.side.isVisible() is True
         assert abs(int(w.side.width()) - saved) <= 8, (w.side.width(), saved)
         assert b.state == "capturing" and c.stops() == stop0
         # narrow window manual expand -> drawer overlay with visible close, no squeeze of session
@@ -292,6 +306,10 @@ def test_screenshots_and_language_hints():
         assert w.side.isVisible() is False
         w.grab().save(str(shots / "rail_collapsed_trend.png"))
         click_rail(c, UI.PAGE_HEAT); pump(0.15)
+        assert w.page == UI.PAGE_HEAT and w.side.isVisible() is False, (w.page, w.side.isVisible())
+        w.grab().save(str(shots / "rail_switched_heat_collapsed.png"))
+        click_rail(c, UI.PAGE_HEAT); pump(0.15)
+        assert w.page == UI.PAGE_HEAT and w.side.isVisible() is True, (w.page, w.side.isVisible())
         w.grab().save(str(shots / "rail_switched_heat_expanded.png"))
         assert "收起" in w.rail_buttons[UI.PAGE_HEAT].toolTip() or "collapse" in w.rail_buttons[UI.PAGE_HEAT].toolTip().lower(), w.rail_buttons[UI.PAGE_HEAT].toolTip()
         w.set_language("en-US", persist=False); pump(0.15)

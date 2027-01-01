@@ -312,6 +312,17 @@ def _closed_for_ready(scene, timeout=8.0):
     return _wait(lambda: scene.coord.snapshot()["state"] == "ready" and scene.coord.snapshot()["prompt_shown"], timeout)
 
 
+def _open_task_details(scene):
+    "ZH: 新状态栏交互：失败/取消等任务先点击状态栏任务项打开非模态详情，再操作重试/关闭/安装；不通过悬浮按钮。 EN: New status-bar interaction: for failed/cancelled tasks, click the status-bar item to open the non-modal details before Retry/Dismiss/Install; no floating buttons."
+    strip = scene.coord.strip()
+    assert _wait(lambda: strip.isVisible(), 2.0), scene.coord.snapshot()
+    if not strip.details_panel.isVisible():
+        QTest.mouseClick(strip.btn_details, Qt.LeftButton)
+        _pump(0.06)
+    assert strip.details_panel.isVisible(), scene.coord.snapshot()
+    return strip
+
+
 def _shot(name):
     SCREEN.mkdir(parents=True, exist_ok=True)
     try:
@@ -481,7 +492,9 @@ def test_cancel_cleans_partial_and_no_auto_retry():
                 QTest.mouseClick(strip.btn_cancel, Qt.LeftButton)
                 assert _wait(lambda: s.coord.snapshot()["state"] == "cancelled", 6), s.coord.snapshot()
                 snap = s.coord.snapshot()
-                assert snap["started_count"] == 1 and snap["prompt_shown"] is False and snap["strip_visible"] is False
+                # ZH: 新规则区分“已取消”：取消后任务项保留数秒（× 已取消），不自动重试；随后自动回到空闲并隐藏。 EN: New rule distinguishes Cancelled: the item stays briefly (× Cancelled) without auto-retry, then returns to idle and hides.
+                assert snap["started_count"] == 1 and snap["prompt_shown"] is False and snap["strip_visible"] is True
+                assert snap["status_icon"] == "×" and ("取消" in snap["status_text"] or "Cancelled" in snap["status_text"]), snap
                 assert snap["ticket_current"] is None and snap["plan_identity"] == ""
                 assert _wait(lambda: not _parts(td), 4), _parts(td)
                 cache = _downloads(td)
@@ -490,7 +503,7 @@ def test_cancel_cleans_partial_and_no_auto_retry():
                 _pump(0.4)
                 assert s.coord.snapshot()["started_count"] == 1 and opener.opens == 1  # no automatic retry spin
                 assert s.host.confirm_calls == [] and s.host.begin_calls == []
-                assert not s.coord.strip().isVisible()
+                assert _wait(lambda: s.coord.snapshot()["state"] == "idle" and not s.coord.strip().isVisible(), 7), s.coord.snapshot()
     return {"cancelled": True, "part_clean": True, "no_auto_retry": True, "opens": 1}
 
 
@@ -516,11 +529,14 @@ def test_network_sha_and_plan_failures_with_explicit_retry():
                 snap = s.coord.snapshot()
                 assert snap["started_count"] == 1 and snap["prompt_shown"] is False and snap["state"] == "failed"
                 strip = s.coord.strip()
-                assert strip.isVisible() and strip.btn_retry.isVisible() and strip.btn_dismiss.isVisible()
+                # ZH: 失败项常驻状态栏但按钮移入非模态详情；先单击任务项进入详情再检查重试/关闭并截图。 EN: Failed item stays in the status bar with actions in non-modal details; click the task item first, then check Retry/Dismiss and take the screenshot.
+                assert strip.isVisible() and strip.status_item.isVisible()
                 assert ("失败" in strip.lbl_summary.text() or "failed" in strip.lbl_summary.text().lower())
                 assert snap["error"] and snap["error_code"] in ("network_error", "timeout", "http_error"), snap
                 assert not _parts(td) and not (_downloads(td) / ("ArrayReader-%s-win-x64-setup.exe" % VERSION)).exists()
                 assert s.host.confirm_calls == [] and s.host.begin_calls == []
+                _open_task_details(s)
+                assert strip.btn_retry.isVisible() and strip.btn_dismiss.isVisible()
                 SCREEN.mkdir(parents=True, exist_ok=True)
                 assert s.host.grab().save(str(SCREEN / "03_background_failed_retry.png"))
                 _pump(0.35)
@@ -546,6 +562,7 @@ def test_network_sha_and_plan_failures_with_explicit_retry():
                 _pump(0.3)
                 assert s.coord.snapshot()["started_count"] == 1
                 opener.data = data
+                _open_task_details(s)
                 QTest.mouseClick(s.coord.strip().btn_retry, Qt.LeftButton)
                 assert _closed_for_ready(s, 8), s.coord.snapshot()
                 assert s.coord.snapshot()["started_count"] == 2
@@ -572,6 +589,7 @@ def test_network_sha_and_plan_failures_with_explicit_retry():
                 snap = s.coord.snapshot()
                 assert snap["error_code"] == "filename_mismatch" and snap["prompt_shown"] is False
                 assert not _parts(td) and not (_downloads(td) / ("ArrayReader-%s-win-x64-setup.exe" % VERSION)).exists()
+                _open_task_details(s)
                 QTest.mouseClick(s.coord.strip().btn_retry, Qt.LeftButton)
                 assert _closed_for_ready(s, 8), s.coord.snapshot()
                 rows.append({"case": "plan_then_retry", "error": snap["error_code"], "starts": 2})
@@ -669,7 +687,9 @@ def test_install_button_uses_host_confirmation_not_direct():
                 assert s.host.begin_calls[0]["identity"] == plan["identity"]
                 assert s.host.confirm_calls[0]["manual"] is False
                 snap = s.coord.snapshot()
-                assert snap["state"] == "installing" and snap["prompt_shown"] is False and not snap["strip_visible"]
+                # ZH: 新规则在“正在交接/等待确认”阶段保留任务项并可查看详情，不再立即隐藏；不再直接启动安装器。 EN: New rule keeps the task item during Handoff/Waiting confirmation so the state is visible; no direct installer launch.
+                assert snap["state"] == "installing" and snap["prompt_shown"] is False and snap["strip_visible"] is True
+                assert "↗" in snap["status_text"] and ("交接" in snap["status_text"] or "Handoff" in snap["status_text"]), snap
                 assert s.policy.current_plan() is None
                 assert s.host.errors == []
                 rows.append("install_begin_once")
@@ -858,18 +878,24 @@ def test_modal_suppression_and_exit_guards_and_shutdown():
                 if active is modal:
                     assert _startup(s)
                     assert _wait(lambda: s.coord.snapshot()["state"] == "prompt_pending" and not s.coord.snapshot()["prompt_shown"], 8), s.coord.snapshot()
-                    assert not s.coord.strip().isVisible()
+                    # ZH: 模态期间状态栏可显示“可安装”任务项，但绝不自动弹详情/提示；模态关闭后进入 ready 并一次性显示非模态详情提示。 EN: While a modal is active the status item may show Ready, but details/prompt never auto-open; after it closes, state becomes ready and the non-modal details prompt appears once.
+                    snap_pp = s.coord.snapshot()
+                    assert snap_pp["strip_visible"] is True and snap_pp["details_panel_visible"] is False and snap_pp["prompt_visible"] is False, snap_pp
                     assert s.coord.ready_plan() is not None
                     modal.close()
                     _pump(0.08)
                     assert _closed_for_ready(s, 4), s.coord.snapshot()
                     assert s.coord.strip().isVisible() and APP.activeModalWidget() is None
+                    assert s.coord.strip().details_panel.isVisible() and s.coord.snapshot()["details_open"] is True
+                    modal = None
                 else:
                     modal.close()
                     _pump(0.05)
                     # Offscreen backend may not report activeModalWidget for show(); still verify modal widget state is untouched.
                     assert _startup(s) and _closed_for_ready(s)
                     assert APP.activeModalWidget() is None
+                    assert s.coord.strip().details_panel.isVisible() is True
+                    modal = None
     # (b) guard before start: no download, no prompt; guard during download: cancel + cleanup; no auto restart.
     guard_opener = _Opener(data)
     with tempfile.TemporaryDirectory(prefix="wb05_bg_guard_start_") as td:

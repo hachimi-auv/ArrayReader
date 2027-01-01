@@ -1,9 +1,26 @@
 # ArrayReader update log
 
 
+## 1.3.4 · launcher readiness / cancellation consistency / non-blocking notices (release, Stable signing pending) · 2027-01-01
+
+This release adds Update & Interaction Fix 01 (A and reworks 02/03/04) on top of the published 1.3.3: concurrent-handoff and duplicate-exit protection, asynchronous launcher readiness confirmation with non-blocking reuse/preparing notices, cancellation consistency (independent cancel signal + launcher ack) and late-install protection, plus the status-bar task item, non-modal details and sidebar four-state fixes. **The 1.3.4 installer and portable ZIP are published as `host-v1.3.4`; the signed Stable catalog is still 1.3.3 (sequence 5), and the 1.3.4 Stable catalog (sequence 6) has not been signed or switched, so online 1.3.4 updates are not enabled yet**, pending real-package acceptance, offline signing and switchover.
+
+### Fixes and improvements
+
+- **Concurrent handoff / duplicate exit (A rework 02)**: one handoff task per plan; other windows only reuse/follow progress or fail explicitly, never start twice or exit falsely; active foreign, corrupt, uncertain or access-denied records keep protection with Re-check/View details; window exit and launch confirmation share one handoff entry and retain capture/recording/save/cancel protections.
+- **Launcher readiness confirmation and pending state (A rework 03)**: the default real launch path confirms asynchronously; it never exits/closes before trusted same-task `waiting` (identity, token, original PID, launcher ownership, consistent lock/arguments); late readiness still closes exactly once; early failure, persistent no-state, cancel, old-token or contradictory records never authorise exit; about 3 s slow notice, about 60 s safe failure, window/workspace kept and retry available; the PowerShell launcher re-checks ownership and cancellation.
+- **Non-blocking reuse/preparing notices (A rework 03)**: `reused`/`preparing` no longer show a `QMessageBox` warning or log ERROR; they use concise bilingual text in the existing bottom-bar task item and update details, non-modal, without stealing focus or covering content; genuine failures/unknown ownership still show the reason.
+- **Cancellation consistency and late-install protection (A rework 04)**: each attempt has an independent cancel signal file and launcher acknowledgement (ack), independent of lock/state that may be held read-only; PowerShell re-checks cancellation/ownership at initialization, after verification, before and after waiting for the original process and before starting the installer; cancellation intent is separated from confirmed cancellation — before confirmation it never shows cancelled, allows no second task and does not exit; lock/state holds, permission failures, unreadable lock, late waiting, old-generation writeback, close during withdrawal, 63 s timeout and cancellation after installer start are handled safely; no force-kill, lock deletion or skipped verification; an already-started installer is never reported as stopped.
+- **Verification**: the A rework 04 final regression passed all 15 steps with 16 checks true (14 cancellation cases including 4 real PowerShell + no-install C# stand-in cases; original handoff 12, barrier 14, window 7, confirm 13, core 10, legacy update UI 10, statusbar 7, background 12, repair05 5, sidebar 25, case10 20 runs, main acceptance 03/04/05); 1.3.4 packaging, self-checks and artifact verification are under `08_验证/待复验/发布1.3.4_取消一致性/host`.
+
+### Boundaries
+
+- 1.3.4 is published as `host-v1.3.4` but **not code-signed**; `distribution/software/stable.json` remains the signed 1.3.3 (sequence 5) and 1.3.3 or earlier artifacts are unchanged; the unsigned 1.3.4 pending catalog (sequence 6) has not been signed or switched, so online updates are not enabled.
+- No real installer/upgrade or real desktop/board acceptance was run; C#/Python stand-in boundaries and untested items are documented in the A rework 04 materials.
+
 ## 1.3.3 · installer boundary 01 fixes (stable release) · 2026-12-31
 
-This release adds the installer boundary 01 targeted repair on top of the published 1.3.2: it fixes the Preparing-stage `Runtime error / Out Of Range` and hardens the running-instance query, session cleanup and exception blocking; source, isolated regression, a real Inno/Restart Manager query probe, local packaging and artifact verification are complete, without overwriting published 1.3.2 or earlier assets. The currently signed Stable catalog lists the published 1.3.2 (sequence 4); 1.3.3 awaits offline signing by the maintainer (sequence 5) and asset-first publication before the catalog is switched; actual deployment and online-update status follow the release record.
+This release adds the installer boundary 01 targeted repair on top of the published 1.3.2: it fixes the Preparing-stage `Runtime error / Out Of Range` and hardens the running-instance query, session cleanup and exception blocking; source, isolated regression, a real Inno/Restart Manager query probe, local packaging and artifact verification are complete, without overwriting published 1.3.2 or earlier assets. The release was subsequently signed and published: the signed Stable catalog lists 1.3.3 (sequence 5, issued 2026-12-31T08:59:07Z, expires 2027-06-29T08:59:07Z), and the 1.3.3 installer and portable ZIP are published with online updates enabled.
 
 ### Fixes and improvements
 
@@ -16,8 +33,8 @@ This release adds the installer boundary 01 targeted repair on top of the publis
 ### Boundaries
 
 - The real candidate package has not yet been run in an isolated user/VM to upgrade from 1.3.1 or 1.3.2 or to perform same-version repair; `/LOG`, keep/change preference effectiveness and before/after version evidence await candidate-package acceptance; real install/upgrade/uninstall was not run on a clean machine.
-- The real Inno probe only verifies the query function and Restart Manager (minimal read-only probe with `InitializeSetup` returning `False`; no install, no real settings); 1.3.3 did not run real hardware/board or real online HTTPS update end-to-end; unsigned, not uploaded, not published.
-- The published 1.3.2 installer, portable package and signed Stable catalog (sequence 4) are unmodified; `distribution/software/stable.json` still lists 1.3.2, and 1.3.3 awaits maintainer offline signing (sequence 5) and ordered publication.
+- The real Inno probe only verifies the query function and Restart Manager (minimal read-only probe with `InitializeSetup` returning `False`; no install, no real settings); 1.3.3 did not run real hardware/board or real online HTTPS update end-to-end; the built artifacts are unsigned.
+- The published 1.3.2 installer, portable package and the then-signed Stable catalog (sequence 4) are unmodified; the signed Stable catalog was subsequently switched to 1.3.3 (sequence 5).
 
 ## 1.3.2 · workbench 01 lead-acceptance rework (stable release) · 2026-12-30
 
