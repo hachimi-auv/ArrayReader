@@ -1,9 +1,9 @@
 # ArrayReader update log
 
 
-## 1.3.4 · launcher readiness / cancellation consistency / non-blocking notices (release, Stable signing pending) · 2027-01-01
+## 1.3.4 · launcher readiness / cancellation consistency / non-blocking notices (stable release) · 2027-01-01
 
-This release adds Update & Interaction Fix 01 (A and reworks 02/03/04) on top of the published 1.3.3: concurrent-handoff and duplicate-exit protection, asynchronous launcher readiness confirmation with non-blocking reuse/preparing notices, cancellation consistency (independent cancel signal + launcher ack) and late-install protection, plus the status-bar task item, non-modal details and sidebar four-state fixes. **The 1.3.4 installer and portable ZIP are published as `host-v1.3.4`; the signed Stable catalog is still 1.3.3 (sequence 5), and the 1.3.4 Stable catalog (sequence 6) has not been signed or switched, so online 1.3.4 updates are not enabled yet**, pending real-package acceptance, offline signing and switchover.
+This release adds Update & Interaction Fix 01 (A and reworks 02/03/04) on top of the published 1.3.3: concurrent-handoff and duplicate-exit protection, asynchronous launcher readiness confirmation with non-blocking reuse/preparing notices, cancellation consistency (independent cancel signal + launcher ack) and late-install protection, plus the status-bar task item, non-modal details and sidebar four-state fixes. **The 1.3.4 installer and portable ZIP are published as `host-v1.3.4`; the signed Stable catalog now lists and serves 1.3.4 (sequence 6, issued 2027-01-01T04:03:12Z, expires 2027-06-30T04:03:12Z), so online 1.3.4 updates are enabled**; real-package acceptance and the 1.3.3→1.3.4 online end-to-end flow remain pending.
 
 ### Fixes and improvements
 
@@ -15,7 +15,7 @@ This release adds Update & Interaction Fix 01 (A and reworks 02/03/04) on top of
 
 ### Boundaries
 
-- 1.3.4 is published as `host-v1.3.4` but **not code-signed**; `distribution/software/stable.json` remains the signed 1.3.3 (sequence 5) and 1.3.3 or earlier artifacts are unchanged; the unsigned 1.3.4 pending catalog (sequence 6) has not been signed or switched, so online updates are not enabled.
+- 1.3.4 is published as `host-v1.3.4` but **not code-signed**; 1.3.3 and earlier artifacts are unchanged; the signed Stable catalog is now 1.3.4 (sequence 6, 2,621 bytes, SHA-256 `9baf9a74fd2fc677e5379630aad70e5c6a6436f351f34047cdd050ad1eca8f74`); online 1.3.4 updates are enabled, while real install/upgrade and the 1.3.3→1.3.4 online end-to-end flow are still unverified.
 - No real installer/upgrade or real desktop/board acceptance was run; C#/Python stand-in boundaries and untested items are documented in the A rework 04 materials.
 
 ## 1.3.3 · installer boundary 01 fixes (stable release) · 2026-12-31
