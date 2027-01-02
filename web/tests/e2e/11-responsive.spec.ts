@@ -37,7 +37,9 @@ test('responsive: five viewports with live acquisition, drawer, overflow and sto
     // First use asks for a mapping source; cancel here, then bind S04 explicitly below.
     await expect(page.getByTestId('onboarding-dialog')).toBeVisible({ timeout: 8_000 });
     await page.getByTestId('onboarding-cancel').click();
-    // Narrow layouts start with a closed drawer; clicking the active Heatmap icon opens it (Esc/backdrop closes it).
+    // Narrow layouts start with a closed drawer. Round 7 keeps that closed state when another rail icon is
+    // clicked and lets the active Heatmap icon toggle it open; Esc/backdrop close it. Full rail/drawer matrix is
+    // covered in 27-theme-preview.spec.ts and 28-sidebar-navigation.spec.ts.
     if (!(await page.getByTestId('sensor-select').isVisible().catch(() => false))) {
       await page.getByTestId('activity-heatmap').click();
       await expect(page.getByTestId('sensor-select')).toBeVisible({ timeout: 8_000 });
@@ -175,6 +177,15 @@ test('desktop visual matrix: pages, English, themes and font scale', async ({ pa
   await expect(stopBtn).toBeVisible();
   await stopBtn.click();
   await expect(page.getByTestId('status-state')).toHaveAttribute('data-board-state', 'idle', { timeout: 10_000 });
+  // Round 7: other-icon rail navigation preserves the sidebar state; clicking the now-active icon toggles it.
+  await page.getByTestId('toggle-sidebar').click();
+  await expect(page.locator('.sidebar')).toBeHidden();
+  await page.getByTestId('activity-records').click();
+  await expect(page.getByTestId('records-page')).toBeVisible();
+  await expect(page.locator('.sidebar')).toBeHidden();
+  await page.getByTestId('activity-records').click();
+  await expect(page.locator('.sidebar')).toBeVisible();
+  await expect(page.getByTestId('records-page')).toBeVisible();
   expect(errors).toEqual([]);
   writeEvidence('visual-matrix-summary.json', { overflowAt125: o125, overflowAt150: o150, errors });
 });

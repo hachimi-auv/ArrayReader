@@ -26,3 +26,13 @@ export {
 export type {
   ZipLimits, ZipCreationLimits, ZipEntryInfo, ZipInspection, ExtractZipOptions, CreateZipOptions,
 } from './zip';
+export {
+  ANOMALY_SATURATED_CODE, ANOMALY_OVER_RANGE_CODE, ANOMALY_INVALID_CODE, ANOMALY_RESERVED_FIRST, ANOMALY_RESERVED_LAST,
+  TIMESTAMP_MEANING_GROUP_FIRST_SCAN, protocolVersionOf, emptyAnomalies, tallyFrameAnomalies,
+  addFrameAnomalies, normalizeAnomalies, updateAnomalies, anomaliesFromRuntime, finishAnomalies,
+  anomaliesToDict, anomaliesFromDict, profileStatusToDict, profileStatusFromDict,
+  identityDocFromBoard, boardV11ToDict, boardV11FromDict, boardV11FromInfo, sessionV11ToDict, sessionV11FromDict,
+} from './v11';
+export type {
+  AnomalyCounts, AnomalyRuntimeMetricsInput, FinishAnomaliesInput, BoardV11Fields, SessionV11Fields,
+} from './v11';

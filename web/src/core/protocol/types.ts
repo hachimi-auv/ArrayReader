@@ -39,6 +39,55 @@ export interface BidirInfo {
   limits: Array<{ mode: number; direction: number; mhz: number }>;
 }
 
+/** V1.1 INFO TLV 0x22 identity (12 B: &lt;BBBBHHHH&gt;). / V1.1 身份信息。 */
+export interface BoardIdentity {
+  format: number;
+  target: number;
+  observed: number;
+  status: number;
+  flashKiB: number;
+  devId: number;
+  revId: number;
+  layoutId: number;
+}
+
+/** One entry of INFO TLV 0x23 (16 B: &lt;BBBBIII&gt;). / 连续档表条目。 */
+export interface ProfileEntry {
+  id: number;
+  mode: number;
+  n: number;
+  flags: number;
+  actualMhz: number;
+  spanUs: number;
+  integNs: number;
+}
+
+/** Parsed INFO TLV 0x23 profile table. count=0 is a legal empty table. / 合法空表 count=0。 */
+export interface ProfileTable {
+  format: number;
+  count: number;
+  version: number;
+  entries: ProfileEntry[];
+}
+
+/** PROFILE_STATUS 0x89 payload (32 B: &lt;IHBBIIIIII&gt;). / 档诊断状态。 */
+export interface ProfileStatus {
+  boot: number;
+  tableVersion: number;
+  id: number;
+  n: number;
+  actualMhz: number;
+  matricesTotal: number;
+  discardedGroups: number;
+  invalidPoints: number;
+  txHighWater: number;
+  maxConvertUs: number;
+}
+
+/** User-facing acquisition strategy; low-latency keeps the legacy START path. */
+/** 采集策略；low-latency 沿用旧 START 路径，其余走 START_PROFILE。 */
+export type AcquisitionStrategy = 'precision' | 'low-latency' | 'high-speed' | 'extreme';
+
 export interface Info {
   minor: number;
   role: number;
@@ -68,6 +117,17 @@ export interface Info {
   modeTableProblem: string;
   /** True when any tag 3 TLV exists, even if empty/malformed. / 是否出现过模式表 TLV。 */
   modeTablePresent: boolean;
+  /** V1.1 TLV 0x22 identity; null when absent/invalid. / 身份；缺失或无效时为 null。 */
+  identity: BoardIdentity | null;
+  identityPresent: boolean;
+  /** Empty string when absent or valid; reason code when malformed. / 空串=合法。 */
+  identityProblem: string;
+  /** V1.1 TLV 0x23 profile table; legal empty table has count=0, entries=[]. */
+  /** V1.1 连续档表；合法空表 count=0、entries=[]；损坏时 null。 */
+  profileTable: ProfileTable | null;
+  profileTablePresent: boolean;
+  /** Empty string when absent or valid; reason code when malformed. / 空串=合法。 */
+  profileTableProblem: string;
   key: string;
 }
 

@@ -159,6 +159,38 @@
         </div>
         <div v-if="!board || !board.info" class="side-note">{{ t('sidebar.noControllable') }}<template v-if="board && board.state === 'session_lost'"> · {{ t('status.sessionLost') }}</template></div>
         <template v-else>
+          <!-- V1.1 acquisition strategy, fixed precision profile and experimental confirmation / V1.1 采集策略、精度固定档与实验确认 -->
+          <template v-if="isV11">
+            <div class="field">
+              <label class="field-label" for="strategy-select">{{ t('sidebar.strategy') }}</label>
+              <select id="strategy-select" class="select small" data-testid="strategy-select" :value="currentStrategy" :disabled="!canEditStrategy" @change="onStrategySelect">
+                <option v-for="opt in strategyOptions" :key="opt.strategy" :value="opt.strategy" :disabled="!opt.available">
+                  {{ strategyLabel(opt.strategy) }}{{ opt.available ? '' : ' · ' + strategyReasonText(opt) }}
+                </option>
+              </select>
+            </div>
+            <div v-if="currentStrategy === 'precision'" class="field mt-8">
+              <label class="field-label" for="profile-select">{{ t('sidebar.profile') }}</label>
+              <select id="profile-select" class="select small" data-testid="profile-select" :value="currentProfileId !== null ? String(currentProfileId) : ''" :disabled="!canEditStrategy || precisionProfiles.length === 0" @change="onProfileSelect">
+                <option v-if="currentProfileId === null" value="" disabled>{{ t('sidebar.profile') }}</option>
+                <option v-for="p in precisionProfiles" :key="p.id" :value="String(p.id)">{{ profileOptionLabel(p) }}</option>
+              </select>
+            </div>
+            <div class="hint" data-testid="profile-hint">{{ profileHint }}</div>
+            <div v-if="experimentalState?.unipolar" class="exp-warn small" data-testid="experimental-u-warning">
+              <AppIcon name="warning" :size="13" /> {{ t('sidebar.experimentalUWarning') }}
+            </div>
+            <div v-if="experimentalState && experimentalState.showConfirm" class="exp-confirm" data-testid="experimental-confirm">
+              <strong class="small">{{ t('sidebar.experimentalConfirm') }}</strong>
+              <label class="check small">
+                <input type="checkbox" data-testid="experimental-ack" :checked="experimentalState.ack" @change="onExperimentalAck" />
+                <span>{{ t('sidebar.experimentalAck') }}</span>
+              </label>
+              <div class="muted xs">{{ t('sidebar.experimentalConfirmHint') }}</div>
+              <div v-if="!experimentalState.switchOn" class="field-error small">{{ t('sidebar.experimentalSwitchOff') }}</div>
+            </div>
+          </template>
+          <template v-if="!isV11 || currentStrategy === 'low-latency'">
           <div class="form-row two">
             <label class="field">
               <span class="field-label">{{ t('sidebar.mode') }}</span>
@@ -173,12 +205,14 @@
               </select>
             </label>
           </div>
+          </template>
           <div v-if="board.roleOptions.length > 1" class="field mt-8">
             <span class="field-label">{{ t('sidebar.interface') }}</span>
             <select class="select small" :value="board.role" :disabled="board.sourceKind === 'serial' ? board.state !== 'idle' : (board.state !== 'idle' && board.state !== 'rejected' && board.state !== 'session_lost')" data-testid="role-select" @change="onRoleSelect">
               <option v-for="r in board.roleOptions" :key="r" :value="r">{{ roleName(r) }}</option>
             </select>
           </div>
+          <template v-if="!isV11 || currentStrategy === 'low-latency'">
           <div class="field mt-8">
             <label class="field-label" for="rate-input">{{ t('sidebar.rate') }}</label>
             <div class="row gap-4">
@@ -211,6 +245,7 @@
             </label>
             <span v-if="!singleAllowed" class="muted xs">{{ t('error.capsSingle') }}</span>
           </div>
+          </template>
           <div class="row gap-6 mt-8 wrap">
             <button
               v-if="board.state === 'acquiring' && !board.single"
@@ -328,13 +363,13 @@
             <AppIcon name="play" :size="15" /> {{ board.single ? t('sidebar.startSingle') : t('sidebar.start') }}
           </button>
           <button
-            v-if="board && (board.state === 'acquiring' || board.state === 'single')"
+            v-if="board && (board.state === 'acquiring' || board.state === 'single' || board.state === 'rejected')"
             type="button"
             class="btn danger block"
             data-testid="stop-board"
             @click="stopBoard(board!.id)"
           >
-            <AppIcon name="stop" :size="14" /> {{ t('sidebar.stopBoard') }}
+            <AppIcon name="stop" :size="14" /> {{ t('sidebar.stopBoard') }}<span class="testid-alias" data-testid="stop-acq" aria-hidden="true"></span>
           </button>
           <button
             v-if="board && board.state === 'acquiring'"
@@ -401,6 +436,58 @@
           <button type="button" class="btn link small" @click="openPage('records')">{{ t('record.opens') }}</button>
         </div>
       </section>
+
+      <!-- V1.1 read-only firmware/identity and profile diagnostics / V1.1 固件身份只读与档位诊断 -->
+      <section v-if="isV11 && board && board.info && firmware" class="side-section v11-info-section">
+        <template v-if="firmware">
+          <div class="side-title-row">
+            <h2 class="side-title">{{ t('sidebar.firmwareTitle') }}</h2>
+            <span class="badge" :class="firmware.identityConsistent ? 'ok' : 'warn'">{{ fwStatusText(firmware.gateCode, firmware.status) }}</span>
+          </div>
+          <div class="fw-panel" data-testid="firmware-panel">
+            <dl class="kv fw-kv">
+              <dt>{{ t('sidebar.firmwareTarget') }}</dt><dd class="mono" data-testid="firmware-target" :data-target="firmware.target ?? 0">{{ fwTargetText(firmware.target) }}</dd>
+              <dt>{{ t('sidebar.firmwareObserved') }}</dt><dd class="mono" data-testid="firmware-observed" :data-observed="firmware.observed ?? 0">{{ fwTargetText(firmware.observed) }}</dd>
+              <dt>{{ t('sidebar.firmwareStatus') }}</dt><dd data-testid="firmware-status" :data-status="firmware.status ?? 0" :data-gate="firmware.gateCode ?? ''" :data-identity-ok="firmware.identityConsistent ? 'true' : 'false'">{{ fwStatusText(firmware.gateCode, firmware.status) }}</dd>
+              <dt>{{ t('sidebar.firmwareLayout') }}</dt><dd class="mono" data-testid="firmware-layout" :data-layout="firmware.layoutId ?? 0">{{ fwLayoutText(firmware.layoutId) }}</dd>
+              <dt>{{ t('sidebar.firmwareFlash') }}</dt><dd class="mono">{{ firmware.flashKiB ? firmware.flashKiB + ' KiB' : t('sidebar.firmwareUnknown') }}</dd>
+              <dt>{{ t('sidebar.firmwareDevId') }}</dt><dd class="mono">{{ fwHex(firmware.devId) }} / {{ fwHex(firmware.revId) }}</dd>
+              <dt>{{ t('sidebar.firmwareApp') }}</dt><dd class="mono">{{ firmware.firmwareVersion || t('sidebar.firmwareUnknown') }}</dd>
+              <dt>{{ t('sidebar.firmwareBoot') }}</dt><dd class="mono">{{ firmware.boot }}</dd>
+            </dl>
+            <div class="fw-rec" :class="firmware.identityConsistent ? 'ok' : 'warn'" data-testid="firmware-recommendation" :data-match="firmware.identityConsistent ? 'true' : 'false'" :data-identity-consistent="firmware.identityConsistent ? 'true' : 'false'" :data-port-conflict="firmware.interfaceConflict ? 'true' : 'false'">
+              <AppIcon :name="firmware.identityConsistent ? 'check' : 'warning'" :size="13" />
+              <span>{{ fwRecommendationText }}</span>
+            </div>
+            <div v-if="fwInterfaceNote" class="muted xs mt-4" data-testid="firmware-interface-note">{{ fwInterfaceNote }}</div>
+            <div class="muted xs mt-2" data-testid="firmware-package-unverified">{{ t('sidebar.firmwarePackageUnverified') }}</div>
+            <div class="muted xs mt-2" data-testid="firmware-limits">{{ t('sidebar.firmwareLimits') }}</div>
+            <div class="muted xs mt-2">{{ t('sidebar.firmwareReadOnly') }}</div>
+          </div>
+        </template>
+        <div class="side-title-row mt-10">
+          <h2 class="side-title">{{ t('sidebar.profileDiag') }}</h2>
+          <button type="button" class="btn link small" data-testid="diag-refresh" :disabled="!canDiagRefresh || diagRefreshing" :title="canDiagRefresh ? t('sidebar.diagRefresh') : t('error.profileUnavailable')" @click="doRefreshDiagnostics">{{ t('sidebar.diagRefresh') }}</button>
+        </div>
+        <div class="diag-grid" data-testid="profile-diagnostics" :data-remote="diag.remote ? 'true' : 'false'">
+          <div class="diag-row"><span class="muted">{{ t('sidebar.diagProfileId') }}</span><span class="mono" data-testid="diag-profile-id" :data-value="diag.profileId">{{ diag.profileId }}</span></div>
+          <div class="diag-row"><span class="muted">{{ t('sidebar.diagProfileN') }}</span><span class="mono" data-testid="diag-profile-n" :data-value="diag.profileN">{{ diag.profileN }}</span></div>
+          <div class="diag-row"><span class="muted">{{ t('sidebar.diagProfileMhz') }}</span><span class="mono" data-testid="diag-profile-mhz" :data-value="diag.profileMhz">{{ diag.profileMhz }}</span></div>
+          <div class="diag-row"><span class="muted">{{ t('sidebar.diagMatrices') }}</span><span class="mono" data-testid="diag-matrices" :data-value="diag.matrices">{{ diag.matrices }}</span></div>
+          <div class="diag-row"><span class="muted">{{ t('sidebar.diagDiscarded') }}</span><span class="mono" data-testid="diag-discarded" :data-value="diag.discarded">{{ diag.discarded }}</span></div>
+          <div class="diag-row"><span class="muted">{{ t('sidebar.diagInvalidPoints') }}</span><span class="mono" data-testid="diag-invalid-points" :data-value="diag.invalidPoints">{{ diag.invalidPoints }}</span></div>
+          <div class="diag-row"><span class="muted">{{ t('sidebar.diagTxHighWater') }}</span><span class="mono" data-testid="diag-tx-high-water" :data-value="diag.txHighWater">{{ diag.txHighWater }}</span></div>
+          <div class="diag-row"><span class="muted">{{ t('sidebar.diagMaxConvertUs') }}</span><span class="mono" data-testid="diag-max-convert-us" :data-value="diag.maxConvertUs">{{ diag.maxConvertUs }}</span></div>
+          <div class="diag-row"><span class="muted">{{ t('sidebar.diagRxFps') }}</span><span class="mono" data-testid="diag-rx-fps" :data-value="diag.rx">{{ diag.rx }}</span></div>
+          <div class="diag-row"><span class="muted">{{ t('sidebar.diagRenderFps') }}</span><span class="mono" data-testid="diag-render-fps" :data-value="diag.render">{{ diag.render }}</span></div>
+          <div class="diag-row"><span class="muted">{{ t('sidebar.diagDisplaySkipped') }}</span><span class="mono" data-testid="diag-display-skipped" :data-value="diag.skipped">{{ diag.skipped }}</span></div>
+          <div class="diag-row"><span class="muted">{{ t('sidebar.diagFault') }}</span><span class="mono" data-testid="diag-fault" :data-fault="diag.fault" :data-value="diag.faultText">{{ diag.faultText }}</span></div>
+          <div class="diag-row"><span class="muted">{{ t('sidebar.diagIdentity') }}</span><span data-testid="diag-identity" :data-gate="diag.gateCode" :data-value="diag.gateText">{{ diag.gateText }}</span></div>
+        </div>
+        <div v-if="diagProblem" class="field-error small" data-testid="diag-inconsistent">{{ t('error.profileStatusMismatch', { reason: diagProblem }) }}</div>
+        <div v-else-if="diagError" class="field-error small" data-testid="diag-error">{{ t('sidebar.diagError', { reason: diagError }) }}</div>
+        <div v-else class="muted xs mt-4">{{ diagUpdatedAt ? t('sidebar.diagUpdated', { time: diagTimeText }) : t('sidebar.diagNever') }}</div>
+      </section>
     </div>
 
     <div v-if="board && board.binding" class="side-footer small">
@@ -445,7 +532,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch , nextTick} from 'vue';
 import AppIcon from './AppIcon.vue';
 import BaseModal from './BaseModal.vue';
-import { t } from '../i18n';
+import { t, type MessageKey } from '../i18n';
 import {
   activeBoard, addDualSimulation, addSimBoard, applySensorToBoard, assessCombosForBoard, boardCompatContext, boards, clockTick, compatIssueText, compatLevelText, disconnectSelectedBoard,
   exportSensorProfile, fetchHealthStatus, findBoard, findRecordingMeta, findSensorRecord, getBoardCapability,
@@ -456,9 +543,12 @@ import {
   setBoardSingle, startAcquisition, startRecording, stopBoard, stopRecording, targetMode, togglePauseView,
   toggleFixedForBoard, unbindBoard, validateBoardRate, type UiSensorRecord
 } from '../app/workbench';
+import * as workbenchApi from '../app/workbench';
 import { healthBoardId, healthOpen, openPage, settings, toast, toggleSidebar, viewport } from '../app/ui';
 import {
-  evaluateRateCapability, formatMhz, getSupportedDirections, getSupportedModes
+  canUseProfiles, classifyProfile, evaluateRateCapability, formatMhz, getSupportedDirections, getSupportedModes,
+  identityGate, isUnipolarProfile, profileEntries, profileTiming,
+  type AcquisitionStrategy, type ProfileEntry, type ProfileStatus
 } from '../core/protocol';
 import { buildRatePresets } from '../core/protocol/rate';
 import { formatBytes, formatDuration } from '../core/util/format';
@@ -500,6 +590,493 @@ async function onFixedToggle(event: Event, boardId: string): Promise<void> {
 }
 
 const board = computed(() => activeBoard.value as ReturnType<typeof findBoard> | null);
+
+// ---------------------------------------------------------------------------
+// Round 8: V1.1 strategy / precision profile / read-only firmware and diagnostics
+// 第 8 轮：V1.1 采集策略、精度档位、固件只读与诊断
+// ---------------------------------------------------------------------------
+type BoardExt = NonNullable<ReturnType<typeof findBoard>> & {
+  strategy?: AcquisitionStrategy;
+  profileId?: number | null;
+  profileEntries?: ProfileEntry[];
+  profileStatus?: ProfileStatus | null;
+  profileStatusProblem?: string | null;
+  profileStatusRemote?: boolean;
+  experimentalAck?: boolean;
+  renderFps?: number;
+  displaySkipped?: number;
+  displayTargetHz?: number;
+  displayDetectedHz?: number;
+};
+
+interface StrategyOptionLike {
+  strategy: AcquisitionStrategy;
+  available: boolean;
+  reasonKey?: string;
+  params?: Record<string, string | number>;
+}
+
+interface FirmwareReadOnlyLike {
+  target: number | null;
+  observed: number | null;
+  status: number | null;
+  layoutId: number | null;
+  flashKiB: number | null;
+  devId: number | null;
+  revId: number | null;
+  boot: number | null;
+  firmwareVersion: string | null;
+  handshakeValid?: boolean;
+  identityConsistent: boolean;
+  interfaceConflict?: boolean;
+  interfaceConflictRole?: number | null;
+  gateCode?: string | null;
+  packageStatus?: 'not_verified';
+  recommendation: 'identity_consistent' | 'verify_on_desktop';
+}
+
+interface StartBlockLike {
+  key: MessageKey | string;
+  params?: Record<string, string | number>;
+}
+
+// New workbench APIs are accessed through one optional adapter so the sidebar still type-checks and renders
+// while the flow layer is being integrated; once present, the flow helpers are authoritative.
+// 通过可选适配器访问新工作台 API：集成期间可编译渲染；flow 提供后以 flow 为准。
+const wbApi = workbenchApi as unknown as {
+  selectBoardStrategy?: (boardId: string, strategy: AcquisitionStrategy) => Promise<boolean>;
+  selectBoardProfile?: (boardId: string, profileId: number) => void;
+  acknowledgeExperimental?: (boardId: string, strategy: AcquisitionStrategy, acknowledged?: boolean) => void;
+  refreshProfileStatus?: (boardId?: string) => Promise<void>;
+  strategyOptionsForBoard?: (board: NonNullable<ReturnType<typeof findBoard>>) => StrategyOptionLike[];
+  identityStartBlock?: (board: NonNullable<ReturnType<typeof findBoard>>) => StartBlockLike | null;
+  firmwareReadOnlyForBoard?: (board: NonNullable<ReturnType<typeof findBoard>>) => FirmwareReadOnlyLike;
+};
+
+function boardExt(): BoardExt | null {
+  return (board.value as BoardExt | null) ?? null;
+}
+
+const isV11 = computed(() => {
+  const info = board.value?.info;
+  return Boolean(info && (info.identityPresent || info.profileTablePresent));
+});
+
+const currentStrategy = computed<AcquisitionStrategy>(() => boardExt()?.strategy ?? 'low-latency');
+const currentProfileId = computed<number | null>(() => boardExt()?.profileId ?? null);
+const canEditStrategy = computed(() => {
+  const b = board.value;
+  return Boolean(b && b.info && b.state === 'idle' && b.admissionOk);
+});
+
+const STRATEGY_LABEL_KEYS: Record<AcquisitionStrategy, MessageKey> = {
+  precision: 'strategy.precision',
+  'low-latency': 'strategy.lowLatency',
+  'high-speed': 'strategy.highSpeed',
+  extreme: 'strategy.extreme'
+};
+function strategyLabel(strategy: AcquisitionStrategy): string {
+  return t(STRATEGY_LABEL_KEYS[strategy] ?? 'strategy.precision');
+}
+function strategyReasonText(opt: StrategyOptionLike): string {
+  const key = opt.reasonKey;
+  if (key) {
+    const text = t(key, opt.params);
+    if (text && text !== key) return text;
+  }
+  return t('sidebar.strategyReason.unavailable');
+}
+
+/** Fallback strategy availability derived from INFO + identity gate if the flow helper is not present. */
+function fallbackStrategyOptions(b: BoardExt): StrategyOptionLike[] {
+  const info = b.info;
+  if (!info) return [];
+  const gate = identityGate(info);
+  const entries = b.profileEntries ?? profileEntries(info);
+  const problem = info.profileTableProblem;
+  const identityDenied = !gate.canStart;
+  const usable = Boolean(gate.canUseProfiles && canUseProfiles(info));
+  const tableReasonKey = identityDenied ? 'sidebar.strategyReason.identity' : (problem ? 'sidebar.strategyReason.profileTable' : 'sidebar.strategyReason.notAnnounced');
+  const tableParams = !identityDenied && problem ? { reason: problem } : undefined;
+  const hasP2 = entries.some((e) => classifyProfile(e) === 'precision');
+  const hasF = entries.some((e) => classifyProfile(e) === 'high-speed');
+  const hasU = entries.some((e) => classifyProfile(e) === 'extreme');
+  const profileOpt = (strategy: AcquisitionStrategy, announced: boolean): StrategyOptionLike => {
+    if (identityDenied) return { strategy, available: false, reasonKey: 'sidebar.strategyReason.identity' };
+    if (!usable || !announced) return { strategy, available: false, reasonKey: tableReasonKey, params: tableParams };
+    if ((strategy === 'high-speed' || strategy === 'extreme') && !settings.experimentalProfiles) {
+      return { strategy, available: false, reasonKey: 'sidebar.strategyReason.experimentalDisabled' };
+    }
+    return { strategy, available: true };
+  };
+  return [
+    profileOpt('precision', usable && hasP2),
+    identityDenied
+      ? { strategy: 'low-latency', available: false, reasonKey: 'sidebar.strategyReason.identity' }
+      : { strategy: 'low-latency', available: true },
+    profileOpt('high-speed', usable && hasF),
+    profileOpt('extreme', usable && hasU)
+  ];
+}
+
+const strategyOptions = computed<StrategyOptionLike[]>(() => {
+  const b = board.value;
+  const ext = boardExt();
+  if (!b || !b.info || !ext || !isV11.value) return [];
+  if (typeof wbApi.strategyOptionsForBoard === 'function') {
+    try {
+      const opts = wbApi.strategyOptionsForBoard(b);
+      if (Array.isArray(opts) && opts.length > 0) return opts;
+    } catch {
+      // fall through to local derivation
+    }
+  }
+  return fallbackStrategyOptions(ext);
+});
+
+const precisionProfiles = computed<ProfileEntry[]>(() => {
+  const entries = boardExt()?.profileEntries ?? [];
+  return entries.filter((e) => classifyProfile(e) === 'precision').sort((a, b) => a.actualMhz - b.actualMhz || a.id - b.id);
+});
+
+function profileOptionLabel(p: ProfileEntry): string {
+  return t('sidebar.profileOption', { hz: formatMhz(p.actualMhz), n: p.n });
+}
+
+const experimentalState = computed(() => {
+  const st = currentStrategy.value;
+  if (!isV11.value || (st !== 'high-speed' && st !== 'extreme')) return null;
+  const ext = boardExt();
+  const entries = ext?.profileEntries ?? (board.value?.info ? profileEntries(board.value.info) : []);
+  const entry = entries.find((e) => classifyProfile(e) === st) ?? null;
+  const switchOn = settings.experimentalProfiles;
+  const ack = Boolean(ext?.experimentalAck);
+  return {
+    strategy: st,
+    entry,
+    switchOn,
+    ack,
+    // Keep the confirmation visible for F/U (checked once acknowledged) so it can be reviewed or revoked.
+    // F/U 选中后始终显示确认框（确认后为已勾选），便于复核或撤销。
+    showConfirm: true,
+    unipolar: st === 'extreme' || Boolean(entry && isUnipolarProfile(entry))
+  };
+});
+
+function fmtMs(value: number): string {
+  if (!Number.isFinite(value)) return '—';
+  // Keep 3 decimals so design values such as 0.984 ms / 0.492 ms are shown exactly; integers/2-decimals stay short.
+  // 保留 3 位小数以准确显示 0.984/0.492 ms 等设计值，整数与两位小数保持简短。
+  return String(Math.round(value * 1000) / 1000);
+}
+
+function identityGateText(code: string, info: NonNullable<NonNullable<ReturnType<typeof findBoard>>['info']>): string {
+  if (code === 'unverified') return t('sidebar.block.identityUnverified');
+  if (code === 'conflict') return t('sidebar.block.identityConflict');
+  if (code === 'invalid') return t('sidebar.block.identityInvalid', { reason: info.identityProblem || 'invalid' });
+  if (code === 'layout_unsupported') return t('sidebar.block.layoutUnsupported', { layout: info.identity?.layoutId ?? 0 });
+  return '';
+}
+
+const profileHint = computed<string>(() => {
+  const b = board.value;
+  const info = b?.info;
+  if (!b || !info || !isV11.value) return '';
+  const strategy = currentStrategy.value;
+  const gate = identityGate(info);
+  if (gate.code === 'unverified' || gate.code === 'conflict' || gate.code === 'invalid' || gate.code === 'layout_unsupported') {
+    return identityGateText(gate.code, info);
+  }
+  if (strategy === 'low-latency') {
+    if (b.single) return t('sidebar.profileHint.lowLatencySingle');
+    let hz = 0;
+    const check = validateBoardRate(b, b.rateText, false);
+    if (check.ok && check.mhz) hz = check.mhz;
+    else if (b.session?.requestedMhz) hz = b.session.requestedMhz;
+    const period = hz > 0 ? 1000 / hz : 0;
+    return t('sidebar.profileHint.lowLatency', { period: period > 0 ? fmtMs(period) : '—', hz: hz > 0 ? formatMhz(Math.round(hz)) : '—' });
+  }
+  const ext = boardExt();
+  const entries = ext?.profileEntries ?? profileEntries(info);
+  if (strategy === 'precision') {
+    const pid = ext?.profileId ?? null;
+    const entry = entries.find((e) => e.id === pid && classifyProfile(e) === 'precision') ?? entries.find((e) => classifyProfile(e) === 'precision') ?? null;
+    if (!entry) {
+      if (!canUseProfiles(info)) {
+        return info.profileTableProblem
+          ? t('sidebar.profileHint.broken', { reason: info.profileTableProblem })
+          : t('sidebar.profileHint.noProfiles');
+      }
+      return t('sidebar.profileHint.noProfiles');
+    }
+    const timing = profileTiming(entry);
+    let text = t('sidebar.profileHint.precision', {
+      n: entry.n, hz: formatMhz(entry.actualMhz), span: fmtMs(timing.spanMs), lag: fmtMs(timing.averageLagMs), first: fmtMs(timing.firstFrameWaitMs)
+    });
+    if (entry.id === 1 && entry.n === 32) text += ' ' + t('sidebar.profileHint.static');
+    else if (entry.n > 1) text += ' ' + t('sidebar.profileHint.multi', { n: entry.n });
+    return text;
+  }
+  const entry = entries.find((e) => classifyProfile(e) === strategy) ?? null;
+  if (!entry) {
+    if (!canUseProfiles(info)) {
+      return info.profileTableProblem
+        ? t('sidebar.profileHint.broken', { reason: info.profileTableProblem })
+        : t('sidebar.profileHint.noProfiles');
+    }
+    return t('sidebar.strategyReason.notAnnounced');
+  }
+  const timing = profileTiming(entry);
+  if (strategy === 'high-speed') {
+    return t('sidebar.profileHint.highSpeed', { hz: formatMhz(entry.actualMhz), span: fmtMs(timing.spanMs), lag: fmtMs(timing.averageLagMs) });
+  }
+  return t('sidebar.profileHint.extreme', { hz: formatMhz(entry.actualMhz), span: fmtMs(timing.spanMs), lag: fmtMs(timing.averageLagMs) }) + ' ' + t('sidebar.profileHint.unipolar');
+});
+
+const fwTargetText = (target: number | null | undefined): string => {
+  if (target === 1) return t('boards.target.h750');
+  if (target === 2) return t('boards.target.h743');
+  return t('boards.target.unknown');
+};
+const fwStatusText = (gateCode: string | null | undefined, status: number | null | undefined): string => {
+  // Prefer the identity gate: status=1 with contradictory Flash/DEV_ID/REV_ID shows conflict, not consistent.
+  // 优先按身份门禁显示：status=1 但 Flash/DEV_ID/REV_ID 矛盾时显示冲突，而非证据一致。
+  if (gateCode === 'ok') return t('boards.identity.consistent');
+  if (gateCode === 'unverified') return t('boards.identity.unverified');
+  if (gateCode === 'conflict') return t('boards.identity.conflict');
+  if (gateCode === 'layout_unsupported') return t('boards.identity.layoutUnsupported');
+  if (gateCode === 'invalid') return t('boards.identity.invalid');
+  if (status === 1) return t('boards.identity.consistent');
+  if (status === 2) return t('boards.identity.conflict');
+  if (status === 0) return t('boards.identity.unverified');
+  return t('boards.identity.invalid');
+};
+const fwLayoutText = (layoutId: number | null | undefined): string => {
+  if (layoutId === 1) return 'layout01';
+  return layoutId && layoutId > 0 ? t('sidebar.layoutName', { id: layoutId }) : t('boards.target.unknown');
+};
+const fwHex = (value: number | null | undefined): string => {
+  if (!value || !Number.isFinite(value)) return t('sidebar.firmwareUnknown');
+  return '0x' + value.toString(16).toUpperCase().padStart(4, '0');
+};
+
+const firmware = computed<FirmwareReadOnlyLike | null>(() => {
+  const b = board.value;
+  if (!b || !b.info || !isV11.value) return null;
+  // Establish a reactive dependency on board.state: runtime-state transitions (handshaking/session_lost/error)
+  // must re-evaluate this handshake-bound computed even when b.info still holds the previous INFO object.
+  // 显式依赖响应式 board.state：即使 b.info 仍是旧对象，握手中/失联/错误状态变化也必须重新计算并隐藏旧结论。
+  if (!['idle', 'rejected', 'acquiring', 'single', 'starting', 'stopping'].includes(b.state)) return null;
+  if (typeof wbApi.firmwareReadOnlyForBoard === 'function') {
+    try {
+      const fw = wbApi.firmwareReadOnlyForBoard(b);
+      if (!fw) return null;
+      // The panel is bound to a live runtime + established handshake; stale/pre-handshake INFO never shows identity.
+      // 面板绑定 live runtime 与已建立握手；陈旧/握手中 INFO 不显示身份结论。
+      return fw.handshakeValid === false ? null : fw;
+    } catch {
+      // fall through to local derivation
+    }
+  }
+  // Fallback when the flow adapter is absent: require an established handshake state before showing identity.
+  // 无 flow 适配器时的回退：必须处于已建立握手状态才显示身份。
+  const established = b.state === 'idle' || b.state === 'rejected' || b.state === 'acquiring' || b.state === 'single'
+    || b.state === 'starting' || b.state === 'stopping';
+  if (!established) return null;
+  const info = b.info;
+  const id = info.identity;
+  const gate = identityGate(info);
+  const conflict = b.interfaceConflict ?? null;
+  const consistent = gate.code === 'ok' && !conflict;
+  return {
+    target: id?.target ?? null,
+    observed: id?.observed ?? null,
+    status: id?.status ?? null,
+    layoutId: id?.layoutId ?? null,
+    flashKiB: id?.flashKiB ?? null,
+    devId: id?.devId ?? null,
+    revId: id?.revId ?? null,
+    boot: info.boot,
+    firmwareVersion: info.firmwareVersion,
+    handshakeValid: true,
+    identityConsistent: consistent,
+    interfaceConflict: Boolean(conflict),
+    interfaceConflictRole: conflict?.role ?? null,
+    gateCode: conflict ? 'conflict' : gate.code,
+    packageStatus: 'not_verified',
+    recommendation: consistent ? 'identity_consistent' : 'verify_on_desktop'
+  };
+});
+
+const fwRecommendationText = computed(() => {
+  const fw = firmware.value;
+  if (fw?.interfaceConflict) return t('sidebar.firmwarePortConflict');
+  return fw && fw.identityConsistent ? t('sidebar.firmwareMatch') : t('sidebar.firmwareMismatch');
+});
+
+/** Honest connected-interface description + what the read-only web UI can/cannot do (one interface must not imply flashing). */
+/** 如实描述已连接接口与只读网页可做/不可做事项（单接口不得暗示接上两根线即可烧录）。 */
+const fwInterfaceNote = computed(() => {
+  const b = board.value;
+  if (!b || !b.info || !isV11.value) return '';
+  const ifaces = Array.isArray(b.interfaces) ? b.interfaces : [];
+  const roles = (ifaces.length ? ifaces : [{ role: b.role }]).map((iface) => roleName(iface.role)).join(' + ');
+  if (b.sourceKind === 'sim') return t('sidebar.firmwareSimInterfaces', { roles });
+  const count = ifaces.length || 1;
+  if (count <= 1) return t('sidebar.firmwareConnectedSingle', { roles });
+  return t('sidebar.firmwareConnectedDual', { n: count, roles, active: roleName(b.role) });
+});
+
+// --- Diagnostics (0x09 profile status + live metrics) / 诊断（0x09 档位状态与实时指标）---
+const diagError = ref('');
+const diagUpdatedAt = ref<number | null>(null);
+const diagRefreshing = ref(false);
+const diagTimeText = computed(() => (diagUpdatedAt.value ? new Date(diagUpdatedAt.value).toLocaleTimeString() : ''));
+const canDiagRefresh = computed(() => {
+  const info = board.value?.info;
+  return Boolean(info && canUseProfiles(info));
+});
+
+function gateText(code: string): string {
+  switch (code) {
+    case 'ok': return t('sidebar.diagGate.ok');
+    case 'legacy': return t('sidebar.diagGate.legacy');
+    case 'unverified': return t('sidebar.diagGate.unverified');
+    case 'conflict': return t('sidebar.diagGate.conflict');
+    case 'invalid': return t('sidebar.diagGate.invalid');
+    case 'layout_unsupported': return t('sidebar.diagGate.layout');
+    default: return t('sidebar.diagNoProfile');
+  }
+}
+
+const diagProblem = computed(() => boardExt()?.profileStatusProblem ?? '');
+
+const diag = computed(() => {
+  const b = board.value;
+  const ext = boardExt();
+  const st = ext?.profileStatus ?? null;
+  const gate = b?.info ? identityGate(b.info) : null;
+  const fault = b?.statusSnapshot?.fault ?? 0;
+  const faultText = fault === 0 ? t('fault.0') : 'fault ' + fault + ' · ' + t('fault.' + fault);
+  return {
+    profileId: st ? String(st.id) : '—',
+    profileN: st ? String(st.n) : '—',
+    profileMhz: st ? String(st.actualMhz) : '—',
+    matrices: st ? String(st.matricesTotal) : '—',
+    discarded: st ? String(st.discardedGroups) : '—',
+    invalidPoints: st ? String(st.invalidPoints) : '—',
+    txHighWater: st ? String(st.txHighWater) : '—',
+    maxConvertUs: st ? String(st.maxConvertUs) : '—',
+    rx: (b?.effectiveFps ?? 0).toFixed(1),
+    render: (Number(ext?.renderFps) || 0).toFixed(1),
+    skipped: String(Number(ext?.displaySkipped) || 0),
+    fault,
+    faultText,
+    gateCode: gate?.code ?? 'legacy',
+    gateText: gate ? gateText(gate.code) : '—',
+    remote: ext?.profileStatusRemote === true
+  };
+});
+
+let diagTimer: ReturnType<typeof setTimeout> | null = null;
+let diagLastKey = '';
+
+async function doRefreshDiagnostics(): Promise<void> {
+  const b = board.value;
+  if (!b || !b.info || !canUseProfiles(b.info)) return;
+  if (diagRefreshing.value) return;
+  diagRefreshing.value = true;
+  try {
+    if (typeof wbApi.refreshProfileStatus === 'function') {
+      await wbApi.refreshProfileStatus(b.id);
+      if (board.value?.id === b.id) {
+        diagUpdatedAt.value = Date.now();
+        diagError.value = '';
+      }
+    }
+  } catch (error) {
+    diagError.value = error instanceof Error ? error.message : String(error);
+  } finally {
+    diagRefreshing.value = false;
+  }
+}
+
+function scheduleDiagnostics(delay = 140): void {
+  const b = board.value;
+  if (!b || !b.info || !isV11.value || !canUseProfiles(b.info)) return;
+  const key = b.id + '|' + b.state + '|' + (b.session?.sid ?? 0);
+  if (key === diagLastKey) return;
+  diagLastKey = key;
+  if (diagTimer) clearTimeout(diagTimer);
+  diagTimer = setTimeout(() => {
+    diagTimer = null;
+    void doRefreshDiagnostics();
+  }, delay);
+}
+
+watch(
+  () => {
+    const b = board.value;
+    return b ? b.id + '|' + b.state + '|' + (b.session?.sid ?? 0) : '';
+  },
+  () => scheduleDiagnostics()
+);
+watch(
+  () => board.value?.id ?? '',
+  () => {
+    diagUpdatedAt.value = null;
+    diagError.value = '';
+    scheduleDiagnostics(180);
+  }
+);
+
+async function onStrategySelect(event: Event): Promise<void> {
+  const b = board.value;
+  const el = event.target as HTMLSelectElement;
+  if (!b) return;
+  const next = el.value as AcquisitionStrategy;
+  const prev = currentStrategy.value;
+  if (next === prev) return;
+  let ok = true;
+  if (typeof wbApi.selectBoardStrategy === 'function') {
+    ok = await wbApi.selectBoardStrategy(b.id, next);
+  } else {
+    (b as BoardExt).strategy = next;
+  }
+  await nextTick();
+  el.value = currentStrategy.value;
+  if (!ok) el.value = prev;
+}
+
+function onProfileSelect(event: Event): void {
+  const b = board.value;
+  const el = event.target as HTMLSelectElement;
+  if (!b) return;
+  const id = Number(el.value);
+  if (!Number.isInteger(id) || id <= 0) {
+    el.value = currentProfileId.value !== null ? String(currentProfileId.value) : '';
+    return;
+  }
+  if (typeof wbApi.selectBoardProfile === 'function') wbApi.selectBoardProfile(b.id, id);
+  else (b as BoardExt).profileId = id;
+  el.value = String(currentProfileId.value ?? id);
+}
+
+async function onExperimentalAck(event: Event): Promise<void> {
+  const b = board.value;
+  const el = event.target as HTMLInputElement;
+  if (!b) return;
+  const checked = el.checked;
+  const strategy = currentStrategy.value;
+  if (typeof wbApi.acknowledgeExperimental === 'function') {
+    wbApi.acknowledgeExperimental(b.id, strategy, checked);
+  } else {
+    (b as BoardExt).experimentalAck = checked;
+  }
+  await nextTick();
+  if (el.isConnected) el.checked = Boolean(boardExt()?.experimentalAck);
+}
+
 function displayMapping(b: NonNullable<ReturnType<typeof findBoard>> | null | undefined) {
   return getDisplayMapping(b);
 }
@@ -541,7 +1118,7 @@ const directionOptions = computed<number[]>(() => {
   return info ? getSupportedDirections(info) : [1];
 });
 function modeName(mode: number): string {
-  return mode === 1 ? 'B' : mode === 2 ? 'P2' : mode === 3 ? 'F' : '—';
+  return mode === 1 ? 'B' : mode === 2 ? 'P2' : mode === 3 ? 'F' : mode === 4 ? 'U' : '—';
 }
 
 const canEditSettings = computed(() => {
@@ -600,12 +1177,46 @@ const startBlockReason = computed(() => {
   if (b.state === 'rejected') return errorFor(b) || t('serial.identityMismatch', { reason: '' });
   if (b.state === 'session_lost') return t('dialog.lostBody', { board: b.label, reason: errorFor(b) });
   if (b.state !== 'idle') return '';
-  if (!b.admissionOk) return errorFor(b) || t('error.modeUnsupported');
-  if (b.single) {
-    const check = validateBoardRate(b, b.rateText, true);
-    return check.ok ? '' : t(check.errorKey ?? 'error.capsSingle', check.errorParams);
+  const strategy = currentStrategy.value;
+  if (isV11.value) {
+    // Identity gate first: unverified/conflict/invalid/layout block every start (legacy START and START_PROFILE).
+    // 身份门禁优先：未验证/冲突/非法/布局不支持时新旧 START 均禁止。
+    const gate = identityGate(b.info);
+    const gateBlock = identityGateText(gate.code, b.info);
+    if (gateBlock) return gateBlock;
+    if (strategy === 'high-speed' || strategy === 'extreme') {
+      if (!settings.experimentalProfiles) return t('sidebar.block.experimentalOff');
+      const entries = boardExt()?.profileEntries ?? profileEntries(b.info);
+      const entry = entries.find((e) => classifyProfile(e) === strategy);
+      if (!canUseProfiles(b.info) || !entry) {
+        return t('sidebar.block.profileMissing', { reason: b.info.profileTableProblem || 'not_announced' });
+      }
+      if (!boardExt()?.experimentalAck) return t('sidebar.block.experimentalUnacked');
+    } else if (strategy === 'precision') {
+      if (!canUseProfiles(b.info)) {
+        return t('sidebar.block.profileMissing', { reason: b.info.profileTableProblem || 'not_announced' });
+      }
+      const entries = boardExt()?.profileEntries ?? profileEntries(b.info);
+      const pid = boardExt()?.profileId ?? null;
+      if (!entries.some((e) => e.id === pid && classifyProfile(e) === 'precision')) return t('sidebar.block.profileMismatch');
+    }
+    if (typeof wbApi.identityStartBlock === 'function') {
+      const block = wbApi.identityStartBlock(b);
+      if (block) return t(block.key, block.params);
+    }
   }
-  if (!rateCheck.value.ok) return t(rateCheck.value.errorKey ?? 'error.rateInvalid', rateCheck.value.errorParams);
+  if (!b.admissionOk) return errorFor(b) || t('error.modeUnsupported');
+  const lowLatency = !isV11.value || strategy === 'low-latency';
+  if (lowLatency) {
+    if (b.single) {
+      const check = validateBoardRate(b, b.rateText, true);
+      return check.ok ? '' : t(check.errorKey ?? 'error.capsSingle', check.errorParams);
+    }
+    if (!rateCheck.value.ok) return t(rateCheck.value.errorKey ?? 'error.rateInvalid', rateCheck.value.errorParams);
+  } else if (b.single) {
+    // Single reads always use legacy START single; never pretend a merged profile applies. / 单次始终走旧 START 单次。
+    return t('error.singleProfileIgnored');
+  }
   if (b.binding) {
     const issue = mappingStartError(b);
     if (issue) return t(issue.key as Parameters<typeof t>[0], issue.params);
@@ -734,8 +1345,8 @@ function onRateEnter(): void {
 function openNewSensor(): void {
   const b = board.value;
   window.dispatchEvent(new CustomEvent('arrayreader:sensor-new', { detail: { boardId: b?.id ?? '' } }));
+  // Drawer-internal action: navigate (the narrow drawer yields via the page watcher); never force-expand.
   openPage('sensors');
-  if (!settings.sidebarOpen) toggleSidebar(true);
 }
 function openHealth(boardId: string): void {
   healthBoardId.value = boardId;
@@ -799,6 +1410,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   document.removeEventListener('click', onDocClick);
   document.removeEventListener('keydown', onGlobalKey);
+  if (diagTimer) { clearTimeout(diagTimer); diagTimer = null; }
 });
 </script>
 
@@ -974,6 +1586,57 @@ onBeforeUnmount(() => {
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 5px 12px; margin: 0; font-size: var(--fs-sm); }
 .kv dt { color: var(--weak); }
 .kv dd { margin: 0; }
+.testid-alias { display: inline-block; width: 2px; height: 2px; flex: 0 0 2px; overflow: hidden; opacity: 0.01; vertical-align: middle; }
+.exp-confirm {
+  margin-top: 8px;
+  padding: 7px 8px;
+  border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--border));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--warn) 8%, var(--panel));
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  line-height: 1.45;
+}
+.exp-confirm .check { align-items: flex-start; }
+.exp-confirm .check input { margin-top: 2px; }
+.exp-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin-top: 6px;
+  padding: 5px 7px;
+  border-radius: var(--radius-sm);
+  background: var(--warn-bg);
+  color: var(--warn);
+  line-height: 1.45;
+}
+.v11-info-section .side-title-row.mt-10 { margin-top: 10px; }
+.fw-panel {
+  padding: 7px 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--panel) 55%, transparent);
+  line-height: 1.45;
+}
+.fw-kv { grid-template-columns: max-content minmax(0, 1fr); gap: 3px 10px; font-size: var(--fs-xs); }
+.fw-kv dd { margin: 0; overflow-wrap: anywhere; }
+.fw-rec {
+  display: flex;
+  gap: 5px;
+  align-items: flex-start;
+  margin-top: 7px;
+  padding: 5px 7px;
+  border-radius: var(--radius-sm);
+  line-height: 1.45;
+  font-size: var(--fs-xs);
+}
+.fw-rec.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 10%, transparent); }
+.fw-rec.warn { color: var(--warn); background: var(--warn-bg); }
+.diag-grid { display: flex; flex-direction: column; gap: 2px; }
+.diag-row { display: flex; justify-content: space-between; gap: 8px; font-size: var(--fs-xs); line-height: 1.5; }
+.diag-row > span:first-child { color: var(--weak); flex: 0 0 auto; }
+.diag-row > span:last-child { text-align: right; overflow-wrap: anywhere; min-width: 0; }
 @media (max-width: 980px) {
   .sidebar {
     position: fixed;

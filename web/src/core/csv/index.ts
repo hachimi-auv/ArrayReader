@@ -91,3 +91,9 @@ export type {
   FileSystemWritableLike, FileSystemFileHandleLike, FileSystemDirectoryHandleLike,
   FileSystemFileDestination, FileSystemDirectoryDestination, FileSystemDirectoryDestinationOptions,
 } from './download';
+export {
+  WEB_META_SCHEMA, buildWebManifest, buildWebRecordingArchive, buildWebRecordingCsvSource,
+  buildCurrentFrameCsvSource, exportWebRecordingZip, importArchiveToLocal, mappingFromManifest,
+  csvMappingFromFrozen, calibrationFromFrozen, isoFromEpochUs,
+} from './webSource';
+export type { CurrentFrameSourceArgs } from './webSource';

@@ -1,0 +1,134 @@
+{
+  "schema": 1,
+  "target_key": "h743vi",
+  "target_code": 2,
+  "processor": "STM32H743VIT6",
+  "layout_id": 1,
+  "layout_name": "layout01",
+  "application_version": "1.1.0",
+  "base_build_id": "dualhsm01-1.1.0-h743vi",
+  "build_id": "dualhsm01-1.1.0-h743vi",
+  "variant": "normal",
+  "full_assert": false,
+  "experimental": false,
+  "status": "candidate-offline-verified-hardware-unverified",
+  "candidate": true,
+  "hardware_verified": false,
+  "hardware_writes": false,
+  "flash_start": 134217728,
+  "flash_kib": 2048,
+  "flash_used_bytes": 62528,
+  "flash_limit_bytes": 2097152,
+  "flash_budget_risk": false,
+  "budget_warn_bytes": 112640,
+  "flash_sector_kib": 128,
+  "flash_sector_count": 16,
+  "bank_count": 2,
+  "dual_bank": true,
+  "flash_address_range": {
+    "start": 134217728,
+    "end_exclusive": 134280256,
+    "bytes": 62528
+  },
+  "ram_layout_kib": {
+    "itcm": 64,
+    "dtcm": 128,
+    "axi": 512,
+    "d2": 288,
+    "d3": 64
+  },
+  "linker": "linker/STM32H743VITX_FLASH.ld",
+  "startup": "third_party/cmsis_device_h7/startup_stm32h743xx.s",
+  "cmsis_macro": "STM32H743xx",
+  "cmsis_header": "stm32h743xx.h",
+  "cmsis_source": {
+    "name": "STM32CubeH7 CMSIS Device MCU Component",
+    "version": "V1.10.8",
+    "license": "Apache-2.0",
+    "local_path": "third_party/cmsis_device_h7",
+    "note": "H750 header/startup copied byte-identical from local cmsis-device-h7 V1.10.8; existing H743 files are byte-identical to the same source."
+  },
+  "compile_defines": [
+    "FW_TARGET_CODE=2",
+    "FW_ENABLE_EXPERIMENTAL=0"
+  ],
+  "load_segments": [
+    {
+      "offset": 4096,
+      "vaddr": 134217728,
+      "paddr": 134217728,
+      "filesz": 62316,
+      "memsz": 62316,
+      "flags": "RWE",
+      "align": 4096
+    },
+    {
+      "offset": 69632,
+      "vaddr": 603979776,
+      "paddr": 134280044,
+      "filesz": 212,
+      "memsz": 212,
+      "flags": "RW",
+      "align": 4096
+    },
+    {
+      "offset": 216,
+      "vaddr": 603979992,
+      "paddr": 134280256,
+      "filesz": 0,
+      "memsz": 55872,
+      "flags": "RW",
+      "align": 4096
+    },
+    {
+      "offset": 2840,
+      "vaddr": 604035864,
+      "paddr": 604035864,
+      "filesz": 0,
+      "memsz": 33280,
+      "flags": "RW",
+      "align": 4096
+    },
+    {
+      "offset": 4096,
+      "vaddr": 805306368,
+      "paddr": 805306368,
+      "filesz": 0,
+      "memsz": 2304,
+      "flags": "RW",
+      "align": 4096
+    }
+  ],
+  "data_initialized": true,
+  "checks": {
+    "all_flash_load_bytes_within_limit": true,
+    "no_flash_load_overlap": true,
+    "flash_vma_within_limit": true,
+    "data_initialized": true,
+    "flash_used_within_limit": true,
+    "flash_range_matches_used": true
+  },
+  "inputs": {
+    "targets.json_sha256": "65c7fec117be2bd73fddc25706f5acb0a2660efd03f260dccf064f08e984e299",
+    "version.json_sha256": "b7207aeef9c1d855946c20fff5d4a4cbe7f7c60d7991ba02ef3229e682e72549",
+    "fw_target.h_sha256": "5f2999286b3ede2e7d0166735d7432af2b7c382ca7a7d410e7445116318fa52d"
+  },
+  "artifacts": {
+    "firmware.elf": {
+      "bytes": 2549940,
+      "sha256": "8d1de72b9db0005d1038eda59431a35f96b1a1650828b906ba0c7c1fc82dacde"
+    },
+    "firmware.map": {
+      "bytes": 1598410,
+      "sha256": "a58738f36b250af2c809ef82f64c310e2b8a1ed83858053c01c39c19bf73b294"
+    },
+    "firmware.hex": {
+      "bytes": 175963,
+      "sha256": "522d53be9f09bbfe42ed5c7fa61c5ab9a1221f01a265234bc4a72aebc47890a7"
+    },
+    "firmware.bin": {
+      "bytes": 62528,
+      "sha256": "67b8e7b4c2e57973fd4bead670cd6f58c1ce2297c0e2fa49e565388223cec2ae"
+    }
+  }
+}

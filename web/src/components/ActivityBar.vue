@@ -61,6 +61,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import AppIcon from './AppIcon.vue';
 import { t } from '../i18n';
 import { activeTab, openPage, settings, toggleSidebar, viewport, type PageId } from '../app/ui';
+import { activityClickDecision, helpClickDecision } from '../app/navigation';
 
 interface ActivityItem { page: PageId; labelKey: string; icon: string }
 
@@ -85,18 +86,26 @@ function isActive(page: PageId): boolean {
 
 function activate(page: PageId): void {
   moreOpen.value = false;
-  const same = isActive(page);
-  if (same) {
-    toggleSidebar(!settings.sidebarOpen);
+  // Round 7: decision uses the real active page (active tab), never a remembered last-clicked icon.
+  // Current icon: toggle the sidebar once. Any other icon: navigate only — never write sidebarOpen,
+  // including in the narrow overlay drawer.
+  const decision = activityClickDecision(activeTab.value?.page, page);
+  if (!decision.navigate) {
+    if (decision.toggleSidebar) toggleSidebar(!settings.sidebarOpen);
     return;
   }
-  openPage(page);
-  if (!settings.sidebarOpen) toggleSidebar(true);
+  openPage(page, { source: 'activity' });
 }
 
 function openHelp(): void {
-  openPage('tutorial');
-  if (!settings.sidebarOpen && !compact.value) toggleSidebar(true);
+  moreOpen.value = false;
+  // Help navigates to the tutorial page, so it follows the same active-page rule as the tutorial icon.
+  const decision = helpClickDecision(activeTab.value?.page);
+  if (!decision.navigate) {
+    if (decision.toggleSidebar) toggleSidebar(!settings.sidebarOpen);
+    return;
+  }
+  openPage('tutorial', { source: 'activity' });
 }
 
 function openSettings(): void {
@@ -126,7 +135,10 @@ watch(compact, (c) => { if (!c) moreOpen.value = false; });
   justify-content: space-between;
   align-items: center;
   padding: 6px 0 8px;
-  z-index: 15;
+  /* Keep the icon rail and its More popover above the narrow drawer backdrop/sidebar so rail and
+     drawer-internal actions stay distinct (Round 7). */
+  position: relative;
+  z-index: 60;
   user-select: none;
 }
 .activity-main {

@@ -1,11 +1,15 @@
 import {
   ACK_BAD_ARGUMENT, ACK_BAD_SESSION, ACK_BUSY, ACK_FAULT, ACK_NOT_READY, ACK_OK, ACK_RATE_LIMIT,
-  ACK_UNSUPPORTED, DIR_FWD, DIR_REV, T_ACK, T_DATA, T_GET_INFO, T_GET_STATUS, T_GET_TEMP, T_INFO,
-  T_PING, T_START, T_START_DIR, T_STATUS, T_STOP, T_TEMP, buildGetInfo, buildGetStatus, buildGetTemp,
-  buildPing, buildStart, buildStartDir, buildStop, encodeFrame, evaluateControl, evaluateRateCapability,
-  evaluateRateRequest, formatMhz, parseAckPayload, parseData, parseInfo, parseStatus, parseTemp,
-  StreamParser, type Ack, type Frame, type Info, type RateStatusCode, type Status, type TempDesc,
-  type TransportKind, type CapabilityEvaluation, type ControlOptions
+  ACK_UNSUPPORTED, DIR_FWD, DIR_REV, T_ACK, T_DATA, T_GET_INFO, T_GET_PROFILE_STATUS, T_GET_STATUS,
+  T_GET_TEMP, T_INFO, T_PING, T_PROFILE_STATUS, T_START, T_START_DIR, T_START_PROFILE, T_STATUS,
+  T_STOP, T_TEMP, buildGetInfo, buildGetProfileStatus, buildGetStatus, buildGetTemp, buildPing,
+  buildStart, buildStartDir, buildStartProfile, buildStop, canUseProfiles, checkProfileStart,
+  classifyProfile, effectiveMaxMhz, encodeFrame, evaluateControl, evaluateRateCapability,
+  evaluateRateRequest, formatMhz, identityGate, isUnipolarProfile, parseAckPayload, parseData,
+  parseInfo, parseProfileStatus, parseStatus, parseTemp, profileEntries, profileEntrySemanticsProblem, StreamParser, type Ack,
+  type AcquisitionStrategy, type CapabilityEvaluation, type ControlOptions, type Frame,
+  type IdentityGate, type Info, type ProfileEntry, type ProfileStartCheckCode, type ProfileStatus,
+  type RateStatusCode, type Status, type TempDesc, type TransportKind
 } from '../protocol';
 import type { FrozenMapping, StoredFrame, TempEventRecord } from '../../app/domain';
 import type { Transport } from '../transport/transport';
@@ -40,6 +44,30 @@ export interface RuntimeSessionInfo {
   firstFrameMonoMs: number | null;
   endedAtEpochUs?: number;
   endReason?: 'host_stop' | 'single_done' | 'heartbeat_timeout' | 'transport' | 'stop_unconfirmed' | 'single_timeout';
+  /** V1.1 acquisition strategy; legacy/single sessions report 'low-latency'. / V1.1 采集策略。 */
+  strategy: AcquisitionStrategy;
+  /** Profile id 1..9 for START_PROFILE sessions; legacy/single = 0. / 档 ID（旧路径=0）。 */
+  profileId: number;
+  /** Aggregated matrices per report (N); legacy/single = 1. / 聚合矩阵数。 */
+  profileN: number;
+  /** Profile flags (bit0 unipolar, bit1 experimental, bit2 aggregate). / 档标志位。 */
+  profileFlags: number;
+  /** INFO TLV 0x23 table version used by the session; legacy = 0. / 档表版本。 */
+  tableVersion: number;
+  /** Acquisition span in µs; legacy = 0. / 采集跨度 µs。 */
+  spanUs: number;
+  /** Effective integration time in ns; legacy = 0. / 有效积分 ns。 */
+  integNs: number;
+  /** Actual report rate in mHz acknowledged by the board. / 板端 ACK 实际回报 mHz。 */
+  actualMhz: number;
+  /** Effective polarity of the session. / 会话有效极性。 */
+  polarity: 'bipolar' | 'unipolar';
+  /** Identity snapshot at session start; null on legacy firmware without 0x22. / 身份快照。 */
+  target: number | null;
+  observed: number | null;
+  identityStatus: number | null;
+  layoutId: number | null;
+  firmwareVersion: string | null;
 }
 
 export interface RuntimeTempState {
@@ -68,6 +96,8 @@ export interface RuntimeMetrics {
   parserUnknown: number;
   parserExpired: number;
   effectiveFps: number;
+  /** Deprecated: no longer a display frame rate. Kept at 0; flow/render report display metrics. */
+  /** 已弃用：不再代表显示帧率，固定为 0；显示指标由 flow/render 填写。 */
   drawFps: number;
   pending: boolean;
   peerBoot: number | null;
@@ -88,6 +118,8 @@ export interface RuntimeOptions {
   sourceKind: TransportKind;
   transport: Transport;
   callbacks?: RuntimeCallbacks;
+  /** Deprecated and ignored: UI notifications are no longer throttled by the draw FPS setting. */
+  /** 已弃用并忽略：UI 通知不再按绘制帧率设置节流。 */
   drawFpsProvider?: () => number;
   roleOptions?: number[];
   label?: string;
@@ -99,6 +131,15 @@ export interface RuntimeStartOptions {
   requestedMhz: number;
   single: boolean;
   mapping?: FrozenMapping | null;
+  /** Omitted or 'low-latency' keeps the legacy START path; new strategies require START_PROFILE. */
+  /** 省略或 'low-latency' 走旧 START；新策略走 START_PROFILE。 */
+  strategy?: AcquisitionStrategy;
+  /** Requested profile id; null/omitted selects the lowest announced id for the strategy. */
+  profileId?: number | null;
+  /** Expected TLV 0x23 version; mismatches fail before any frame is sent. / 期望档表版本。 */
+  tableVersion?: number;
+  /** Explicit acknowledgement required for F/U experimental profiles. / 实验档显式确认。 */
+  experimentalAck?: boolean;
 }
 
 export interface RuntimeStartResult {
@@ -106,6 +147,10 @@ export interface RuntimeStartResult {
   error?: RuntimeErrorInfo;
   sid?: number;
   ackMhz?: number;
+  strategy?: AcquisitionStrategy;
+  profileId?: number;
+  profileN?: number;
+  actualMhz?: number;
 }
 
 export interface RuntimeStopResult {
@@ -144,6 +189,9 @@ function frameName(kind: number): string {
     case T_GET_INFO: return 'GET_INFO';
     case T_START: return 'START';
     case T_START_DIR: return 'START_DIR';
+    case T_START_PROFILE: return 'START_PROFILE';
+    case T_GET_PROFILE_STATUS: return 'GET_PROFILE_STATUS';
+    case T_PROFILE_STATUS: return 'PROFILE_STATUS';
     case T_STOP: return 'STOP';
     case T_PING: return 'PING';
     case T_GET_STATUS: return 'GET_STATUS';
@@ -166,6 +214,8 @@ const RING_CAPACITY = 6000;
 const PING_INTERVAL_MS = 500;
 const HEARTBEAT_TIMEOUT_MS = 2100;
 const SINGLE_TIMEOUT_MS = 6000;
+const UI_NOTIFY_INTERVAL_MS = 200;
+const PROFILE_STRATEGIES: AcquisitionStrategy[] = ['precision', 'high-speed', 'extreme'];
 
 interface PendingRequest {
   seq: number;
@@ -207,9 +257,14 @@ export class BoardRuntime {
   connectionGeneration = 0;
   portGeneration = 0;
   lastStopReason = '';
+  /** Latest PROFILE_STATUS 0x89 snapshot (cleared on connect/disconnect/start/stop). / 最近 0x89 快照。 */
+  profileStatus: ProfileStatus | null = null;
+  /** Why the latest 0x89 snapshot was rejected as inconsistent (null when none). / 最近 0x89 被拒为不一致的原因。 */
+  profileStatusProblem: string | null = null;
+  /** True when the accepted 0x89 snapshot describes another owner's session (read-only diagnostic only). / 接受的 0x89 属于他机会话时为真（仅只读诊断）。 */
+  profileStatusRemote: boolean = false;
 
   private callbacks: RuntimeCallbacks;
-  private drawFpsProvider: () => number;
   private parser = new StreamParser(null);
   private seq = randomSeq();
   private pending: PendingRequest | null = null;
@@ -224,11 +279,11 @@ export class BoardRuntime {
   private droppedFrames = 0;
   private lateDuplicates = 0;
   private invalidFrames = 0;
-  private uiNotifyCount = 0;
-  private uiNotifyWindowStart = 0;
-  private drawFps = 0;
-  private lastUiNotifyMono = 0;
-  private uiTimer: ReturnType<typeof setTimeout> | null = null;
+  private uiTickTimer: ReturnType<typeof setInterval> | null = null;
+  private pageHidden = false;
+  private hiddenAtMono: number | null = null;
+  private lastVisibilityChangeMono = 0;
+  private visibilityListener: (() => void) | null = null;
 
   private simPollTimer: ReturnType<typeof setInterval> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
@@ -249,11 +304,16 @@ export class BoardRuntime {
     this.sourceKind = options.sourceKind;
     this.transport = options.transport;
     this.callbacks = options.callbacks ?? {};
-    this.drawFpsProvider = options.drawFpsProvider ?? (() => 30);
     this.roleOptions = options.roleOptions ?? [1];
     this.label = options.label ?? options.id;
     this.transport.onData = (chunk) => this.handleBytes(chunk);
     this.transport.onFatal = (reason) => this.handleTransportFatal(reason);
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      this.pageHidden = true;
+      this.hiddenAtMono = performance.now();
+      this.lastVisibilityChangeMono = this.hiddenAtMono;
+    }
+    this.bindVisibility();
   }
 
   // ------------------------------------------------------------------ accessors
@@ -274,6 +334,28 @@ export class BoardRuntime {
   }
   get generationToken(): string {
     return this.connectionGeneration + ':' + this.portGeneration + ':' + (this.info?.boot ?? 0);
+  }
+  /** True only when a legal V1.1 table, consistent identity, layout 1 and app >= 1.1.0 are present. */
+  /** 仅当档表合法非空、身份一致、布局 1 且应用版本 >= 1.1.0 时为 true。 */
+  get canUseProfiles(): boolean {
+    return this.info ? canUseProfiles(this.info) : false;
+  }
+  /** Identity gate result for the current INFO (null before handshake). / 当前身份门禁结果。 */
+  getIdentityGate(): IdentityGate | null {
+    return this.info ? identityGate(this.info) : null;
+  }
+  /** True while the page is hidden; visibility changes are handled via document or handleVisibilityChange(). */
+  /** 页面是否处于隐藏状态。 */
+  get isPageHidden(): boolean {
+    return this.pageHidden;
+  }
+  /** Monotonic time when the page became hidden (null when visible). / 页面隐藏时刻。 */
+  get hiddenSinceMono(): number | null {
+    return this.hiddenAtMono;
+  }
+  /** Monotonic time of the latest visibility change. / 最近一次可见性变化时刻。 */
+  get lastVisibilityChange(): number {
+    return this.lastVisibilityChangeMono;
   }
 
   getRecentFrames(limit = RING_CAPACITY): StoredFrame[] {
@@ -304,7 +386,8 @@ export class BoardRuntime {
       parserUnknown: this.parser.unknown,
       parserExpired: this.parser.expired,
       effectiveFps,
-      drawFps: this.drawFps,
+      // Display refresh is owned by the display pipeline; this legacy field is no longer a draw FPS.
+      drawFps: 0,
       pending: this.pending !== null,
       peerBoot: this.statusSnapshot?.boot ?? null,
       lastStopReason: this.lastStopReason
@@ -320,6 +403,8 @@ export class BoardRuntime {
     if (this.state === state) return;
     this.state = state;
     this.callbacks.onState?.(state);
+    // State changes are reported immediately; only frame-stat notifications are throttled.
+    this.callbacks.onUiUpdate?.();
   }
 
   private fail(error: RuntimeErrorInfo, notifyError = true): void {
@@ -488,6 +573,9 @@ export class BoardRuntime {
       } else if (p.kind === T_GET_TEMP && frame.kind === T_TEMP && frame.seq === p.seq) {
         this.resolvePending(frame);
         return;
+      } else if (p.kind === T_GET_PROFILE_STATUS && frame.kind === T_PROFILE_STATUS && frame.seq === p.seq) {
+        this.resolvePending(frame);
+        return;
       }
     }
     if (frame.kind === T_DATA) {
@@ -578,42 +666,28 @@ export class BoardRuntime {
     this.callbacks.onFrame?.(stored, { gapBefore: gap, session: this.publicSession(s) });
     if (s.single) {
       this.finishSingle(s);
-    } else {
-      this.scheduleUiNotify();
     }
   }
 
-  private scheduleUiNotify(): void {
-    if (this.uiTimer !== null) return;
-    const fps = Math.max(1, Math.min(60, this.drawFpsProvider() || 30));
-    const interval = 1000 / fps;
-    const wait = Math.max(0, interval - (performance.now() - this.lastUiNotifyMono));
-    this.uiTimer = setTimeout(() => {
-      this.uiTimer = null;
-      this.emitUiUpdate();
-    }, wait);
+  // Low-frequency UI statistics tick (~5 Hz). Frame delivery via onFrame is never throttled.
+  // 低频 UI 统计节拍（约 5 Hz）；onFrame 全速率回调不受此节流影响。
+  private startUiTick(): void {
+    if (this.uiTickTimer !== null) return;
+    this.uiTickTimer = setInterval(() => this.emitUiUpdate(), UI_NOTIFY_INTERVAL_MS);
+  }
+
+  private stopUiTick(): void {
+    if (this.uiTickTimer !== null) {
+      clearInterval(this.uiTickTimer);
+      this.uiTickTimer = null;
+    }
   }
 
   private emitUiUpdate(): void {
-    const now = performance.now();
-    if (this.uiNotifyWindowStart === 0 || now - this.uiNotifyWindowStart > 1000) {
-      this.uiNotifyWindowStart = now;
-      this.uiNotifyCount = 1;
-    } else {
-      this.uiNotifyCount++;
-      if (now - this.uiNotifyWindowStart >= 900) {
-        this.drawFps = this.uiNotifyCount / ((now - this.uiNotifyWindowStart) / 1000);
-      }
-    }
-    this.lastUiNotifyMono = now;
     this.callbacks.onUiUpdate?.();
   }
 
   private notifyUiNow(): void {
-    if (this.uiTimer !== null) {
-      clearTimeout(this.uiTimer);
-      this.uiTimer = null;
-    }
     this.emitUiUpdate();
   }
 
@@ -656,11 +730,18 @@ export class BoardRuntime {
     this.invalidFrames = 0;
     this.remoteBusy = false;
     this.statusSnapshot = null;
+    this.profileStatus = null;
+    this.profileStatusProblem = null;
+    this.profileStatusRemote = false;
     this.admissionOk = false;
     this.admissionStatus = 'no_handshake';
     this.temps.clear();
     this.parser = new StreamParser(null);
     this.lastStopReason = '';
+    this.bindVisibility();
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden' && !this.pageHidden) {
+      this.handleVisibilityChange(true);
+    }
     this.setState('handshaking');
     try {
       if (this.sourceKind === 'sim') {
@@ -794,13 +875,25 @@ export class BoardRuntime {
       this.admissionStatus = 'no_handshake';
       return;
     }
+    // V1.1 clue present: the identity gate decides admission for both legacy START and START_PROFILE.
+    // 出现 V1.1 线索时身份门禁对新旧 START 同时生效；旧固件（无 0x22/0x23）走原有逻辑。
+    const gate = identityGate(this.info);
+    if (!gate.canStart) {
+      this.admissionOk = false;
+      this.admissionStatus = gate.code === 'unverified' ? 'identity_unverified'
+        : gate.code === 'conflict' ? 'identity_conflict'
+        : gate.code === 'layout_unsupported' ? 'layout_unsupported'
+        : 'invalid_identity';
+      return;
+    }
     const control = evaluateControl(this.info, this.sourceKind, this.controlOptions());
     this.admissionOk = control.ok;
     this.admissionStatus = control.status;
   }
 
-  setDrawFpsProvider(fn: () => number): void {
-    this.drawFpsProvider = fn;
+  /** Deprecated: kept for callers; UI notifications are no longer tied to draw FPS. / 已弃用：不再按绘制帧率节流。 */
+  setDrawFpsProvider(_fn: () => number): void {
+    // No-op: onUiUpdate runs at a fixed low-frequency statistics tick plus immediate state changes.
   }
 
   // ------------------------------------------------------------------ start / stop
@@ -861,6 +954,14 @@ export class BoardRuntime {
         return { code: status, key: 'error.ackBusy' };
       case 'mode_unsupported':
         return { code: status, key: 'error.modeUnsupported' };
+      case 'identity_unverified':
+        return { code: status, key: 'error.identityUnverified', detail: 'identity gate: ' + (info?.identityProblem || 'unverified') };
+      case 'identity_conflict':
+        return { code: status, key: 'error.identityConflict', detail: 'target=' + (info?.identity?.target ?? '?') + ' observed=' + (info?.identity?.observed ?? '?') + ' status=' + (info?.identity?.status ?? '?') };
+      case 'invalid_identity':
+        return { code: status, key: 'error.invalidIdentity', detail: 'identity problem: ' + (info?.identityProblem || 'invalid') };
+      case 'layout_unsupported':
+        return { code: status, key: 'error.layoutUnsupported', detail: 'layout_id=' + (info?.identity?.layoutId ?? '?') };
       default:
         return { code: status, key: 'error.modeUnsupported' };
     }
@@ -874,12 +975,21 @@ export class BoardRuntime {
   async start(options: RuntimeStartOptions): Promise<RuntimeStartResult> {
     const info = this.info;
     if (!info) return { ok: false, error: { code: 'no_handshake', key: 'error.noDevice' } };
+    // Admission (including V1.1 identity gate) is reported before generic state errors so that
+    // identity unverified/conflict always surfaces the specific error key.
+    if (!this.admissionOk) return { ok: false, error: this.admissionError(this.admissionStatus) };
+    // Final pre-send identity gate: never emit START or START_PROFILE when the live INFO carries a
+    // contradictory/unverified V1.1 identity, even if admission state were stale. Diagnostics/STOP stay available.
+    // 最终发包身份门禁：即使准入状态过期，也绝不向矛盾/未验证身份发送 START 或 START_PROFILE；诊断/STOP 保留。
+    const liveGate = identityGate(info);
+    if (!liveGate.canStart) return { ok: false, error: this.admissionError(this.gateStatus(liveGate.code)) };
     if (this.state !== 'idle') {
       return { ok: false, error: { code: 'bad_state', key: this.state === 'session_lost' ? 'error.ackBadSession' : 'error.unsupportedCommand', detail: 'state=' + this.state } };
     }
-    if (!this.admissionOk) return { ok: false, error: this.admissionError(this.admissionStatus) };
     const mappingErr = this.mappingError(options.mapping);
     if (mappingErr) return { ok: false, error: mappingErr };
+    const useProfile = !options.single && options.strategy !== undefined && PROFILE_STRATEGIES.includes(options.strategy);
+    if (useProfile) return this.startProfile(info, options);
 
     const single = options.single;
     const requestedMhz = single ? 0 : options.requestedMhz;
@@ -978,9 +1088,26 @@ export class BoardRuntime {
       droppedFrames: 0,
       firstFrameMonoMs: null,
       lastSeq: null,
-      expectedIndex: 0
+      expectedIndex: 0,
+      strategy: 'low-latency',
+      profileId: 0,
+      profileN: 1,
+      profileFlags: 0,
+      tableVersion: 0,
+      spanUs: 0,
+      integNs: 0,
+      actualMhz: ack.mhz,
+      polarity: 'bipolar',
+      target: info.identity?.target ?? null,
+      observed: info.identity?.observed ?? null,
+      identityStatus: info.identity?.status ?? null,
+      layoutId: info.identity?.layoutId ?? null,
+      firmwareVersion: info.firmwareVersion
     };
     this.session = active;
+    this.profileStatus = null;
+    this.profileStatusProblem = null;
+    this.profileStatusRemote = false;
     this.lastPingAckMono = nowMs;
     this.setState(single ? 'single' : 'acquiring');
     if (single) {
@@ -997,7 +1124,377 @@ export class BoardRuntime {
     this.earlyData = [];
     for (const earlyFrame of early) this.handleDataFrame(earlyFrame);
     this.callbacks.onUiUpdate?.();
-    return { ok: true, sid: newSid, ackMhz: ack.mhz };
+    return { ok: true, sid: newSid, ackMhz: ack.mhz, strategy: 'low-latency', profileId: 0, profileN: 1, actualMhz: ack.mhz };
+  }
+
+  
+  /**
+   * V1.1 START_PROFILE path: local validation, ACK correlation/timeout/retry, generation check,
+   * old-sid discard, early-DATA recovery and profile session commit.
+   * V1.1 START_PROFILE：本地校验、ACK 关联/超时/重试、代次校验、旧 sid 丢弃、earlyData 与档会话提交。
+   */
+  private async startProfile(info: Info, options: RuntimeStartOptions): Promise<RuntimeStartResult> {
+    const strategy = options.strategy as AcquisitionStrategy;
+    const gate = identityGate(info);
+    if (!gate.canStart) {
+      const status: RateStatusCode = gate.code === 'unverified' ? 'identity_unverified'
+        : gate.code === 'conflict' ? 'identity_conflict'
+        : gate.code === 'layout_unsupported' ? 'layout_unsupported'
+        : 'invalid_identity';
+      return { ok: false, error: this.admissionError(status) };
+    }
+    if (!canUseProfiles(info) || !info.profileTable) {
+      return { ok: false, error: { code: 'profile_unavailable', key: 'error.profileUnavailable', detail: info.profileTableProblem || 'profile table unavailable on this port' } };
+    }
+    const table = info.profileTable;
+    let profileId: number;
+    if (options.profileId === null || options.profileId === undefined) {
+      const candidates = profileEntries(info).filter((e) => classifyProfile(e) === strategy).sort((a, b) => a.id - b.id);
+      if (candidates.length === 0) {
+        return { ok: false, error: { code: 'profile_not_found', key: 'error.profileUnavailable', detail: 'no announced profile for strategy ' + strategy } };
+      }
+      profileId = candidates[0]!.id;
+    } else {
+      profileId = options.profileId;
+    }
+    const check = checkProfileStart(info, {
+      strategy,
+      profileId,
+      mode: options.mode,
+      mhz: options.requestedMhz,
+      tableVersion: options.tableVersion,
+      experimentalAck: options.experimentalAck === true
+    });
+    if (!check.ok || !check.entry) {
+      return { ok: false, error: this.profileStartError(check.code, check.reason, check.entry, info) };
+    }
+    const entry = check.entry;
+    // Final pre-send gate: re-read the live INFO and atomically re-validate identity, whole-table
+    // semantics, strategy/id/mode/mHz/table version/experimental acknowledgement. Any contradiction or
+    // advertisement change aborts before state becomes 'starting' and before any 0x08 frame is emitted.
+    // 最终发包门禁：重新读取当前 INFO，原子复核身份、整表语义、策略/ID/模式/mHz/表版本/实验确认；
+    // 任何矛盾或公告变化都会在进入 starting、发送 0x08 之前中止。
+    const liveInfo = this.info;
+    if (!liveInfo || liveInfo !== info) {
+      return { ok: false, error: { code: 'info_changed', key: 'error.ackBadSession', detail: 'INFO changed before START_PROFILE' } };
+    }
+    const finalGate = identityGate(liveInfo);
+    if (!finalGate.canStart) {
+      return { ok: false, error: this.admissionError(this.gateStatus(finalGate.code)) };
+    }
+    if (!canUseProfiles(liveInfo) || !liveInfo.profileTable) {
+      return { ok: false, error: { code: 'profile_unavailable', key: 'error.profileUnavailable', detail: liveInfo.profileTableProblem || 'profile table unavailable on this port' } };
+    }
+    const badEntry = profileEntries(liveInfo).find((candidate) => profileEntrySemanticsProblem(candidate) !== '');
+    if (badEntry) {
+      return { ok: false, error: { code: 'profile_unavailable', key: 'error.profileUnavailable', detail: 'profile ' + badEntry.id + ' semantics: ' + profileEntrySemanticsProblem(badEntry) } };
+    }
+    const finalCheck = checkProfileStart(liveInfo, {
+      strategy,
+      profileId,
+      mode: options.mode,
+      mhz: options.requestedMhz,
+      tableVersion: options.tableVersion,
+      experimentalAck: options.experimentalAck === true
+    });
+    if (!finalCheck.ok || !finalCheck.entry) {
+      return { ok: false, error: this.profileStartError(finalCheck.code, finalCheck.reason, finalCheck.entry, liveInfo) };
+    }
+    const liveEntry = finalCheck.entry;
+    if (liveEntry.id !== entry.id || liveEntry.mode !== entry.mode || liveEntry.n !== entry.n
+      || liveEntry.flags !== entry.flags || liveEntry.actualMhz !== entry.actualMhz
+      || liveEntry.spanUs !== entry.spanUs || liveEntry.integNs !== entry.integNs
+      || liveInfo.profileTable.version !== table.version) {
+      return { ok: false, error: { code: 'profile_changed', key: 'error.ackBadSession', detail: 'announced profile changed before START_PROFILE' } };
+    }
+    const token = this.generationToken;
+    const sidBefore = this.session?.sid ?? 0;
+    this.lastError = null;
+    this.earlyData = [];
+    this.setState('starting');
+    const seq = this.nextSeq();
+    const frame = buildStartProfile(seq, info.boot, table.version, entry.id, entry.actualMhz);
+    let response: Frame;
+    try {
+      response = await this.sendRequest(frame, { timeoutMs: 300, retries: 2 });
+    } catch (error) {
+      this.setState('idle');
+      const detail = error instanceof Error ? error.message : String(error);
+      const err: RuntimeErrorInfo = { code: error instanceof RequestTimeoutError ? 'start_timeout' : 'start_transport', key: 'error.startTimeout', detail: 'START_PROFILE: ' + detail };
+      this.fail(err);
+      return { ok: false, error: err };
+    }
+    if (response.kind !== T_ACK) {
+      this.setState('idle');
+      const err: RuntimeErrorInfo = { code: 'start_bad_response', key: 'error.startTimeout', detail: 'START_PROFILE response kind ' + response.kind };
+      this.fail(err);
+      return { ok: false, error: err };
+    }
+    let ack: Ack;
+    try {
+      ack = parseAckPayload(response.payload);
+    } catch (error) {
+      this.setState('idle');
+      const err: RuntimeErrorInfo = { code: 'start_bad_response', key: 'error.startTimeout', detail: 'START_PROFILE malformed ACK: ' + (error instanceof Error ? error.message : String(error)) };
+      this.fail(err);
+      return { ok: false, error: err };
+    }
+    if (ack.original !== T_START_PROFILE) {
+      this.setState('idle');
+      const err: RuntimeErrorInfo = { code: 'start_bad_original', key: 'error.startTimeout', detail: 'START_PROFILE ACK original=' + ack.original };
+      this.fail(err);
+      return { ok: false, error: err };
+    }
+    if (ack.result !== ACK_OK) {
+      this.setState('idle');
+      const err = this.ackError(ack, 'START_PROFILE');
+      this.fail(err);
+      return { ok: false, error: err };
+    }
+    // The target, port generation and boot must not have changed while waiting for the ACK.
+    if (this.generationToken !== token || (this.session?.sid ?? 0) !== sidBefore || this.info?.boot !== info.boot) {
+      this.setState('idle');
+      const err: RuntimeErrorInfo = { code: 'start_target_changed', key: 'error.ackBadSession', detail: 'target changed before START_PROFILE ACK' };
+      this.fail(err);
+      return { ok: false, error: err };
+    }
+    const newSid = response.sid;
+    // Never accept a silently substituted rate: the ACK must carry the exact announced mHz and a fresh sid.
+    if (newSid === 0 || ack.mhz <= 0 || ack.mhz !== entry.actualMhz) {
+      this.setState('idle');
+      const err: RuntimeErrorInfo = { code: 'start_ack_invalid', key: 'error.ackBadArg', detail: 'START_PROFILE ACK sid=' + newSid + ' mhz=' + ack.mhz + ' expected=' + entry.actualMhz };
+      this.fail(err);
+      return { ok: false, error: err };
+    }
+    // Commit: reset live buffers only after START_PROFILE was accepted.
+    // 确认 START_PROFILE 成功后才清空实时缓冲，失败时不破坏当前帧。
+    this.latestFrame = null;
+    this.ring = [];
+    this.frameTimes = [];
+    this.framesReceived = 0;
+    this.droppedFrames = 0;
+    this.lateDuplicates = 0;
+    this.invalidFrames = 0;
+    this.lastSession = null;
+    this.profileStatus = null;
+    this.profileStatusProblem = null;
+    this.profileStatusRemote = false;
+    const nowMs = performance.now();
+    const active: ActiveSession = {
+      sid: newSid,
+      mode: entry.mode,
+      direction: DIR_FWD,
+      requestedMhz: entry.actualMhz,
+      ackMhz: ack.mhz,
+      single: false,
+      boot: info.boot,
+      role: info.role,
+      protocolMinor: info.minor,
+      startedMonoMs: nowMs,
+      startedEpochUs: this.nowEpochUs(),
+      mapping: options.mapping ?? null,
+      lastFrameIndex: null,
+      frameCount: 0,
+      droppedFrames: 0,
+      firstFrameMonoMs: null,
+      lastSeq: null,
+      expectedIndex: 0,
+      strategy,
+      profileId: entry.id,
+      profileN: entry.n,
+      profileFlags: entry.flags,
+      tableVersion: table.version,
+      spanUs: entry.spanUs,
+      integNs: entry.integNs,
+      actualMhz: ack.mhz,
+      polarity: isUnipolarProfile(entry) ? 'unipolar' : 'bipolar',
+      target: info.identity?.target ?? null,
+      observed: info.identity?.observed ?? null,
+      identityStatus: info.identity?.status ?? null,
+      layoutId: info.identity?.layoutId ?? null,
+      firmwareVersion: info.firmwareVersion
+    };
+    this.session = active;
+    this.lastPingAckMono = nowMs;
+    this.setState('acquiring');
+    this.startHeartbeat();
+    const early = this.earlyData;
+    this.earlyData = [];
+    for (const earlyFrame of early) this.handleDataFrame(earlyFrame);
+    this.notifyUiNow();
+    return { ok: true, sid: newSid, ackMhz: ack.mhz, strategy, profileId: entry.id, profileN: entry.n, actualMhz: ack.mhz };
+  }
+
+  private profileStartError(code: ProfileStartCheckCode, reason: string, entry: ProfileEntry | null, info: Info): RuntimeErrorInfo {
+    switch (code) {
+      case 'identity_unverified':
+      case 'identity_conflict':
+      case 'invalid_identity':
+      case 'layout_unsupported':
+        return this.admissionError(code);
+      case 'mode_mismatch':
+        return { code: 'mode_mismatch', key: 'error.modeUnsupported', detail: reason };
+      case 'experimental_required':
+        return { code: 'experimental_required', key: 'error.experimentalRequired', detail: reason };
+      case 'over_limit':
+        return { code: 'rate_over_limit', key: 'error.rateOutOfRange', params: { req: formatMhz(entry?.actualMhz ?? 0), max: formatMhz(effectiveMaxMhz(info)) }, detail: reason };
+      case 'ok':
+      case 'profile_unavailable':
+      case 'profile_not_found':
+      case 'strategy_mismatch':
+      case 'table_version_mismatch':
+      case 'mhz_mismatch':
+      default:
+        return { code: code === 'ok' ? 'profile_unavailable' : code, key: 'error.profileUnavailable', detail: reason || code };
+    }
+  }
+
+  /** Map an identity gate code to the admission status used by error mapping. / 身份门禁码映射到准入状态。 */
+  private gateStatus(code: IdentityGate['code']): RateStatusCode {
+    return code === 'unverified' ? 'identity_unverified'
+      : code === 'conflict' ? 'identity_conflict'
+      : code === 'layout_unsupported' ? 'layout_unsupported'
+      : 'invalid_identity';
+  }
+
+  /**
+   * Cross-check a 0x89 PROFILE_STATUS snapshot against the current INFO and local session.
+   * Returns '' when consistent, otherwise a short reason. An inconsistent snapshot is rejected wholesale:
+   * it never becomes profileStatus, never reaches archives/CSV/anomalies and never alters session fields.
+   * 将 0x89 快照与当前 INFO 和本机会话交叉核验；一致返回空串，否则返回原因。不一致的快照整条拒绝：
+   * 不写入 profileStatus、不进入归档/CSV/异常计数，也不改变会话字段。
+   */
+  private profileStatusInconsistency(info: Info, status: ProfileStatus, headerSid: number): string {
+    if (status.boot !== info.boot) return 'boot ' + status.boot + ' != info boot ' + info.boot;
+    const table = info.profileTable;
+    if (table && status.tableVersion !== table.version) {
+      return 'table_version ' + status.tableVersion + ' != announced ' + table.version;
+    }
+    const idleDecl = status.id === 0 && status.n === 0 && status.actualMhz === 0;
+    const session = this.session;
+    if (session) {
+      // A live local session must be described exactly: sid, profile id/N/actual mHz, single/legacy shape.
+      if (headerSid !== session.sid) return 'header sid ' + headerSid + ' != session sid ' + session.sid;
+      if (session.strategy !== 'low-latency' && session.profileId !== 0) {
+        if (status.id !== session.profileId) return 'id ' + status.id + ' != session profile ' + session.profileId;
+        if (status.n !== session.profileN) return 'n ' + status.n + ' != session n ' + session.profileN;
+        if (status.actualMhz !== session.actualMhz) return 'actual_mhz ' + status.actualMhz + ' != session ' + session.actualMhz;
+        const announced = table?.entries.find((entry) => entry.id === session.profileId);
+        if (!announced) return 'session profile ' + session.profileId + ' is not announced by INFO';
+        if (announced.n !== session.profileN || announced.actualMhz !== session.actualMhz) {
+          return 'announced profile ' + session.profileId + ' disagrees with session';
+        }
+        return '';
+      }
+      if (session.single) {
+        if (!(status.id === 0 && status.n === 1 && status.actualMhz === 0)) {
+          return 'single session but snapshot reports id=' + status.id + ' n=' + status.n + ' actual_mhz=' + status.actualMhz;
+        }
+        return '';
+      }
+      if (!(status.id === 0 && status.n === 1 && status.actualMhz === session.ackMhz)) {
+        return 'legacy session but snapshot reports id=' + status.id + ' n=' + status.n + ' actual_mhz=' + status.actualMhz + ' (ack ' + session.ackMhz + ')';
+      }
+      return '';
+    }
+    // No local session: idle/stopped must be all-zero with header sid 0. An active-looking snapshot may
+    // describe another host/role's session (read-only diagnostics, existing dual-port behavior); accept it
+    // only when it exactly matches an announced profile or the single/legacy shape and has a header sid,
+    // and flag it remote so it never counts as this host's session/recording state.
+    // 无本机会话：空闲/停止必须全零且头 sid=0。活动形状的快照可能描述他机/他角色会话（只读诊断，兼容既有双口行为），
+    // 仅当与公告档表或单次/旧连续形状完全一致且头 sid 非零时接受，并标记 remote，绝不当作本机会话/录制状态。
+    if (idleDecl) return headerSid === 0 ? '' : 'idle snapshot has non-zero header sid ' + headerSid;
+    if (headerSid === 0) return 'active snapshot reports header sid 0';
+    if (status.id === 0) {
+      if (status.n === 0) return 'snapshot reports n=0 with actual_mhz ' + status.actualMhz;
+      if (status.n !== 1) return 'legacy/single snapshot reports n=' + status.n;
+      // id=0,N=1 is a valid remote single (mHz=0) or legacy continuous (mHz>0) shape; mHz is unsigned.
+      return '';
+    }
+    if (status.actualMhz <= 0) return 'active snapshot reports non-positive actual_mhz ' + status.actualMhz;
+    if (table?.entries.some((entry) => entry.id === status.id && entry.n === status.n && entry.actualMhz === status.actualMhz)) return '';
+    // The owner may run a profile from the other port role's table (e.g. role 1 USB id4 while this role-2 UART
+    // INFO only announces id1). Without the owner's table, validate the protocol-level profile shape instead:
+    // ID1-6 aggregate P2 require N>=2, ID7 non-aggregate P2 and ID8/9 F/U require N=1, active mHz > 0; id=0
+    // is single (N=1, mHz=0) or legacy continuous (N=1, mHz>0). Anything else is contradictory.
+    // 拥有者可能运行另一端口角色的档表（如 role1 USB id4，而本 role2 UART INFO 只公告 id1）。拿不到对方档表时
+    // 按协议级形状校验：ID1–6 聚合 P2 须 N>=2，ID7 非聚合 P2 与 ID8/9 F/U 须 N=1，活动 mHz>0；
+    // id=0 为单次（N=1,mHz=0）或旧连续（N=1,mHz>0）。其余形状均视为矛盾。
+    if (status.id < 1 || status.id > 9) return 'snapshot profile id ' + status.id + ' is outside 1..9';
+    if (status.id <= 6) {
+      return status.n >= 2 ? '' : 'aggregate profile ' + status.id + ' reports n=' + status.n + ' (requires >=2)';
+    }
+    return status.n === 1 ? '' : 'profile ' + status.id + ' reports n=' + status.n + ' (requires 1)';
+  }
+
+  /**
+   * Read-only GET_PROFILE_STATUS 0x09 -> 0x89. Only sent when canUseProfiles; never renews the heartbeat lease
+   * or changes the session/state. Snapshots are cleared on connect/disconnect/start/stop to avoid stale diagnostics.
+   * 只读 0x09→0x89 查询：仅 canUseProfiles 时发送，不续租、不改会话；连接/启动/停止时清空旧快照。
+   */
+  async requestProfileStatus(): Promise<{ ok: boolean; status?: ProfileStatus; error?: RuntimeErrorInfo }> {
+    const info = this.info;
+    if (!info || !canUseProfiles(info)) {
+      return { ok: false, error: { code: 'profile_unavailable', key: 'error.profileUnavailable', detail: 'GET_PROFILE_STATUS requires a legal V1.1 profile table and consistent identity' } };
+    }
+    // Read-only diagnostics are also allowed while rejected (e.g. another host owns the board);
+    // identity-rejected boards never reach here because canUseProfiles is false.
+    if (!['idle', 'acquiring', 'single', 'rejected'].includes(this.state)) {
+      return { ok: false, error: { code: 'busy', key: 'error.unsupportedCommand', detail: 'state=' + this.state } };
+    }
+    const token = this.generationToken;
+    const seq = this.nextSeq();
+    let frame: Frame;
+    try {
+      frame = await this.sendRequest(buildGetProfileStatus(seq), { timeoutMs: 300, retries: 1 });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      const err: RuntimeErrorInfo = {
+        code: error instanceof RequestTimeoutError ? 'profile_status_timeout' : 'profile_status_transport',
+        key: 'error.timeout',
+        detail: 'GET_PROFILE_STATUS: ' + detail
+      };
+      return { ok: false, error: err };
+    }
+    if (this.generationToken !== token || !this.info || this.info.boot !== info.boot) {
+      return { ok: false, error: { code: 'profile_status_stale', key: 'error.ackBadSession', detail: 'connection changed during GET_PROFILE_STATUS' } };
+    }
+    if (frame.kind === T_ACK) {
+      try {
+        return { ok: false, error: this.ackError(parseAckPayload(frame.payload), 'GET_PROFILE_STATUS') };
+      } catch {
+        return { ok: false, error: { code: 'profile_status_bad_response', key: 'error.unknown', detail: 'malformed ACK for GET_PROFILE_STATUS' } };
+      }
+    }
+    if (frame.kind !== T_PROFILE_STATUS) {
+      return { ok: false, error: { code: 'profile_status_bad_response', key: 'error.unknown', detail: 'response kind=' + frame.kind } };
+    }
+    try {
+      const status = parseProfileStatus(frame);
+      if (status.boot !== info.boot) {
+        const bootProblem = 'boot ' + status.boot + ' != info boot ' + info.boot;
+        this.profileStatus = null;
+        this.profileStatusProblem = bootProblem;
+        this.profileStatusRemote = false;
+        this.notifyUiNow();
+        return { ok: false, error: { code: 'profile_status_inconsistent', key: 'error.profileStatusMismatch', detail: bootProblem } };
+      }
+      const mismatch = this.profileStatusInconsistency(info, status, frame.sid);
+      if (mismatch) {
+        this.profileStatus = null;
+        this.profileStatusProblem = mismatch;
+        this.profileStatusRemote = false;
+        this.notifyUiNow();
+        return { ok: false, error: { code: 'profile_status_inconsistent', key: 'error.profileStatusMismatch', detail: mismatch } };
+      }
+      this.profileStatus = status;
+      this.profileStatusProblem = null;
+      this.profileStatusRemote = !this.session && !(status.id === 0 && status.n === 0 && status.actualMhz === 0);
+      this.notifyUiNow();
+      return { ok: true, status };
+    } catch (error) {
+      return { ok: false, error: { code: 'profile_status_bad_response', key: 'error.unknown', detail: error instanceof Error ? error.message : String(error) } };
+    }
   }
 
   private finishSingle(s: ActiveSession): void {
@@ -1011,6 +1508,9 @@ export class BoardRuntime {
     this.lastSession = this.publicSession(s);
     this.session = null;
     this.lastStopReason = 'single_done';
+    this.profileStatus = null;
+    this.profileStatusProblem = null;
+    this.profileStatusRemote = false;
     this.stopHeartbeat();
     this.setState('idle');
     this.notifyUiNow();
@@ -1024,6 +1524,9 @@ export class BoardRuntime {
     this.lastSession = this.publicSession(s);
     this.lastStopReason = reason ?? 'session_lost';
     this.session = null;
+    this.profileStatus = null;
+    this.profileStatusProblem = null;
+    this.profileStatusRemote = false;
     this.stopHeartbeat();
     this.stopSingleTimer();
     this.setState('session_lost');
@@ -1033,7 +1536,7 @@ export class BoardRuntime {
   }
 
   async stop(): Promise<RuntimeStopResult> {
-    if (this.state === 'idle' || this.state === 'rejected' || this.state === 'disconnected' || this.state === 'error') {
+    if (this.state === 'disconnected' || this.state === 'error' || this.state === 'idle') {
       return { ok: true };
     }
     if (this.state === 'session_lost') {
@@ -1041,6 +1544,11 @@ export class BoardRuntime {
     }
     if (this.state === 'starting' || this.state === 'stopping') {
       return { ok: false, error: { code: 'busy', key: 'error.unsupportedCommand', detail: 'state=' + this.state } };
+    }
+    if (this.state === 'rejected') {
+      // Identity-rejected connections still allow safe STOP (protocol allows STOP when not ready).
+      // 身份被拒时仍允许安全 STOP（协议允许未就绪时 STOP），旧拒绝类型保持不发。
+      return this.identityDenied() ? this.sendSafeStop() : { ok: true };
     }
     const s = this.session;
     if (!s) {
@@ -1061,6 +1569,9 @@ export class BoardRuntime {
       this.lastSession = this.publicSession(s);
       this.lastStopReason = 'stop_unconfirmed';
       this.session = null;
+      this.profileStatus = null;
+      this.profileStatusProblem = null;
+      this.profileStatusRemote = false;
       this.stopSingleTimer();
       this.setState('session_lost');
       this.fail(err);
@@ -1087,6 +1598,9 @@ export class BoardRuntime {
     this.lastStopReason = 'host_stop';
     this.lastError = null;
     this.session = null;
+    this.profileStatus = null;
+    this.profileStatusProblem = null;
+    this.profileStatusRemote = false;
     this.stopSingleTimer();
     this.setState('idle');
     this.notifyUiNow();
@@ -1099,6 +1613,9 @@ export class BoardRuntime {
     this.lastSession = this.publicSession(s);
     this.lastStopReason = 'stop_unconfirmed';
     this.session = null;
+    this.profileStatus = null;
+    this.profileStatusProblem = null;
+    this.profileStatusRemote = false;
     this.stopSingleTimer();
     this.setState('session_lost');
     this.fail(err);
@@ -1112,6 +1629,7 @@ export class BoardRuntime {
     this.stopHeartbeat();
     this.pingTimer = setInterval(() => this.pingTick(), PING_INTERVAL_MS);
     this.watchdogTimer = setInterval(() => this.watchdogTick(), 250);
+    this.startUiTick();
   }
 
   private stopHeartbeat(): void {
@@ -1123,6 +1641,7 @@ export class BoardRuntime {
       clearInterval(this.watchdogTimer);
       this.watchdogTimer = null;
     }
+    this.stopUiTick();
   }
 
   private stopSingleTimer(): void {
@@ -1154,6 +1673,9 @@ export class BoardRuntime {
   }
 
   private watchdogTick(): void {
+    // While hidden, browser timer throttling must not falsely kill a session; the lease is checked on resume.
+    // 页面隐藏时定时器降频不得误杀会话；恢复可见时再按心跳窗口判定。
+    if (this.pageHidden) return;
     if (this.state !== 'acquiring' || !this.session) return;
     const elapsed = performance.now() - this.lastPingAckMono;
     if (elapsed > HEARTBEAT_TIMEOUT_MS) {
@@ -1162,6 +1684,95 @@ export class BoardRuntime {
         'heartbeat_timeout'
       );
     }
+  }
+
+  private identityDenied(): boolean {
+    return this.admissionStatus === 'identity_unverified' || this.admissionStatus === 'identity_conflict'
+      || this.admissionStatus === 'invalid_identity' || this.admissionStatus === 'layout_unsupported';
+  }
+
+  /** Safe STOP for identity-rejected connections: the protocol allows STOP even when the board is not ready. */
+  /** 身份门禁拒绝时仍发送 STOP 做安全停机；板端未就绪时也允许 STOP。 */
+  private async sendSafeStop(): Promise<RuntimeStopResult> {
+    const token = this.generationToken;
+    try {
+      const response = await this.sendRequest(buildStop(this.nextSeq(), 0), { timeoutMs: 300, retries: 1 });
+      if (this.generationToken !== token) return { ok: true };
+      if (response.kind !== T_ACK) return { ok: true };
+      const ack = parseAckPayload(response.payload);
+      if (ack.original !== T_STOP) return { ok: true };
+      if (ack.result === ACK_OK || ack.result === ACK_BAD_SESSION) {
+        // ACK OK or BAD_SESSION both mean no session owned by this host remains; state stays 'rejected'.
+        // ACK OK 或 BAD_SESSION 均表示本机无残留会话；state 保持 'rejected'，不清身份错误。
+        this.notifyUiNow();
+        return { ok: true };
+      }
+      const err = this.ackError(ack, 'STOP');
+      this.fail(err);
+      return { ok: false, error: err };
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      const err: RuntimeErrorInfo = { code: error instanceof RequestTimeoutError ? 'stop_timeout' : 'stop_transport', key: 'error.stopTimeout', detail: 'identity-rejected safe STOP: ' + detail };
+      this.fail(err);
+      return { ok: false, error: err };
+    }
+  }
+
+  /** Bind the document visibility listener when available; tests call handleVisibilityChange() directly. */
+  private bindVisibility(): void {
+    if (this.visibilityListener !== null) return;
+    if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
+    this.visibilityListener = () => {
+      this.handleVisibilityChange(typeof document !== 'undefined' && document.visibilityState === 'hidden');
+    };
+    document.addEventListener('visibilitychange', this.visibilityListener);
+  }
+
+  private unbindVisibility(): void {
+    if (this.visibilityListener !== null && typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('visibilitychange', this.visibilityListener);
+    }
+    this.visibilityListener = null;
+  }
+
+  /**
+   * Tab visibility handling: record the hidden timestamp; on resume, if an acquiring session's heartbeat lease
+   * expired (> 2100 ms since the last PING ACK), lose it safely (visible alert, no auto-restart). Hidden time never
+   * marks DATA frames as dropped: drop accounting stays sequence based. PING keeps running while hidden if scheduled.
+   * 标签页隐藏/恢复：隐藏时记录时刻且不误杀；恢复时若距上次 PING ACK 超过 2100ms 则安全停机、告警、不自动续采；
+   * 隐藏时间不计入丢帧（丢帧只按 DATA 序号缺口）；隐藏期间若 PING 仍被调度则继续。
+   */
+  handleVisibilityChange(hidden: boolean): void {
+    const now = performance.now();
+    if (hidden) {
+      if (!this.pageHidden) {
+        this.pageHidden = true;
+        this.hiddenAtMono = now;
+      }
+      this.lastVisibilityChangeMono = now;
+      return;
+    }
+    const wasHidden = this.pageHidden;
+    const hiddenAt = this.hiddenAtMono;
+    this.pageHidden = false;
+    this.hiddenAtMono = null;
+    this.lastVisibilityChangeMono = now;
+    if (!wasHidden) return;
+    const s = this.session;
+    if (!s || this.state !== 'acquiring') return;
+    const elapsed = now - this.lastPingAckMono;
+    if (elapsed > HEARTBEAT_TIMEOUT_MS) {
+      const hiddenFor = hiddenAt !== null ? Math.max(0, now - hiddenAt) : 0;
+      this.loseSession({
+        code: 'heartbeat_timeout',
+        key: 'error.pingTimeout',
+        detail: 'no PING ACK for ' + Math.round(elapsed) + ' ms after page became visible (hidden ' + Math.round(hiddenFor) + ' ms)'
+      }, 'heartbeat_timeout');
+      return;
+    }
+    // Still inside the lease window: refresh the lease immediately and resume statistics.
+    this.pingTick();
+    this.notifyUiNow();
   }
 
   private startTempPolling(): void {
@@ -1270,6 +1881,9 @@ export class BoardRuntime {
       this.stopTempPolling();
       this.stopSimPolling();
       this.stopSingleTimer();
+      this.profileStatus = null;
+      this.profileStatusProblem = null;
+      this.profileStatusRemote = false;
       this.setState('error');
       this.fail(err);
     }
@@ -1289,10 +1903,9 @@ export class BoardRuntime {
     this.stopTempPolling();
     this.stopSimPolling();
     this.stopSingleTimer();
-    if (this.uiTimer !== null) {
-      clearTimeout(this.uiTimer);
-      this.uiTimer = null;
-    }
+    this.unbindVisibility();
+    this.pageHidden = false;
+    this.hiddenAtMono = null;
     try {
       await this.transport.close();
     } catch {
@@ -1306,6 +1919,9 @@ export class BoardRuntime {
     this.frameTimes = [];
     this.temps.clear();
     this.statusSnapshot = null;
+    this.profileStatus = null;
+    this.profileStatusProblem = null;
+    this.profileStatusRemote = false;
     this.remoteBusy = false;
     this.admissionOk = false;
     this.admissionStatus = 'no_board';

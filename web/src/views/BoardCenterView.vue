@@ -71,7 +71,13 @@
               <dt>{{ t('boards.spec.resolution') }}</dt><dd>0.001 Hz · R16 0.125 Ω – 100 MΩ</dd>
               <dt>{{ t('boards.spec.temp') }}</dt><dd>{{ t(card.tempKey) }}</dd>
               <dt>{{ t('boards.spec.firmware') }}</dt><dd>{{ t(card.firmwareKey) }}</dd>
+              <template v-if="card.id === 'l1'">
+                <dt>{{ t('boards.spec.identity') }}</dt><dd>{{ t('boards.l1.identity') }}</dd>
+                <dt>{{ t('boards.spec.strategy') }}</dt><dd>{{ t('boards.l1.strategy') }}</dd>
+                <dt>{{ t('boards.spec.readonly') }}</dt><dd>{{ t('boards.l1.readonly') }}</dd>
+              </template>
             </dl>
+            <p v-if="card.id === 'l1'" class="callout info small mt-8" data-testid="firmware-readonly-note">{{ t('boards.l1.firmwareNote') }}</p>
             <ul class="bullets">
               <li>{{ t(card.bulletKey) }}</li>
             </ul>
@@ -87,6 +93,33 @@
                 <AppIcon name="usb" :size="14" /> {{ t('boards.connectReal') }}
               </button>
               <button type="button" class="btn ghost" @click.stop="selectedCard = card.id">{{ t('boards.openDetails') }}</button>
+            </div>
+            <div v-if="card.id === 'l1'" class="variant-block" data-testid="l1-variants">
+              <div class="variant-title">{{ t('boards.l1.variantsTitle') }}</div>
+              <div class="variant-grid">
+                <button type="button" class="btn small" data-testid="board-start-l1-h743" :disabled="adding === 'h743'" @click.stop="startVariant('h743')">
+                  <AppIcon name="play" :size="12" /> {{ t('boards.l1.variantH743') }}
+                </button>
+                <button type="button" class="btn small" data-testid="board-start-l1-h743-exp" :disabled="adding === 'h743-exp'" @click.stop="startVariant('h743-exp')">
+                  <AppIcon name="play" :size="12" /> {{ t('boards.l1.variantH743Exp') }}
+                </button>
+                <button type="button" class="btn small" data-testid="board-start-l1-h750" :disabled="adding === 'h750'" @click.stop="startVariant('h750')">
+                  <AppIcon name="play" :size="12" /> {{ t('boards.l1.variantH750') }}
+                </button>
+                <button type="button" class="btn small" data-testid="board-start-l1-h750-exp" :disabled="adding === 'h750-exp'" @click.stop="startVariant('h750-exp')">
+                  <AppIcon name="play" :size="12" /> {{ t('boards.l1.variantH750Exp') }}
+                </button>
+                <button type="button" class="btn small" data-testid="board-start-l1-legacy" :disabled="adding === 'legacy'" @click.stop="startVariant('legacy')">
+                  <AppIcon name="history" :size="12" /> {{ t('boards.l1.variantLegacy') }}
+                </button>
+                <button type="button" class="btn small" data-testid="board-start-l1-unverified" :disabled="adding === 'unverified'" @click.stop="startVariant('unverified')">
+                  <AppIcon name="warning" :size="12" /> {{ t('boards.l1.variantUnverified') }}
+                </button>
+                <button type="button" class="btn small" data-testid="board-start-l1-conflict" :disabled="adding === 'conflict'" @click.stop="startVariant('conflict')">
+                  <AppIcon name="warning" :size="12" /> {{ t('boards.l1.variantConflict') }}
+                </button>
+              </div>
+              <p class="muted xs mt-4">{{ t('boards.l1.variantsHint') }}</p>
             </div>
             <p v-if="card.id === 'l1' && !serialAvailable" class="callout warn small mt-8">{{ t('boards.connectUnsupported') }}</p>
           </div>
@@ -109,6 +142,17 @@
             <div class="grow">
               <strong>{{ b.label }}</strong>
               <div class="muted xs">{{ b.sourceKind === 'sim' ? t('common.simulated') : t('common.real') }} · {{ stateLabel(b) }} · {{ b.info?.firmwareVersion ? t('status.fwVersion', { v: b.info.firmwareVersion }) : t('status.fwUnknown') }}</div>
+              <div
+                class="muted xs current-identity"
+                data-testid="current-board-identity"
+                :data-target="identityAttr(b, 'target')"
+                :data-observed="identityAttr(b, 'observed')"
+                :data-status="identityAttr(b, 'status')"
+                :data-layout="identityAttr(b, 'layout')"
+                :data-identity-ok="identityOk(b) ? 'true' : 'false'"
+                :data-handshake-valid="handshakeValid(b) ? 'true' : 'false'"
+                :data-port-conflict="portConflict(b) ? 'true' : 'false'"
+              >{{ identityLine(b) }}</div>
             </div>
             <span v-if="b.info" class="badge">{{ t('status.protocol', { v: '1.' + b.info.minor }) }}</span>
             <button type="button" class="btn small" @click="selectBoard(b.id); openPage('heatmap')">{{ t('common.open') }} {{ t('menu.go.heatmap') }}</button>
@@ -126,12 +170,15 @@ import AppIcon from '../components/AppIcon.vue';
 import { t } from '../i18n';
 import { openPage, toast } from '../app/ui';
 import {
-  addSimBoard, boards, openRemoveSimDialog, openSerialDialog, selectBoard, selectedBoardId, targetMode
+  addSimBoard, boards, firmwareReadOnlyForBoard, openRemoveSimDialog, openSerialDialog, selectBoard, selectedBoardId, targetMode
 } from '../app/workbench';
+import { identityGate } from '../core/protocol';
 import { detectCapabilities } from '../app/capabilities';
 
+type SimVariant = 'h743' | 'h750' | 'h743-exp' | 'h750-exp' | 'legacy' | 'unverified' | 'conflict';
+
 const selectedCard = ref<'l1' | 'sim32'>('l1');
-const adding = ref<'l1' | 'sim32' | null>(null);
+const adding = ref<string | null>(null);
 const serialAvailable = computed(() => {
   if (typeof window !== 'undefined' && window.__ARRAYREADER_TEST__?.serialMode) return true;
   return detectCapabilities().serial;
@@ -170,6 +217,86 @@ async function startSim(kind: 'l1' | 'sim32'): Promise<void> {
   } finally {
     adding.value = null;
   }
+}
+
+/** Start an explicit V1.1/legacy L1 simulator variant; never auto-starts acquisition. / 启动明确的 V1.1/旧协议 L1 模拟变体，不自动启采。 */
+async function startVariant(variant: SimVariant): Promise<void> {
+  adding.value = variant;
+  try {
+    const options = { variant } as unknown as Parameters<typeof addSimBoard>[1];
+    await addSimBoard('l1', options);
+  } finally {
+    adding.value = null;
+  }
+}
+
+function targetText(target: number): string {
+  if (target === 1) return t('boards.target.h750');
+  if (target === 2) return t('boards.target.h743');
+  return t('boards.target.unknown');
+}
+
+function statusText(status: number): string {
+  if (status === 1) return t('boards.identity.consistent');
+  if (status === 2) return t('boards.identity.conflict');
+  return t('boards.identity.unverified');
+}
+
+function layoutText(layoutId: number): string {
+  if (layoutId === 1) return 'layout01';
+  return layoutId > 0 ? t('sidebar.layoutName', { id: layoutId }) : t('boards.target.unknown');
+}
+
+function handshakeValid(b: (typeof boards)[number]): boolean {
+  return firmwareReadOnlyForBoard(b).handshakeValid;
+}
+function portConflict(b: (typeof boards)[number]): boolean {
+  return firmwareReadOnlyForBoard(b).interfaceConflict;
+}
+
+/** Read-only identity line for the current-board row; never guesses target/layout from port names or preferences. */
+function identityLine(b: (typeof boards)[number]): string {
+  const info = b.info;
+  if (!info) return '';
+  const fw = firmwareReadOnlyForBoard(b);
+  // Bind the row to a live handshake and suppress affirmative text after a dual-port identity conflict.
+  // 行内容绑定有效握手；双口身份冲突后不显示肯定结论。
+  if (!fw.handshakeValid) return t('boards.identity.noHandshake');
+  if (fw.interfaceConflict) return t('boards.identity.portConflict');
+  const hasV11Clue = Boolean(info.identityPresent || info.profileTablePresent);
+  if (!hasV11Clue) return t('boards.identityLegacy');
+  if (info.identityPresent && info.identityProblem) return t('boards.identityInvalid', { reason: info.identityProblem });
+  const id = info.identity;
+  if (!id) return t('boards.identityInvalid', { reason: 'identity_missing' });
+  // The row must reflect evidence conflicts too: status=1 with contradictory Flash/DEV_ID/REV_ID is a conflict,
+  // an incomplete status=1 proof is unverified, and never shows "evidence consistent".
+  // 该行同样反映证据冲突：status=1 但 Flash/DEV_ID/REV_ID 矛盾显示冲突；证据不完整显示未验证；绝不显示“证据一致”。
+  const gate = identityGate(info);
+  let status = statusText(id.status);
+  if (gate.code === 'conflict') status = t('boards.identity.conflict');
+  else if (gate.code === 'unverified') status = t('boards.identity.unverified');
+  else if (gate.code === 'layout_unsupported') status = t('boards.identity.layoutUnsupported');
+  else if (gate.code === 'invalid') status = t('boards.identity.invalid');
+  return t('boards.identityLine', {
+    target: targetText(id.target),
+    observed: targetText(id.observed),
+    status,
+    layout: layoutText(id.layoutId),
+    boot: info.boot,
+    version: info.firmwareVersion ?? t('boards.target.unknown')
+  });
+}
+
+function identityAttr(b: (typeof boards)[number], field: 'target' | 'observed' | 'status' | 'layout'): string {
+  const info = b.info;
+  if (!info || (!info.identityPresent && !info.profileTablePresent)) return 'legacy';
+  const id = info.identity;
+  if (field === 'layout') return id ? String(id.layoutId) : 'none';
+  return id ? String(id[field]) : 'none';
+}
+
+function identityOk(b: (typeof boards)[number]): boolean {
+  return firmwareReadOnlyForBoard(b).identityConsistent;
 }
 </script>
 
@@ -222,6 +349,11 @@ async function startSim(kind: 'l1' | 'sim32'): Promise<void> {
 .board-details { margin-top: 9px; }
 .board-details summary { cursor: pointer; font-size: var(--fs-sm); color: var(--accent); }
 .board-actions { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 13px; }
+.variant-block { margin-top: 10px; padding: 9px 10px; border: 1px solid var(--border-soft); border-radius: var(--radius); background: var(--panel-soft); }
+.variant-title { font-size: var(--fs-xs); font-weight: 650; letter-spacing: 0.02em; color: var(--weak); margin-bottom: 6px; }
+.variant-grid { display: flex; gap: 5px; flex-wrap: wrap; }
+.variant-grid .btn { padding-left: 7px; padding-right: 8px; }
+.current-identity { margin-top: 2px; line-height: 1.45; overflow-wrap: anywhere; }
 .current-board-panel { padding: 15px 16px; }
 .current-list { display: flex; flex-direction: column; gap: 5px; }
 .current-row {

@@ -51,15 +51,28 @@
       <!-- Workbench + local data -->
       <section class="settings-card">
         <div class="section-title"><AppIcon name="heatmap" :size="14" /> {{ t('settings.simulation') }}</div>
+        <div class="section-title"><AppIcon name="heatmap" :size="14" /> {{ t('settings.displaySection') }}</div>
         <label class="field compact">
-          <span>{{ t('settings.drawFps') }}</span>
-          <select class="select" :value="String(settings.drawFps)" data-testid="settings-draw-fps" @change="onDrawFps">
-            <option value="30">{{ t('settings.fps30') }}</option>
-            <option value="60">{{ t('settings.fps60') }}</option>
+          <span>{{ t('settings.displayRefresh') }}</span>
+          <select class="select" :value="String(settings.displayRefresh)" data-testid="settings-display-refresh" @change="onDisplayRefresh">
+            <option value="auto">{{ t('settings.displayRefreshAuto') }}</option>
+            <option v-for="hz in DISPLAY_REFRESH_VALUES" :key="hz" :value="String(hz)">{{ displayRefreshOptionLabel(hz) }}</option>
           </select>
         </label>
-        <div class="muted xs mt-4">{{ t('settings.drawFpsHint') }}</div>
-        <label class="check mt-10">
+        <div class="muted xs mt-4" data-testid="display-refresh-hint" :data-setting="String(settings.displayRefresh)" :data-detected="detectedHz" :data-effective="effectiveHz">{{ displayRefreshHint }}</div>
+        <div class="row gap-6 mt-4 wrap">
+          <button type="button" class="btn small ghost" data-testid="display-refresh-detect" @click="redetectDisplay">{{ t('settings.displayRefreshDetect') }}</button>
+          <span class="muted xs">{{ t('status.displayDetected', { v: detectedHz }) }}</span>
+        </div>
+        <div class="muted xs mt-4">{{ t('settings.displayRefreshExplain') }}</div>
+        <div class="divider"></div>
+        <label class="check">
+          <input type="checkbox" :checked="settings.experimentalProfiles" data-testid="settings-experimental-profiles" @change="onExperimentalProfiles" />
+          <span>{{ t('settings.experimentalProfiles') }}</span>
+        </label>
+        <div class="muted xs mt-4" data-testid="experimental-profiles-hint">{{ settings.experimentalProfiles ? t('settings.experimentalProfilesOn') : t('settings.experimentalProfilesOff') }} · {{ t('settings.experimentalProfilesHint') }}</div>
+        <div class="divider"></div>
+        <label class="check">
           <input type="checkbox" :checked="settings.outputVisible" data-testid="settings-show-output" @change="onShowOutput" />
           <span>{{ t('settings.showOutput') }}</span>
         </label>
@@ -100,13 +113,18 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import AppIcon from './AppIcon.vue';
 import BaseModal from './BaseModal.vue';
 import { t } from '../i18n';
 import {
-  openThemePicker, saveSettings, setFontScale, setLanguage, settings, settingsOpen, themeName
+  openThemePicker, saveSettings, setDisplayRefresh, setExperimentalProfiles, setFontScale, setLanguage,
+  normalizeDisplayRefresh, settings, settingsOpen, themeName
 } from '../app/ui';
+import {
+  DISPLAY_REFRESH_VALUES, detectDisplayHzShared, effectiveDisplayCap, getDetectedDisplayHz,
+  onDetectedDisplayHzChange
+} from '../core/display';
 import { exportLocalBackup, restoreLocalBackup } from '../app/workbench';
 import { getStorageEstimate } from '../core/storage/db';
 import { formatBytes } from '../core/util/format';
@@ -119,6 +137,45 @@ const restoreFileName = ref('');
 const dataBusy = ref(false);
 const storage = ref<{ usage?: number; quota?: number } | null>(null);
 const storageLoaded = ref(false);
+const detectedHz = ref<number>(getDetectedDisplayHz());
+const detectFailed = ref(false);
+const effectiveHz = computed(() => effectiveDisplayCap(settings.displayRefresh, detectedHz.value));
+const displayRefreshHint = computed(() => {
+  const detected = detectedHz.value;
+  const selected = settings.displayRefresh;
+  let note: string;
+  if (selected === 'auto') note = t('settings.displayRefreshNoteAuto');
+  else if (selected > detected) note = t('settings.displayRefreshNoteClamped', { selected, detected });
+  else note = t('settings.displayRefreshNoteManual');
+  const baseText = t('settings.displayRefreshHint', { detected, effective: effectiveHz.value, note });
+  return detectFailed.value ? baseText + ' ' + t('settings.displayRefreshFallback') : baseText;
+});
+let offDetected: (() => void) | null = null;
+function displayRefreshOptionLabel(hz: number): string {
+  if (hz === 30) return t('settings.displayRefreshOption30');
+  if (hz === 60) return t('settings.displayRefreshOption60');
+  return t('settings.displayRefreshOption', { n: hz });
+}
+async function refreshDetected(force = false): Promise<void> {
+  try {
+    const hz = await detectDisplayHzShared({ force });
+    detectedHz.value = hz;
+    detectFailed.value = false;
+  } catch {
+    detectedHz.value = getDetectedDisplayHz();
+    detectFailed.value = true;
+  }
+}
+async function redetectDisplay(): Promise<void> {
+  await refreshDetected(true);
+}
+function onDisplayRefresh(event: Event): void {
+  const value = (event.target as HTMLSelectElement).value;
+  setDisplayRefresh(normalizeDisplayRefresh(value));
+}
+function onExperimentalProfiles(event: Event): void {
+  setExperimentalProfiles((event.target as HTMLInputElement).checked);
+}
 
 const storageText = computed(() => {
   if (!storageLoaded.value) return t('health.fetching');
@@ -143,13 +200,6 @@ function onFontRange(event: Event): void {
 function onLanguage(event: Event): void {
   const value = (event.target as HTMLSelectElement).value;
   if (value === 'zh' || value === 'en') setLanguage(value);
-}
-function onDrawFps(event: Event): void {
-  const value = Number((event.target as HTMLSelectElement).value);
-  if (value === 30 || value === 60) {
-    settings.drawFps = value;
-    saveSettings();
-  }
 }
 function onShowOutput(event: Event): void {
   settings.outputVisible = (event.target as HTMLInputElement).checked;
@@ -202,11 +252,19 @@ watch(
       restoreConfirmOpen.value = false;
       await nextTick();
       await refreshStorage();
+      void refreshDetected();
     }
   }
 );
 onMounted(() => {
-  if (settingsOpen.value) void refreshStorage();
+  offDetected = onDetectedDisplayHzChange((hz) => { detectedHz.value = hz; });
+  if (settingsOpen.value) {
+    void refreshStorage();
+    void refreshDetected();
+  }
+});
+onBeforeUnmount(() => {
+  if (offDetected) { offDetected(); offDetected = null; }
 });
 </script>
 

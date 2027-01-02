@@ -4,7 +4,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import {
-  SENSOR_S04, addL1, bindSensor, exportCurrentCsv, openApp, readDebug, screenshot, startAcq, stopBoard, waitFor, writeEvidence
+  SENSOR_S04, addL1, appUrl, bindSensor, exportCurrentCsv, openApp, readDebug, screenshot, startAcq, stopBoard, waitFor, writeEvidence
 } from './helpers';
 import { zh } from '../../src/i18n/zh';
 import { en } from '../../src/i18n/en';
@@ -472,7 +472,7 @@ test('r6 real Chrome: API probes drive every card, warning and diagnostic; open/
     mode: 'real-environment',
     environment: {
       browser: 'Chrome via Playwright channel=chrome, headless (real navigator.serial, showSaveFilePicker, showDirectoryPicker, isSecureContext)',
-      url: 'http://127.0.0.1:4173/ArrayReader/',
+      url: appUrl(),
       note: 'No capability values were overridden. real navigator.serial.requestPort and window pickers were wrapped only to count calls.'
     },
     probe,

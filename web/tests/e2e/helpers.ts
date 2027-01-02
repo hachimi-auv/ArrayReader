@@ -1,13 +1,42 @@
 // Shared Playwright helpers for ArrayReader Web acceptance tests.
 // 所有测试使用真实浏览器、真实下载与本地构建；串口使用 test hook 替身，不访问真实端口。
-import { expect, type Download, type Page } from '@playwright/test';
+import { expect, test, type Download, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
+// Fallback only, used when the Playwright project file does not configure a baseURL and the page is not on an
+// http(s) origin yet. E2E runs must follow the configured baseURL (for example a different local preview port),
+// so openApp() resolves the URL through appUrl() instead of hardcoding this default.
+// 仅作回退：E2E 必须跟随 Playwright 配置的 baseURL（例如更换本地预览端口），openApp() 通过 appUrl() 解析。
 export const APP_URL = 'http://127.0.0.1:4173/ArrayReader/';
+
+/** Resolve the app entry URL for the current Playwright test.
+ *  Priority: 1) test.info().project.use.baseURL (what the run is actually configured/previewing, e.g. port 4187);
+ *            2) the current page's real http(s) origin + /ArrayReader/ when a caller already navigated;
+ *            3) APP_URL fallback. A baseURL without a trailing slash is normalised so the app root still loads. */
+export function appUrl(page?: Page): string {
+  try {
+    const configured = test.info().project.use.baseURL;
+    if (configured) {
+      const resolved = new URL(configured).toString();
+      return resolved.endsWith('/') ? resolved : resolved + '/';
+    }
+  } catch {
+    // Outside a running test (e.g. a standalone diagnostic): fall through to the page/fallback URL.
+  }
+  if (page) {
+    try {
+      const current = new URL(page.url());
+      if (current.protocol === 'http:' || current.protocol === 'https:') return current.origin + '/ArrayReader/';
+    } catch {
+      // about:blank or another non-URL before the first navigation: use the default fallback.
+    }
+  }
+  return APP_URL;
+}
 // Round 4: when ARRAYREADER_ACCEPTANCE_DIR is not set, evidence goes to a local ignored test output
 // directory (web/test-results/local-acceptance) instead of an old acceptance round. Acceptance runs must
 // always set ARRAYREADER_ACCEPTANCE_DIR explicitly (e.g. ../验收/第04轮).
@@ -107,7 +136,7 @@ export async function openApp(page: Page, options: { debug?: boolean; serialMode
       w.__ARRAYREADER_TEST__ = { ...(w.__ARRAYREADER_TEST__ ?? {}), ...(debug ? { debug: true } : {}), ...(serialMode ? { serialMode } : {}), ...(testInit ?? {}) };
     }, { debug, serialMode, testInit: options.testInit ?? null });
   }
-  await page.goto(APP_URL, { waitUntil: 'domcontentloaded' });
+  await page.goto(appUrl(page), { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('welcome-page')).toBeVisible({ timeout: 15_000 });
 }
 

@@ -3,6 +3,7 @@
 // 导出计划：范围/抽取选择、命中帧、列分组、Excel 限制、警告、行数公式与元数据上下文；不读取整份帧数据。
 
 import { CsvExportError } from './errors';
+import { anomaliesFromDict, anomaliesToDict, profileStatusFromDict, profileStatusToDict } from '../recording/v11';
 import {
   FRAME_KEYS, MEASURE_ORDER, UNWRAPPED_KEY, WIDE_SUFFIX, LONG_COLUMN, TEMP_COLUMNS,
   coordWidth, formatIsoUtcNs, sanitizeFreeText,
@@ -138,7 +139,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 export function publicBoard(board: Record<string, unknown>): Record<string, unknown> {
   const b = board ?? {};
   const alias = b.alias ?? b.label ?? b.name ?? '';
-  return {
+  const out: Record<string, unknown> = {
     alias: sanitizeFreeText(alias, { limit: 120 }),
     board_id: sanitizeFreeText(b.board_id ?? b.model_label ?? '', { limit: 40 }),
     model: b.model ?? null,
@@ -149,6 +150,27 @@ export function publicBoard(board: Record<string, unknown>): Record<string, unkn
     hw_revision: b.hw_revision ?? null,
     revision: b.revision ?? null,
   };
+  // V1.1 identity/protocol fields (optional; old archives omit them). / V1.1 身份/协议字段（可选，旧档案缺省）。
+  for (const k of ['target', 'observed', 'identity_status', 'identity_consistent', 'identity_conflict', 'layout_id', 'dev_id', 'rev_id', 'flash_kib']) {
+    if (k in b && b[k] !== undefined && b[k] !== null) out[k] = b[k];
+  }
+  for (const k of ['protocol_version', 'target_mcu', 'observed_mcu']) {
+    if (k in b && b[k] !== undefined && b[k] !== null) out[k] = sanitizeFreeText(b[k], { limit: 80 });
+  }
+  if (isRecord(b.identity)) {
+    const ident: Record<string, unknown> = {};
+    for (const k of ['target', 'observed', 'status', 'flash_kib', 'dev_id', 'rev_id', 'layout_id', 'target_name', 'observed_name', 'consistent', 'conflict', 'problem']) {
+      if (k in b.identity && b.identity[k] !== undefined) {
+        ident[k] = typeof b.identity[k] === 'string' ? sanitizeFreeText(b.identity[k], { limit: 80 }) : b.identity[k];
+      }
+    }
+    out.identity = ident;
+    // Derive top-level consistency flags from the identity doc when the source manifest only has identity{...}.
+    // 源 manifest 仅含 identity{...} 时，在 board 顶层补出身份一致性标志。
+    if (!('identity_consistent' in out) && typeof ident.consistent === 'boolean') out.identity_consistent = ident.consistent;
+    if (!('identity_conflict' in out) && typeof ident.conflict === 'boolean') out.identity_conflict = ident.conflict;
+  }
+  return out;
 }
 
 /** Public session summary (mirrors desktop _public_session; owner port only, no COM paths). */
@@ -156,7 +178,13 @@ export function publicSession(session: Record<string, unknown>): Record<string, 
   const s = session ?? {};
   const out: Record<string, unknown> = {};
   for (const k of ['sid', 'boot', 'mode', 'single', 'mhz_req', 'mhz_ack', 'direction', 'direction_code',
-    'started_utc', 'profile_id', 'profile_rev', 'protocol_minor']) {
+    'started_utc', 'profile_id', 'profile_rev', 'protocol_minor',
+    // V1.1 acquisition profile metadata (separate from hardware mapping profile_id); absent in old records.
+    // V1.1 采集档位元数据（与硬件映射 profile_id 分开）；旧记录缺省。
+    'strategy', 'acquisition_profile_id', 'acquisition_profile_n', 'acquisition_profile_mode',
+    'acquisition_profile_flags', 'acquisition_profile_span_us', 'acquisition_profile_integ_ns',
+    'acquisition_profile_table_version', 'acquisition_profile_actual_mhz', 'polarity',
+    'timestamp_meaning', 'target_mcu', 'observed_mcu', 'layout_id', 'identity_status']) {
     if (k in s) {
       const v = s[k];
       out[k] = typeof v === 'string' ? sanitizeFreeText(v, { limit: 80 }) : v;
@@ -206,6 +234,13 @@ export function publicSourceSummary(source: CsvSource, framesTotal: number | nul
     info.frozen = true;
     info.captured_utc = source.createdUtc;
   }
+  // V1.1 anomaly counters and 0x89 profile status (optional; old manifests omit them).
+  // V1.1 异常计数与 0x89 档位状态（可选；旧 manifest 缺省）。
+  const manifest = isRecord(source.manifest) ? source.manifest : {};
+  const anomalies = anomaliesFromDict(manifest.anomalies);
+  if (anomalies) info.anomalies = anomaliesToDict(anomalies);
+  const profileStatus = profileStatusFromDict(manifest.profile_status);
+  if (profileStatus) info.profile_status = profileStatusToDict(profileStatus);
   return info;
 }
 

@@ -1,0 +1,4323 @@
+{
+  "schema": 1,
+  "title": "L1 V1-mini dual-firmware / precision-profile shared vectors",
+  "application_version": "1.1.0",
+  "protocol": {
+    "major": 1,
+    "minor": 1
+  },
+  "layout_id": 1,
+  "test_identity": {
+    "boot": 123,
+    "uid": "0123456789ABCDEF12345678",
+    "first_sid": 9,
+    "note_zh": "仅测试向量身份；生产固件 boot/UID 来自 HWRNG/UID，first_sid 随机非零。",
+    "note_en": "Test-vector identity only; production boot/UID come from HWRNG/UID and first_sid is random nonzero."
+  },
+  "ack_results": {
+    "OK": 0,
+    "BUSY": 1,
+    "BAD_SESSION": 2,
+    "RATE_LIMIT": 3,
+    "UNSUPPORTED": 4,
+    "NOT_READY": 5,
+    "BAD_ARGUMENT": 6,
+    "FAULT": 7
+  },
+  "tlv": {
+    "identity": 34,
+    "profiles": 35
+  },
+  "commands": {
+    "START_PROFILE": 8,
+    "GET_PROFILE_STATUS": 9,
+    "PROFILE_STATUS": 137
+  },
+  "profiles": [
+    {
+      "id": 1,
+      "mode": 2,
+      "n": 32,
+      "flags": 4,
+      "actual_mhz": 10000,
+      "span_us": 63920,
+      "integ_ns": 51000,
+      "period_ticks": 1250,
+      "interval_ticks": 25,
+      "active_ticks": 24,
+      "block_words": 576
+    },
+    {
+      "id": 2,
+      "mode": 2,
+      "n": 10,
+      "flags": 4,
+      "actual_mhz": 25000,
+      "span_us": 19920,
+      "integ_ns": 51000,
+      "period_ticks": 500,
+      "interval_ticks": 25,
+      "active_ticks": 24,
+      "block_words": 576
+    },
+    {
+      "id": 3,
+      "mode": 2,
+      "n": 8,
+      "flags": 4,
+      "actual_mhz": 50000,
+      "span_us": 15920,
+      "integ_ns": 51000,
+      "period_ticks": 250,
+      "interval_ticks": 25,
+      "active_ticks": 24,
+      "block_words": 576
+    },
+    {
+      "id": 4,
+      "mode": 2,
+      "n": 5,
+      "flags": 4,
+      "actual_mhz": 100000,
+      "span_us": 9920,
+      "integ_ns": 51000,
+      "period_ticks": 125,
+      "interval_ticks": 25,
+      "active_ticks": 24,
+      "block_words": 576
+    },
+    {
+      "id": 5,
+      "mode": 2,
+      "n": 4,
+      "flags": 4,
+      "actual_mhz": 125000,
+      "span_us": 7920,
+      "integ_ns": 51000,
+      "period_ticks": 100,
+      "interval_ticks": 25,
+      "active_ticks": 24,
+      "block_words": 576
+    },
+    {
+      "id": 6,
+      "mode": 2,
+      "n": 2,
+      "flags": 4,
+      "actual_mhz": 250000,
+      "span_us": 3920,
+      "integ_ns": 51000,
+      "period_ticks": 50,
+      "interval_ticks": 25,
+      "active_ticks": 24,
+      "block_words": 576
+    },
+    {
+      "id": 7,
+      "mode": 2,
+      "n": 1,
+      "flags": 0,
+      "actual_mhz": 500000,
+      "span_us": 1920,
+      "integ_ns": 51000,
+      "period_ticks": 25,
+      "interval_ticks": 25,
+      "active_ticks": 24,
+      "block_words": 576
+    },
+    {
+      "id": 8,
+      "mode": 3,
+      "n": 1,
+      "flags": 2,
+      "actual_mhz": 975609,
+      "span_us": 984,
+      "integ_ns": 14000,
+      "period_ticks": 25,
+      "interval_ticks": 25,
+      "active_ticks": 24,
+      "block_words": 576
+    },
+    {
+      "id": 9,
+      "mode": 4,
+      "n": 1,
+      "flags": 3,
+      "actual_mhz": 1876172,
+      "span_us": 492,
+      "integ_ns": 14000,
+      "period_ticks": 13,
+      "interval_ticks": 13,
+      "active_ticks": 12,
+      "block_words": 288
+    }
+  ],
+  "malformed_info_cases": [
+    "bad_table_prefix_3",
+    "bad_table_entry_len",
+    "bad_table_version_zero",
+    "bad_table_duplicate_id",
+    "bad_table_unknown_mode",
+    "bad_table_unknown_flags",
+    "bad_table_zero_mhz",
+    "bad_table_zero_n",
+    "bad_table_span_beyond_period",
+    "bad_table_span_zero",
+    "bad_table_f_without_experimental_flag",
+    "bad_table_u_without_experimental_flag",
+    "bad_table_uart_lists_f_u"
+  ],
+  "span_rule_cases": [
+    "span_rule_legal_id4_9920us_100hz",
+    "span_rule_equal_id4_10000us_100hz",
+    "span_rule_reject_id4_10001us_100hz",
+    "span_rule_reject_u64_overflow_42950us",
+    "span_rule_reject_u64_overflow_1e9mhz_5us"
+  ],
+  "ceiling_cases": [
+    "ceiling_info_usb_cap_100hz",
+    "ceiling_info_usb_acq_below_port",
+    "ceiling_info_uart_port_5000",
+    "ceiling_info_uart_acq_5000",
+    "ceiling_info_experimental_cap_500k",
+    "ceiling_info_restore_default",
+    "ceiling_start_profile_over_limit_rate_limited",
+    "ceiling_start_profile_over_limit_wrong_mhz_rate_limited",
+    "ceiling_start_profile_within_limit_ok",
+    "ceiling_start_profile_uart_limit_5000_rate_limited",
+    "ceiling_status_after_rejected_start",
+    "ceiling_legacy_start_over_limit_rate_limited",
+    "ceiling_legacy_start_within_limit_ok"
+  ],
+  "cases": [
+    {
+      "id": "info_h743vi_usb_consistent",
+      "kind": "info",
+      "role": 1,
+      "description_zh": "H743VI 构建、USB、观测=H743VI、容量一致：TLV0x22/0x23 与旧 tag3 并存；可用档 1..7。",
+      "description_en": "H743VI build on USB, observation H743VI and capacity consistent: TLV0x22/0x23 coexist with old tag3; profiles 1..7.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 100,
+        "hex": "A55A0101000000000100000000000000577B",
+        "bin": "bin/info_h743vi_usb_consistent__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A0181CF0000000100000064000000010101000123456789ABCDEF123456787B0000000C000C000100010020A1070020A10700070000000105312E312E30020756312D6D696E69030A0120A107000220A107002005010101E803220C0102020100085004032001002374010701000102200410270000B0F9000038C7000002020A04A8610000D04D000038C700000302080450C30000303E000038C7000004020504A0860100C026000038C700000502040448E80100F01E000038C700000602020490D00300500F000038C700000702010020A107008007000038C700004CD0",
+          "bin": "bin/info_h743vi_usb_consistent__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "info": {
+          "application_version": "1.1.0",
+          "minor": 1,
+          "role": 1,
+          "target": 2,
+          "observed": 2,
+          "identity_status": 1,
+          "flash_kib": 2048,
+          "dev_id": 1104,
+          "rev_id": 8195,
+          "layout_id": 1,
+          "max_acq_mhz": 500000,
+          "max_port_mhz": 500000,
+          "caps": 7,
+          "mode_table": {
+            "1": 500000,
+            "2": 500000
+          },
+          "profiles_count": 7,
+          "profile_ids": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "experimental_ids": []
+        }
+      }
+    },
+    {
+      "id": "info_h750vb_usb_consistent",
+      "kind": "info",
+      "role": 1,
+      "description_zh": "H750VB 构建、USB、观测=H750VB、128 KiB 一致：同版本 1.1.0 但 target=1；主机必须先按目标过滤。",
+      "description_en": "H750VB build on USB, observation H750VB and 128 KiB consistent: same app 1.1.0 but target=1; hosts must filter by target first.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 1 1 1 128 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=1 observed=1 status=1 flash=128 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 100,
+        "hex": "A55A0101000000000100000000000000577B",
+        "bin": "bin/info_h750vb_usb_consistent__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A0181CF0000000100000064000000010101000123456789ABCDEF123456787B0000000C000C000100010020A1070020A10700070000000105312E312E30020756312D6D696E69030A0120A107000220A107002005010101E803220C0101010180005004032001002374010701000102200410270000B0F9000038C7000002020A04A8610000D04D000038C700000302080450C30000303E000038C7000004020504A0860100C026000038C700000502040448E80100F01E000038C700000602020490D00300500F000038C700000702010020A107008007000038C70000A0CA",
+          "bin": "bin/info_h750vb_usb_consistent__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "info": {
+          "application_version": "1.1.0",
+          "role": 1,
+          "target": 1,
+          "observed": 1,
+          "identity_status": 1,
+          "flash_kib": 128,
+          "dev_id": 1104,
+          "rev_id": 8195,
+          "layout_id": 1,
+          "profiles_count": 7,
+          "profile_ids": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ]
+        }
+      }
+    },
+    {
+      "id": "info_h743vi_uart_consistent",
+      "kind": "info",
+      "role": 1,
+      "description_zh": "H743VI 构建、UART：身份与 USB 相同，但 max_port=10000、caps=3、档表仅 id1。",
+      "description_en": "H743VI build on UART: same identity as USB, but max_port=10000, caps=3, profile table only id1.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 2,
+        "seq": 1,
+        "now": 100,
+        "hex": "A55A0101000000000100000000000000577B",
+        "bin": "bin/info_h743vi_uart_consistent__req.bin"
+      },
+      "responses": [
+        {
+          "role": 2,
+          "is_data": 0,
+          "hex": "A55A01816F0000000100000064000000010201000123456789ABCDEF123456787B0000000C000C000100010020A1070010270000030000000105312E312E30020756312D6D696E69030A011027000002102700002005010101E803220C0102020100085004032001002314010101000102200410270000B0F9000038C70000180D",
+          "bin": "bin/info_h743vi_uart_consistent__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "info": {
+          "application_version": "1.1.0",
+          "role": 2,
+          "target": 2,
+          "observed": 2,
+          "identity_status": 1,
+          "max_acq_mhz": 500000,
+          "max_port_mhz": 10000,
+          "caps": 3,
+          "mode_table": {
+            "1": 10000,
+            "2": 10000
+          },
+          "profiles_count": 1,
+          "profile_ids": [
+            1
+          ]
+        }
+      }
+    },
+    {
+      "id": "info_experimental_usb",
+      "kind": "info",
+      "role": 1,
+      "description_zh": "实验构建 USB：TLV0x23 增列 F(8)/U(9)，max_acq=max_port=1876172；旧 tag3 仍只列 B/P2。",
+      "description_en": "Experimental USB build: TLV0x23 adds F(8)/U(9), max_acq=max_port=1876172; old tag3 still lists only B/P2.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 1",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=1"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 100,
+        "hex": "A55A0101000000000100000000000000577B",
+        "bin": "bin/info_experimental_usb__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A0181EF0000000100000064000000010101000123456789ABCDEF123456787B0000000C000C0001000100CCA01C00CCA01C00070000000105312E312E30020756312D6D696E69030A0120A107000220A107002005010101E803220C0102020100085004032001002394010901000102200410270000B0F9000038C7000002020A04A8610000D04D000038C700000302080450C30000303E000038C7000004020504A0860100C026000038C700000502040448E80100F01E000038C700000602020490D00300500F000038C700000702010020A107008007000038C7000008030102F9E20E00D8030000B036000009040103CCA01C00EC010000B0360000459B",
+          "bin": "bin/info_experimental_usb__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "info": {
+          "application_version": "1.1.0",
+          "role": 1,
+          "target": 2,
+          "max_acq_mhz": 1876172,
+          "max_port_mhz": 1876172,
+          "caps": 7,
+          "mode_table": {
+            "1": 500000,
+            "2": 500000
+          },
+          "profiles_count": 9,
+          "profile_ids": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ],
+          "experimental_ids": [
+            8,
+            9
+          ],
+          "profile_entries": [
+            {
+              "id": 8,
+              "mode": 3,
+              "n": 1,
+              "flags": 2,
+              "actual_mhz": 975609,
+              "span_us": 984,
+              "integ_ns": 14000,
+              "period_ticks": 25,
+              "interval_ticks": 25,
+              "active_ticks": 24,
+              "block_words": 576
+            },
+            {
+              "id": 9,
+              "mode": 4,
+              "n": 1,
+              "flags": 3,
+              "actual_mhz": 1876172,
+              "span_us": 492,
+              "integ_ns": 14000,
+              "period_ticks": 13,
+              "interval_ticks": 13,
+              "active_ticks": 12,
+              "block_words": 288
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "info_experimental_uart",
+      "kind": "info",
+      "role": 1,
+      "description_zh": "实验构建 UART：max_acq 覆盖 U 的 1876172，但 max_port 仍 10000、档表仍仅 id1（F/U 不可用）。",
+      "description_en": "Experimental UART build: max_acq covers U at 1876172, but max_port stays 10000 and the table stays [id1] (F/U unavailable).",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 1",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=1"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 2,
+        "seq": 1,
+        "now": 100,
+        "hex": "A55A0101000000000100000000000000577B",
+        "bin": "bin/info_experimental_uart__req.bin"
+      },
+      "responses": [
+        {
+          "role": 2,
+          "is_data": 0,
+          "hex": "A55A01816F0000000100000064000000010201000123456789ABCDEF123456787B0000000C000C0001000100CCA01C0010270000030000000105312E312E30020756312D6D696E69030A011027000002102700002005010101E803220C0102020100085004032001002314010101000102200410270000B0F9000038C70000D3C9",
+          "bin": "bin/info_experimental_uart__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "info": {
+          "role": 2,
+          "max_acq_mhz": 1876172,
+          "max_port_mhz": 10000,
+          "caps": 3,
+          "mode_table": {
+            "1": 10000,
+            "2": 10000
+          },
+          "profiles_count": 1,
+          "profile_ids": [
+            1
+          ]
+        }
+      }
+    },
+    {
+      "id": "info_unit_unknown",
+      "kind": "info",
+      "role": 1,
+      "description_zh": "旧板/观测不可靠：target=2 但观测未知(0/0)，Flash/DEV/REV=0；不得回填编译目标；采集须 NOT_READY。",
+      "description_en": "Old/unverifiable board: target=2 but observation unknown (0/0), Flash/DEV/REV=0; never back-fill from compile target; acquisition must be NOT_READY.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 0 0 0 0 0 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=0 status=0 flash=0 dev=0x0000 rev=0x0000 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "READY 0",
+          "responses": [],
+          "events": []
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 100,
+        "hex": "A55A0101000000000100000000000000577B",
+        "bin": "bin/info_unit_unknown__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A0181CF0000000100000064000000010101000123456789ABCDEF123456787B0000000C000C000100010020A1070020A10700070000000105312E312E30020756312D6D696E69030A0120A107000220A107002005010101E803220C0102000000000000000001002374010701000102200410270000B0F9000038C7000002020A04A8610000D04D000038C700000302080450C30000303E000038C7000004020504A0860100C026000038C700000502040448E80100F01E000038C700000602020490D00300500F000038C700000702010020A107008007000038C70000A362",
+          "bin": "bin/info_unit_unknown__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "info": {
+          "target": 2,
+          "observed": 0,
+          "identity_status": 0,
+          "flash_kib": 0,
+          "dev_id": 0,
+          "rev_id": 0,
+          "layout_id": 1,
+          "profiles_count": 7
+        },
+        "acquisition_ready": false
+      }
+    },
+    {
+      "id": "info_identity_conflict",
+      "kind": "info",
+      "role": 1,
+      "description_zh": "身份冲突：H743VI 构建却观测到 H750VB/128 KiB，status=2；INFO 可读但禁止扫描/升级。",
+      "description_en": "Identity conflict: H743VI build observes H750VB/128 KiB, status=2; INFO readable but scanning/upgrade forbidden.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 1 2 128 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=1 status=2 flash=128 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "READY 0",
+          "responses": [],
+          "events": []
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 100,
+        "hex": "A55A0101000000000100000000000000577B",
+        "bin": "bin/info_identity_conflict__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A0181CF0000000100000064000000010101000123456789ABCDEF123456787B0000000C000C000100010020A1070020A10700070000000105312E312E30020756312D6D696E69030A0120A107000220A107002005010101E803220C0102010280005004032001002374010701000102200410270000B0F9000038C7000002020A04A8610000D04D000038C700000302080450C30000303E000038C7000004020504A0860100C026000038C700000502040448E80100F01E000038C700000602020490D00300500F000038C700000702010020A107008007000038C70000E1CA",
+          "bin": "bin/info_identity_conflict__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "info": {
+          "target": 2,
+          "observed": 1,
+          "identity_status": 2,
+          "flash_kib": 128,
+          "dev_id": 1104,
+          "rev_id": 8195,
+          "layout_id": 1,
+          "profiles_count": 7
+        },
+        "acquisition_ready": false,
+        "upgrade_allowed": false
+      }
+    },
+    {
+      "id": "legacy_info_1_0_2_usb",
+      "kind": "legacy_info",
+      "role": 1,
+      "description_zh": "旧 1.0.2 USB INFO：无 0x22/0x23；主机按旧能力使用，不得猜目标/布局或启用新命令。",
+      "description_en": "Legacy 1.0.2 USB INFO: no 0x22/0x23; hosts keep legacy capabilities, never guess target/layout or enable new commands.",
+      "prelude": [],
+      "request": null,
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01814B0000000100000000000000010101000123456789ABCDEF123456787B0000000C000C000100010020A1070020A10700070000000105312E302E32020756312D6D696E69030A0120A107000220A107002005010101E803E2B0",
+          "bin": "bin/legacy_info_1_0_2_usb__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "info": {
+          "application_version": "1.0.2",
+          "role": 1,
+          "target": null,
+          "layout_id": null
+        },
+        "profile_table": "absent",
+        "new_commands_allowed": false
+      }
+    },
+    {
+      "id": "legacy_info_1_0_2_uart",
+      "kind": "legacy_info",
+      "role": 1,
+      "description_zh": "旧 1.0.2 UART INFO：同上；旧 START 仍可用。",
+      "description_en": "Legacy 1.0.2 UART INFO: same; legacy START remains usable.",
+      "prelude": [],
+      "request": null,
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01814B0000000100000000000000010201000123456789ABCDEF123456787B0000000C000C000100010020A1070010270000030000000105312E302E32020756312D6D696E69030A011027000002102700002005010101E803DCB6",
+          "bin": "bin/legacy_info_1_0_2_uart__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "info": {
+          "application_version": "1.0.2",
+          "role": 2
+        },
+        "profile_table": "absent",
+        "new_commands_allowed": false
+      }
+    },
+    {
+      "id": "temp_initial",
+      "kind": "temp",
+      "role": 1,
+      "description_zh": "TEMP 初始化态：status=1（INIT），值/采样时间=0。",
+      "description_en": "TEMP initial state: status=1 (INIT), value/sample time 0.",
+      "prelude": [],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 41,
+        "now": 1000,
+        "hex": "A55A01070000000029000000000000008E91",
+        "bin": "bin/temp_initial__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01870D00000029000000E80300007B0000000101010000000000006572",
+          "bin": "bin/temp_initial__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "temp": {
+          "status": 1,
+          "centi": 0,
+          "sample_us": 0
+        }
+      }
+    },
+    {
+      "id": "temp_valid_42_30",
+      "kind": "temp",
+      "role": 1,
+      "description_zh": "TEMP 有效样本 42.30°C，sample=985000；既定文档向量。",
+      "description_en": "TEMP valid sample 42.30 C, sample=985000; documented vector.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "TEMP 0 4230 985000",
+          "responses": [],
+          "events": []
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 42,
+        "now": 1000000,
+        "hex": "A55A0107000000002A00000000000000FB59",
+        "bin": "bin/temp_valid_42_30__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01870D0000002A00000040420F007B0000000101008610A8070F007B33",
+          "bin": "bin/temp_valid_42_30__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "temp": {
+          "status": 0,
+          "centi": 4230,
+          "sample_us": 985000
+        }
+      }
+    },
+    {
+      "id": "temp_stale_after_3s",
+      "kind": "temp",
+      "role": 1,
+      "description_zh": "TEMP 失效：无新样本超过 3 s -> status=6（STALE），值与采样时间清零；主机不得使用旧温度。",
+      "description_en": "TEMP failure: no new sample for over 3 s -> status=6 (STALE), value/sample time zeroed; hosts must not use stale temperature.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "TEMP 0 4230 1000000",
+          "responses": [],
+          "events": []
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 42,
+        "now": 4000001,
+        "hex": "A55A0107000000002A00000000000000FB59",
+        "bin": "bin/temp_stale_after_3s__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01870D0000002A00000001093D007B0000000101060000000000009FB6",
+          "bin": "bin/temp_stale_after_3s__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "temp": {
+          "status": 6,
+          "centi": 0,
+          "sample_us": 0
+        },
+        "temperature_valid": false
+      }
+    },
+    {
+      "id": "start_profile_not_ready_unknown_identity",
+      "kind": "start_profile",
+      "role": 1,
+      "description_zh": "身份未知（ready=0）时 START_PROFILE 必须 NOT_READY，且不得 prepare。",
+      "description_en": "START_PROFILE with unknown identity (ready=0) must return NOT_READY and never prepare.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 0 0 0 0 0 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=0 status=0 flash=0 dev=0x0000 rev=0x0000 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "READY 0",
+          "responses": [],
+          "events": []
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 1000,
+        "hex": "A55A01080C00000001000000000000007B00000001000400A0860100F915",
+        "bin": "bin/start_profile_not_ready_unknown_identity__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01800800000001000000E80300000805000000000000BDD6",
+          "bin": "bin/start_profile_not_ready_unknown_identity__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "ack": {
+          "request_type": 8,
+          "result": 5,
+          "header_sid": 0,
+          "actual_mhz": 0
+        },
+        "prepared": false,
+        "started": false
+      }
+    },
+    {
+      "id": "start_profile_not_ready_conflict",
+      "kind": "start_profile",
+      "role": 1,
+      "description_zh": "身份冲突（status=2）时 START_PROFILE 必须 NOT_READY；允许诊断/STOP。",
+      "description_en": "START_PROFILE with identity conflict (status=2) must return NOT_READY; diagnostics/STOP remain available.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 1 2 128 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=1 status=2 flash=128 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "READY 0",
+          "responses": [],
+          "events": []
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 1000,
+        "hex": "A55A01080C00000001000000000000007B00000001000400A0860100F915",
+        "bin": "bin/start_profile_not_ready_conflict__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01800800000001000000E80300000805000000000000BDD6",
+          "bin": "bin/start_profile_not_ready_conflict__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "ack": {
+          "request_type": 8,
+          "result": 5,
+          "header_sid": 0
+        },
+        "acquisition_ready": false
+      }
+    },
+    {
+      "id": "start_profile_p2_100hz_x5",
+      "kind": "start_profile",
+      "role": 1,
+      "description_zh": "合法 P2 100Hz×5：ACK 回显 type=0x08、seq、新 sid=9、实际 100000 mHz；prepare 后 start。",
+      "description_en": "Valid P2 100Hz x5: ACK echoes type=0x08/seq, returns new sid=9 and actual 100000 mHz; prepare then start.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 1000,
+        "hex": "A55A01080C00000001000000000000007B00000001000400A0860100F915",
+        "bin": "bin/start_profile_p2_100hz_x5__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01800800090001000000E803000008000000A0860100F9FE",
+          "bin": "bin/start_profile_p2_100hz_x5__resp0.bin"
+        }
+      ],
+      "events": [
+        "EV PROFILE_PREPARE role=1 id=4 sid=9",
+        "EV PROFILE_START role=1 id=4 sid=9"
+      ],
+      "expect": {
+        "ack": {
+          "request_type": 8,
+          "result": 0,
+          "header_sid": 9,
+          "actual_mhz": 100000
+        },
+        "events": [
+          "PROFILE_PREPARE role=1 id=4 sid=9",
+          "PROFILE_START role=1 id=4 sid=9"
+        ],
+        "state": {
+          "owner": 1,
+          "sid": 9,
+          "profile_id": 4,
+          "n": 5,
+          "mode": 2,
+          "actual_mhz": 100000
+        }
+      }
+    },
+    {
+      "id": "start_profile_uart_p2_10hz_x32",
+      "kind": "start_profile",
+      "role": 1,
+      "description_zh": "UART 仅档 1（10Hz×32）：合法且 sid=9；UART 保持 10 Hz 上限。",
+      "description_en": "UART offers only profile 1 (10Hz x32): valid, sid=9; UART keeps the 10 Hz ceiling.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 2,
+        "seq": 1,
+        "now": 1000,
+        "hex": "A55A01080C00000001000000000000007B0000000100010010270000B41E",
+        "bin": "bin/start_profile_uart_p2_10hz_x32__req.bin"
+      },
+      "responses": [
+        {
+          "role": 2,
+          "is_data": 0,
+          "hex": "A55A01800800090001000000E80300000800000010270000B5B6",
+          "bin": "bin/start_profile_uart_p2_10hz_x32__resp0.bin"
+        }
+      ],
+      "events": [
+        "EV PROFILE_PREPARE role=2 id=1 sid=9",
+        "EV PROFILE_START role=2 id=1 sid=9"
+      ],
+      "expect": {
+        "ack": {
+          "request_type": 8,
+          "result": 0,
+          "header_sid": 9,
+          "actual_mhz": 10000
+        },
+        "events": [
+          "PROFILE_PREPARE role=2 id=1 sid=9",
+          "PROFILE_START role=2 id=1 sid=9"
+        ]
+      }
+    },
+    {
+      "id": "start_profile_f_experimental",
+      "kind": "start_profile",
+      "role": 1,
+      "description_zh": "实验构建 USB 可启动 F(8)：实际 975609 mHz（25 拍×41us）。",
+      "description_en": "Experimental USB starts F(8): actual 975609 mHz (25 ticks x 41us).",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 1",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=1"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 1000,
+        "hex": "A55A01080C00000001000000000000007B00000001000800F9E20E00C3CF",
+        "bin": "bin/start_profile_f_experimental__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01800800090001000000E803000008000000F9E20E00202F",
+          "bin": "bin/start_profile_f_experimental__resp0.bin"
+        }
+      ],
+      "events": [
+        "EV PROFILE_PREPARE role=1 id=8 sid=9",
+        "EV PROFILE_START role=1 id=8 sid=9"
+      ],
+      "expect": {
+        "ack": {
+          "request_type": 8,
+          "result": 0,
+          "header_sid": 9,
+          "actual_mhz": 975609
+        },
+        "events": [
+          "PROFILE_PREPARE role=1 id=8 sid=9",
+          "PROFILE_START role=1 id=8 sid=9"
+        ]
+      }
+    },
+    {
+      "id": "start_profile_u_experimental",
+      "kind": "start_profile",
+      "role": 1,
+      "description_zh": "实验构建 USB 可启动 U(9)：实际 1876172 mHz（13 拍×41us，单极性）。",
+      "description_en": "Experimental USB starts U(9): actual 1876172 mHz (13 ticks x 41us, unipolar).",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 1",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=1"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 1000,
+        "hex": "A55A01080C00000001000000000000007B00000001000900CCA01C00130C",
+        "bin": "bin/start_profile_u_experimental__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01800800090001000000E803000008000000CCA01C0050A9",
+          "bin": "bin/start_profile_u_experimental__resp0.bin"
+        }
+      ],
+      "events": [
+        "EV PROFILE_PREPARE role=1 id=9 sid=9",
+        "EV PROFILE_START role=1 id=9 sid=9"
+      ],
+      "expect": {
+        "ack": {
+          "request_type": 8,
+          "result": 0,
+          "header_sid": 9,
+          "actual_mhz": 1876172
+        },
+        "events": [
+          "PROFILE_PREPARE role=1 id=9 sid=9",
+          "PROFILE_START role=1 id=9 sid=9"
+        ]
+      }
+    },
+    {
+      "id": "start_profile_f_closed_default",
+      "kind": "start_profile",
+      "role": 1,
+      "description_zh": "正式候选默认关闭实验档：F(8) 即使 mHz 正确也 UNSUPPORTED。",
+      "description_en": "Experimental profiles are off in the default candidate: F(8) is UNSUPPORTED even with the correct mHz.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 1000,
+        "hex": "A55A01080C00000001000000000000007B00000001000800F9E20E00C3CF",
+        "bin": "bin/start_profile_f_closed_default__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01800800000001000000E80300000804000000000000DC6E",
+          "bin": "bin/start_profile_f_closed_default__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "ack": {
+          "request_type": 8,
+          "result": 4,
+          "header_sid": 0
+        },
+        "events": []
+      }
+    },
+    {
+      "id": "start_profile_u_closed_default",
+      "kind": "start_profile",
+      "role": 1,
+      "description_zh": "正式候选默认关闭实验档：U(9) -> UNSUPPORTED。",
+      "description_en": "Experimental profiles are off in the default candidate: U(9) -> UNSUPPORTED.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 1000,
+        "hex": "A55A01080C00000001000000000000007B00000001000900CCA01C00130C",
+        "bin": "bin/start_profile_u_closed_default__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01800800000001000000E80300000804000000000000DC6E",
+          "bin": "bin/start_profile_u_closed_default__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "ack": {
+          "request_type": 8,
+          "result": 4,
+          "header_sid": 0
+        },
+        "events": []
+      }
+    },
+    {
+      "id": "start_profile_f_uart_rejected",
+      "kind": "start_profile",
+      "role": 1,
+      "description_zh": "实验构建 UART 也不能启动 F：UNSUPPORTED。",
+      "description_en": "Even an experimental UART build cannot start F: UNSUPPORTED.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 1",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=1"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 2,
+        "seq": 1,
+        "now": 1000,
+        "hex": "A55A01080C00000001000000000000007B00000001000800F9E20E00C3CF",
+        "bin": "bin/start_profile_f_uart_rejected__req.bin"
+      },
+      "responses": [
+        {
+          "role": 2,
+          "is_data": 0,
+          "hex": "A55A01800800000001000000E80300000804000000000000DC6E",
+          "bin": "bin/start_profile_f_uart_rejected__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "ack": {
+          "request_type": 8,
+          "result": 4,
+          "header_sid": 0
+        }
+      }
+    },
+    {
+      "id": "start_profile_u_uart_rejected",
+      "kind": "start_profile",
+      "role": 1,
+      "description_zh": "实验构建 UART 不能启动 U：UNSUPPORTED。",
+      "description_en": "An experimental UART build cannot start U: UNSUPPORTED.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 1",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=1"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 2,
+        "seq": 1,
+        "now": 1000,
+        "hex": "A55A01080C00000001000000000000007B00000001000900CCA01C00130C",
+        "bin": "bin/start_profile_u_uart_rejected__req.bin"
+      },
+      "responses": [
+        {
+          "role": 2,
+          "is_data": 0,
+          "hex": "A55A01800800000001000000E80300000804000000000000DC6E",
+          "bin": "bin/start_profile_u_uart_rejected__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "ack": {
+          "request_type": 8,
+          "result": 4,
+          "header_sid": 0
+        }
+      }
+    },
+    {
+      "id": "start_profile_uart_p2_25hz_rejected",
+      "kind": "start_profile",
+      "role": 1,
+      "description_zh": "UART 只允许档 1；档 2（25Hz×10）-> UNSUPPORTED，不静默降成档 1。",
+      "description_en": "UART offers only profile 1; profile 2 (25Hz x10) -> UNSUPPORTED, never silently downgraded.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 2,
+        "seq": 1,
+        "now": 1000,
+        "hex": "A55A01080C00000001000000000000007B00000001000200A86100004B0B",
+        "bin": "bin/start_profile_uart_p2_25hz_rejected__req.bin"
+      },
+      "responses": [
+        {
+          "role": 2,
+          "is_data": 0,
+          "hex": "A55A01800800000001000000E80300000804000000000000DC6E",
+          "bin": "bin/start_profile_uart_p2_25hz_rejected__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "ack": {
+          "request_type": 8,
+          "result": 4,
+          "header_sid": 0
+        }
+      }
+    },
+    {
+      "id": "start_profile_unknown_id",
+      "kind": "start_profile",
+      "role": 1,
+      "description_zh": "未知档 10：UNSUPPORTED，不取邻近值。",
+      "description_en": "Unknown profile 10: UNSUPPORTED, never rounded to a neighbour.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 1000,
+        "hex": "A55A01080C00000001000000000000007B00000001000A00A08601005A95",
+        "bin": "bin/start_profile_unknown_id__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01800800000001000000E80300000804000000000000DC6E",
+          "bin": "bin/start_profile_unknown_id__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "ack": {
+          "request_type": 8,
+          "result": 4,
+          "header_sid": 0
+        }
+      }
+    },
+    {
+      "id": "start_profile_bad_boot",
+      "kind": "start_profile",
+      "role": 1,
+      "description_zh": "boot 不匹配：BAD_SESSION(2)。",
+      "description_en": "boot mismatch: BAD_SESSION(2).",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 1000,
+        "hex": "A55A01080C00000001000000000000007C00000001000400A0860100B21D",
+        "bin": "bin/start_profile_bad_boot__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01800800000001000000E80300000802000000000000F9CF",
+          "bin": "bin/start_profile_bad_boot__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "ack": {
+          "request_type": 8,
+          "result": 2,
+          "header_sid": 0
+        }
+      }
+    },
+    {
+      "id": "start_profile_bad_table_version",
+      "kind": "start_profile",
+      "role": 1,
+      "description_zh": "表版本 2 不被本候选(1)接受：BAD_ARGUMENT(6)。",
+      "description_en": "Table version 2 is not accepted by this candidate (1): BAD_ARGUMENT(6).",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 1000,
+        "hex": "A55A01080C00000001000000000000007B00000002000400A08601008CDD",
+        "bin": "bin/start_profile_bad_table_version__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01800800000001000000E803000008060000000000003F0E",
+          "bin": "bin/start_profile_bad_table_version__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "ack": {
+          "request_type": 8,
+          "result": 6,
+          "header_sid": 0
+        }
+      }
+    },
+    {
+      "id": "start_profile_reserved_nonzero",
+      "kind": "start_profile",
+      "role": 1,
+      "description_zh": "保留字节非 0：BAD_ARGUMENT(6)。",
+      "description_en": "Nonzero reserved byte: BAD_ARGUMENT(6).",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 1000,
+        "hex": "A55A01080C00000001000000000000007B00000001000401A0860100A8BF",
+        "bin": "bin/start_profile_reserved_nonzero__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01800800000001000000E803000008060000000000003F0E",
+          "bin": "bin/start_profile_reserved_nonzero__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "ack": {
+          "request_type": 8,
+          "result": 6,
+          "header_sid": 0
+        }
+      }
+    },
+    {
+      "id": "start_profile_wrong_mhz",
+      "kind": "start_profile",
+      "role": 1,
+      "description_zh": "mHz 与表项不精确相等（99999 vs 100000）：BAD_ARGUMENT(6)。",
+      "description_en": "mHz does not exactly match the table entry (99999 vs 100000): BAD_ARGUMENT(6).",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 1000,
+        "hex": "A55A01080C00000001000000000000007B000000010004009F860100FEED",
+        "bin": "bin/start_profile_wrong_mhz__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01800800000001000000E803000008060000000000003F0E",
+          "bin": "bin/start_profile_wrong_mhz__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "ack": {
+          "request_type": 8,
+          "result": 6,
+          "header_sid": 0
+        }
+      }
+    },
+    {
+      "id": "start_profile_busy_other_port",
+      "kind": "start_profile",
+      "role": 1,
+      "description_zh": "USB 已占用时 UART START_PROFILE -> BUSY(1)，不打断当前会话。",
+      "description_en": "While USB is active, UART START_PROFILE -> BUSY(1) without disturbing the session.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "rx",
+          "role": 1,
+          "seq": 1,
+          "now": 1000,
+          "hex": "A55A01080C00000001000000000000007B00000001000400A0860100F915",
+          "responses": [
+            {
+              "role": 1,
+              "is_data": 0,
+              "hex": "A55A01800800090001000000E803000008000000A0860100F9FE"
+            }
+          ],
+          "events": [
+            "EV PROFILE_PREPARE role=1 id=4 sid=9",
+            "EV PROFILE_START role=1 id=4 sid=9"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 2,
+        "seq": 2,
+        "now": 2000,
+        "hex": "A55A01080C00000002000000000000007B00000001000100102700006140",
+        "bin": "bin/start_profile_busy_other_port__req.bin"
+      },
+      "responses": [
+        {
+          "role": 2,
+          "is_data": 0,
+          "hex": "A55A01800800000002000000D0070000080100000000000029EC",
+          "bin": "bin/start_profile_busy_other_port__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "ack": {
+          "request_type": 8,
+          "result": 1,
+          "header_sid": 0
+        }
+      }
+    },
+    {
+      "id": "start_profile_duplicate_replay",
+      "kind": "start_profile",
+      "role": 1,
+      "description_zh": "同一 seq/内容重发：重放相同 ACK，无第二次 prepare/start。",
+      "description_en": "Same seq/content re-sent: replays the same ACK with no second prepare/start.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "rx",
+          "role": 1,
+          "seq": 1,
+          "now": 1000,
+          "hex": "A55A01080C00000001000000000000007B00000001000400A0860100F915",
+          "responses": [
+            {
+              "role": 1,
+              "is_data": 0,
+              "hex": "A55A01800800090001000000E803000008000000A0860100F9FE"
+            }
+          ],
+          "events": [
+            "EV PROFILE_PREPARE role=1 id=4 sid=9",
+            "EV PROFILE_START role=1 id=4 sid=9"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 2000,
+        "hex": "A55A01080C00000001000000000000007B00000001000400A0860100F915",
+        "bin": "bin/start_profile_duplicate_replay__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01800800090001000000E803000008000000A0860100F9FE",
+          "bin": "bin/start_profile_duplicate_replay__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "ack": {
+          "request_type": 8,
+          "result": 0,
+          "header_sid": 9,
+          "actual_mhz": 100000
+        },
+        "events": [],
+        "replayed_from_cache": true
+      }
+    },
+    {
+      "id": "start_profile_same_seq_conflict",
+      "kind": "start_profile",
+      "role": 1,
+      "description_zh": "同 seq 不同内容：BAD_ARGUMENT(6)，不得重开扫。",
+      "description_en": "Same seq with different content: BAD_ARGUMENT(6), never restarts.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "rx",
+          "role": 1,
+          "seq": 1,
+          "now": 1000,
+          "hex": "A55A01080C00000001000000000000007B00000001000400A0860100F915",
+          "responses": [
+            {
+              "role": 1,
+              "is_data": 0,
+              "hex": "A55A01800800090001000000E803000008000000A0860100F9FE"
+            }
+          ],
+          "events": [
+            "EV PROFILE_PREPARE role=1 id=4 sid=9",
+            "EV PROFILE_START role=1 id=4 sid=9"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 2000,
+        "hex": "A55A01080C00000001000000000000007B0000000100070020A10700D1AF",
+        "bin": "bin/start_profile_same_seq_conflict__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01800800000001000000D00700000806000000000000201D",
+          "bin": "bin/start_profile_same_seq_conflict__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "ack": {
+          "request_type": 8,
+          "result": 6,
+          "header_sid": 0
+        },
+        "events": []
+      }
+    },
+    {
+      "id": "start_profile_stop_then_retired_retry",
+      "kind": "start_profile",
+      "role": 1,
+      "description_zh": "STOP 后旧 START_PROFILE 请求（TTL 之后）仍只重放旧 ACK，不复活会话；新 seq 才能再次启动。",
+      "description_en": "After STOP, an old START_PROFILE retried after the dedupe TTL only replays the old ACK and never revives the session; a new seq is required.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "rx",
+          "role": 1,
+          "seq": 1,
+          "now": 1000,
+          "hex": "A55A01080C00000001000000000000007B00000001000400A0860100F915",
+          "responses": [
+            {
+              "role": 1,
+              "is_data": 0,
+              "hex": "A55A01800800090001000000E803000008000000A0860100F9FE"
+            }
+          ],
+          "events": [
+            "EV PROFILE_PREPARE role=1 id=4 sid=9",
+            "EV PROFILE_START role=1 id=4 sid=9"
+          ]
+        },
+        {
+          "op": "rx",
+          "role": 1,
+          "seq": 2,
+          "now": 2000,
+          "hex": "A55A0103000009000200000000000000EA1C",
+          "responses": [
+            {
+              "role": 1,
+              "is_data": 0,
+              "hex": "A55A01800800090002000000D00700000300000000000000B983"
+            }
+          ],
+          "events": [
+            "EV SCAN_STOP reason=0",
+            "EV RELEASE_SINGLE role=1",
+            "EV DISCARD role=1 n=0"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 30001001,
+        "hex": "A55A01080C00000001000000000000007B00000001000400A0860100F915",
+        "bin": "bin/start_profile_stop_then_retired_retry__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01800800090001000000E803000008000000A0860100F9FE",
+          "bin": "bin/start_profile_stop_then_retired_retry__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "ack": {
+          "request_type": 8,
+          "result": 0,
+          "header_sid": 9,
+          "actual_mhz": 100000
+        },
+        "events": [],
+        "state": {
+          "state": 0,
+          "owner": 0,
+          "sid": 0
+        }
+      }
+    },
+    {
+      "id": "profile_status_idle",
+      "kind": "profile_status",
+      "role": 1,
+      "description_zh": "空闲时 0x89：id=0、N=0、mHz=0，计数自启动累计；响应头 sid=0。",
+      "description_en": "Idle 0x89: id=0, N=0, mHz=0, counters since boot; response header sid=0.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 1000,
+        "hex": "A55A01090000000001000000000000000D70",
+        "bin": "bin/profile_status_idle__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01892000000001000000E80300007B0000000100000000000000000000000000000000000000000000000000000007AA",
+          "bin": "bin/profile_status_idle__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "profile_status": {
+          "boot": 123,
+          "table_version": 1,
+          "id": 0,
+          "n": 0,
+          "actual_mhz": 0,
+          "matrices_total": 0,
+          "discarded_groups": 0,
+          "invalid_points": 0,
+          "tx_high_water": 0,
+          "max_convert_us": 0
+        },
+        "header_sid": 0
+      }
+    },
+    {
+      "id": "profile_status_active_p2_100hz_x5",
+      "kind": "profile_status",
+      "role": 1,
+      "description_zh": "活动档 4（100Hz×5）且内部完成 5 矩阵、最大换算 37us、TX 高水位 4：0x89 带当前 sid=9。",
+      "description_en": "Active profile 4 (100Hz x5) with 5 completed matrices, max convert 37us and TX high-water 4: 0x89 carries current sid=9.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "rx",
+          "role": 1,
+          "seq": 1,
+          "now": 1000,
+          "hex": "A55A01080C00000001000000000000007B00000001000400A0860100F915",
+          "responses": [
+            {
+              "role": 1,
+              "is_data": 0,
+              "hex": "A55A01800800090001000000E803000008000000A0860100F9FE"
+            }
+          ],
+          "events": [
+            "EV PROFILE_PREPARE role=1 id=4 sid=9",
+            "EV PROFILE_START role=1 id=4 sid=9"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "PROFNOTE 5 37 4",
+          "responses": [],
+          "events": [
+            "EV PROFNOTE matrices=5 convert_us=37 tx_high=4"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 2,
+        "now": 2000,
+        "hex": "A55A010900000000020000000000000078B8",
+        "bin": "bin/profile_status_active_p2_100hz_x5__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01892000090002000000D00700007B00000001000405A08601000500000000000000000000000400000025000000F8A4",
+          "bin": "bin/profile_status_active_p2_100hz_x5__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "header_sid": 9,
+        "profile_status": {
+          "boot": 123,
+          "table_version": 1,
+          "id": 4,
+          "n": 5,
+          "actual_mhz": 100000,
+          "matrices_total": 5,
+          "discarded_groups": 0,
+          "invalid_points": 0,
+          "tx_high_water": 4,
+          "max_convert_us": 37
+        }
+      }
+    },
+    {
+      "id": "profile_data_p2_100hz_x5",
+      "kind": "data",
+      "role": 1,
+      "description_zh": "档 4 收齐 5 矩阵后只输出一帧 DATA：sid=9、seq=0、t_us=组首拍 31000；载荷与 matrix_306 同构。",
+      "description_en": "Profile 4 emits one DATA frame after 5 matrices: sid=9, seq=0, t_us=group start 31000; payload has matrix_306 shape.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "rx",
+          "role": 1,
+          "seq": 1,
+          "now": 1000,
+          "hex": "A55A01080C00000001000000000000007B00000001000400A0860100F915",
+          "responses": [
+            {
+              "role": 1,
+              "is_data": 0,
+              "hex": "A55A01800800090001000000E803000008000000A0860100F9FE"
+            }
+          ],
+          "events": [
+            "EV PROFILE_PREPARE role=1 id=4 sid=9",
+            "EV PROFILE_START role=1 id=4 sid=9"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "PROFNOTE 5 37 4",
+          "responses": [],
+          "events": [
+            "EV PROFNOTE matrices=5 convert_us=37 tx_high=4"
+          ]
+        }
+      ],
+      "request": {
+        "op": "slot",
+        "now": 32000,
+        "frame_us": 31000,
+        "valid": true,
+        "payload_hex": "803E007D08CF10EFE0F6E8FDFDFFFEFFFFFF00000100020003000400050006000700080009000A000B000C000D000E000F0010001100120013001400150016001700180019001A001B001C001D001E001F0020002100220023002400250026002700280029002A002B002C002D002E002F0030003100320033003400350036003700380039003A003B003C003D003E003F0040004100420043004400450046004700480049004A004B004C004D004E004F0050005100520053005400550056005700580059005A005B005C005D005E005F0060006100620063006400650066006700680069006A006B006C006D006E006F0070007100720073007400750076007700780079007A007B007C007D007E007F008000810082008300840085008600"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 1,
+          "hex": "A55A0140200109000000000018790000803E007D08CF10EFE0F6E8FDFDFFFEFFFFFF00000100020003000400050006000700080009000A000B000C000D000E000F0010001100120013001400150016001700180019001A001B001C001D001E001F0020002100220023002400250026002700280029002A002B002C002D002E002F0030003100320033003400350036003700380039003A003B003C003D003E003F0040004100420043004400450046004700480049004A004B004C004D004E004F0050005100520053005400550056005700580059005A005B005C005D005E005F0060006100620063006400650066006700680069006A006B006C006D006E006F0070007100720073007400750076007700780079007A007B007C007D007E007F0080008100820083008400850086000B1F",
+          "bin": "bin/profile_data_p2_100hz_x5__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "data": {
+          "sid": 9,
+          "seq": 0,
+          "t_us": 31000,
+          "len": 306,
+          "payload_hex": "803E007D08CF10EFE0F6E8FDFDFFFEFFFFFF00000100020003000400050006000700080009000A000B000C000D000E000F0010001100120013001400150016001700180019001A001B001C001D001E001F0020002100220023002400250026002700280029002A002B002C002D002E002F0030003100320033003400350036003700380039003A003B003C003D003E003F0040004100420043004400450046004700480049004A004B004C004D004E004F0050005100520053005400550056005700580059005A005B005C005D005E005F0060006100620063006400650066006700680069006A006B006C006D006E006F0070007100720073007400750076007700780079007A007B007C007D007E007F008000810082008300840085008600"
+        },
+        "group": {
+          "profile_id": 4,
+          "n": 5,
+          "mode": 2,
+          "polarity": "bipolar"
+        }
+      }
+    },
+    {
+      "id": "profile_status_after_data",
+      "kind": "profile_status",
+      "role": 1,
+      "description_zh": "DATA 之后读取 0x89：计数不变（内部 5 矩阵，acquired/sent 仍独立）；matrix_306 自带 3 个异常码点。",
+      "description_en": "0x89 after DATA: counts unchanged (5 internal matrices; acquired/sent remain separate); matrix_306 itself carries 3 abnormal codes.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "rx",
+          "role": 1,
+          "seq": 1,
+          "now": 1000,
+          "hex": "A55A01080C00000001000000000000007B00000001000400A0860100F915",
+          "responses": [
+            {
+              "role": 1,
+              "is_data": 0,
+              "hex": "A55A01800800090001000000E803000008000000A0860100F9FE"
+            }
+          ],
+          "events": [
+            "EV PROFILE_PREPARE role=1 id=4 sid=9",
+            "EV PROFILE_START role=1 id=4 sid=9"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "PROFNOTE 5 37 4",
+          "responses": [],
+          "events": [
+            "EV PROFNOTE matrices=5 convert_us=37 tx_high=4"
+          ]
+        },
+        {
+          "op": "slot",
+          "now": 32000,
+          "frame_us": 31000,
+          "valid": true,
+          "payload_hex": "803E007D08CF10EFE0F6E8FDFDFFFEFFFFFF00000100020003000400050006000700080009000A000B000C000D000E000F0010001100120013001400150016001700180019001A001B001C001D001E001F0020002100220023002400250026002700280029002A002B002C002D002E002F0030003100320033003400350036003700380039003A003B003C003D003E003F0040004100420043004400450046004700480049004A004B004C004D004E004F0050005100520053005400550056005700580059005A005B005C005D005E005F0060006100620063006400650066006700680069006A006B006C006D006E006F0070007100720073007400750076007700780079007A007B007C007D007E007F008000810082008300840085008600",
+          "responses": [
+            {
+              "role": 1,
+              "is_data": 1,
+              "hex": "A55A0140200109000000000018790000803E007D08CF10EFE0F6E8FDFDFFFEFFFFFF00000100020003000400050006000700080009000A000B000C000D000E000F0010001100120013001400150016001700180019001A001B001C001D001E001F0020002100220023002400250026002700280029002A002B002C002D002E002F0030003100320033003400350036003700380039003A003B003C003D003E003F0040004100420043004400450046004700480049004A004B004C004D004E004F0050005100520053005400550056005700580059005A005B005C005D005E005F0060006100620063006400650066006700680069006A006B006C006D006E006F0070007100720073007400750076007700780079007A007B007C007D007E007F0080008100820083008400850086000B1F"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 3,
+        "now": 33000,
+        "hex": "A55A0109000000000300000000000000ABFF",
+        "bin": "bin/profile_status_after_data__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01892000090003000000E88000007B00000001000405A086010005000000000000000300000004000000250000002760",
+          "bin": "bin/profile_status_after_data__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "header_sid": 9,
+        "profile_status": {
+          "id": 4,
+          "n": 5,
+          "actual_mhz": 100000,
+          "matrices_total": 5,
+          "discarded_groups": 0,
+          "invalid_points": 3,
+          "tx_high_water": 4,
+          "max_convert_us": 37
+        }
+      }
+    },
+    {
+      "id": "profile_status_after_invalid_codes",
+      "kind": "profile_status",
+      "role": 1,
+      "description_zh": "一帧 DATA 中 6 个异常点（原矩阵 3 个 + 改写 3 个 SAT/OVER/INVALID）累计到无效点计数，且不改变矩阵数。",
+      "description_en": "Six abnormal point codes (3 native in matrix_306 plus 3 rewritten SAT/OVER/INVALID) accumulate in invalid_points without changing matrices_total.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "rx",
+          "role": 1,
+          "seq": 1,
+          "now": 1000,
+          "hex": "A55A01080C00000001000000000000007B00000001000400A0860100F915",
+          "responses": [
+            {
+              "role": 1,
+              "is_data": 0,
+              "hex": "A55A01800800090001000000E803000008000000A0860100F9FE"
+            }
+          ],
+          "events": [
+            "EV PROFILE_PREPARE role=1 id=4 sid=9",
+            "EV PROFILE_START role=1 id=4 sid=9"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "PROFNOTE 5 37 4",
+          "responses": [],
+          "events": [
+            "EV PROFNOTE matrices=5 convert_us=37 tx_high=4"
+          ]
+        },
+        {
+          "op": "slot",
+          "now": 32000,
+          "frame_us": 31000,
+          "valid": true,
+          "payload_hex": "FDFFFEFFFFFF10EFE0F6E8FDFDFFFEFFFFFF00000100020003000400050006000700080009000A000B000C000D000E000F0010001100120013001400150016001700180019001A001B001C001D001E001F0020002100220023002400250026002700280029002A002B002C002D002E002F0030003100320033003400350036003700380039003A003B003C003D003E003F0040004100420043004400450046004700480049004A004B004C004D004E004F0050005100520053005400550056005700580059005A005B005C005D005E005F0060006100620063006400650066006700680069006A006B006C006D006E006F0070007100720073007400750076007700780079007A007B007C007D007E007F008000810082008300840085008600",
+          "responses": [
+            {
+              "role": 1,
+              "is_data": 1,
+              "hex": "A55A0140200109000000000018790000FDFFFEFFFFFF10EFE0F6E8FDFDFFFEFFFFFF00000100020003000400050006000700080009000A000B000C000D000E000F0010001100120013001400150016001700180019001A001B001C001D001E001F0020002100220023002400250026002700280029002A002B002C002D002E002F0030003100320033003400350036003700380039003A003B003C003D003E003F0040004100420043004400450046004700480049004A004B004C004D004E004F0050005100520053005400550056005700580059005A005B005C005D005E005F0060006100620063006400650066006700680069006A006B006C006D006E006F0070007100720073007400750076007700780079007A007B007C007D007E007F00800081008200830084008500860072C4"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 2,
+        "now": 33000,
+        "hex": "A55A010900000000020000000000000078B8",
+        "bin": "bin/profile_status_after_invalid_codes__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01892000090002000000E88000007B00000001000405A086010005000000000000000600000004000000250000002280",
+          "bin": "bin/profile_status_after_invalid_codes__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "header_sid": 9,
+        "profile_status": {
+          "id": 4,
+          "n": 5,
+          "matrices_total": 5,
+          "discarded_groups": 0,
+          "invalid_points": 6,
+          "tx_high_water": 4,
+          "max_convert_us": 37
+        }
+      }
+    },
+    {
+      "id": "profile_status_after_discarded_group",
+      "kind": "profile_status",
+      "role": 1,
+      "description_zh": "整组不可交付：只作废 1 个输出组槽（discarded_groups+1、invalid_points+144），不按 N 倍膨胀。",
+      "description_en": "Undeliverable group: only one output slot is discarded (discarded_groups+1, invalid_points+144), never inflated by N.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "rx",
+          "role": 1,
+          "seq": 1,
+          "now": 1000,
+          "hex": "A55A01080C00000001000000000000007B00000001000400A0860100F915",
+          "responses": [
+            {
+              "role": 1,
+              "is_data": 0,
+              "hex": "A55A01800800090001000000E803000008000000A0860100F9FE"
+            }
+          ],
+          "events": [
+            "EV PROFILE_PREPARE role=1 id=4 sid=9",
+            "EV PROFILE_START role=1 id=4 sid=9"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "PROFNOTE 5 37 4",
+          "responses": [],
+          "events": [
+            "EV PROFNOTE matrices=5 convert_us=37 tx_high=4"
+          ]
+        },
+        {
+          "op": "slot",
+          "now": 2000,
+          "frame_us": 1000,
+          "valid": false,
+          "payload_hex": null,
+          "responses": [],
+          "events": []
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 2,
+        "now": 3000,
+        "hex": "A55A010900000000020000000000000078B8",
+        "bin": "bin/profile_status_after_discarded_group__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01892000090002000000B80B00007B00000001000405A08601000500000001000000900000000400000025000000B5C7",
+          "bin": "bin/profile_status_after_discarded_group__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "header_sid": 9,
+        "profile_status": {
+          "id": 4,
+          "n": 5,
+          "matrices_total": 5,
+          "discarded_groups": 1,
+          "invalid_points": 144,
+          "tx_high_water": 4,
+          "max_convert_us": 37
+        }
+      }
+    },
+    {
+      "id": "profile_status_after_stop",
+      "kind": "profile_status",
+      "role": 1,
+      "description_zh": "STOP 后 0x89：id=0、N=0、mHz=0、sid=0；自启动累计计数保留。",
+      "description_en": "0x89 after STOP: id=0, N=0, mHz=0, sid=0; since-boot counters are retained.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "rx",
+          "role": 1,
+          "seq": 1,
+          "now": 1000,
+          "hex": "A55A01080C00000001000000000000007B00000001000400A0860100F915",
+          "responses": [
+            {
+              "role": 1,
+              "is_data": 0,
+              "hex": "A55A01800800090001000000E803000008000000A0860100F9FE"
+            }
+          ],
+          "events": [
+            "EV PROFILE_PREPARE role=1 id=4 sid=9",
+            "EV PROFILE_START role=1 id=4 sid=9"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "PROFNOTE 5 37 4",
+          "responses": [],
+          "events": [
+            "EV PROFNOTE matrices=5 convert_us=37 tx_high=4"
+          ]
+        },
+        {
+          "op": "rx",
+          "role": 1,
+          "seq": 2,
+          "now": 2000,
+          "hex": "A55A0103000009000200000000000000EA1C",
+          "responses": [
+            {
+              "role": 1,
+              "is_data": 0,
+              "hex": "A55A01800800090002000000D00700000300000000000000B983"
+            }
+          ],
+          "events": [
+            "EV SCAN_STOP reason=0",
+            "EV RELEASE_SINGLE role=1",
+            "EV DISCARD role=1 n=0"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 3,
+        "now": 3000,
+        "hex": "A55A0109000000000300000000000000ABFF",
+        "bin": "bin/profile_status_after_stop__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01892000000003000000B80B00007B00000001000000000000000500000000000000000000000400000025000000E44C",
+          "bin": "bin/profile_status_after_stop__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "header_sid": 0,
+        "profile_status": {
+          "id": 0,
+          "n": 0,
+          "actual_mhz": 0,
+          "matrices_total": 5,
+          "discarded_groups": 0,
+          "invalid_points": 0,
+          "tx_high_water": 4,
+          "max_convert_us": 37
+        }
+      }
+    },
+    {
+      "id": "profile_status_after_heartbeat_timeout",
+      "kind": "profile_status",
+      "role": 1,
+      "description_zh": "心跳超时后 0x89：当前 ID/N/mHz 清空，计数保留；诊断不续租。",
+      "description_en": "0x89 after heartbeat timeout: current ID/N/mHz cleared, counters retained; diagnostics do not renew the lease.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "rx",
+          "role": 1,
+          "seq": 1,
+          "now": 1000,
+          "hex": "A55A01080C00000001000000000000007B00000001000400A0860100F915",
+          "responses": [
+            {
+              "role": 1,
+              "is_data": 0,
+              "hex": "A55A01800800090001000000E803000008000000A0860100F9FE"
+            }
+          ],
+          "events": [
+            "EV PROFILE_PREPARE role=1 id=4 sid=9",
+            "EV PROFILE_START role=1 id=4 sid=9"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "PROFNOTE 5 37 4",
+          "responses": [],
+          "events": [
+            "EV PROFNOTE matrices=5 convert_us=37 tx_high=4"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "TICK 2001000",
+          "responses": [],
+          "events": [
+            "EV SCAN_STOP reason=2",
+            "EV RELEASE_SINGLE role=1",
+            "EV DISCARD role=1 n=0"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 2,
+        "now": 2001000,
+        "hex": "A55A010900000000020000000000000078B8",
+        "bin": "bin/profile_status_after_heartbeat_timeout__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A0189200000000200000068881E007B00000001000000000000000500000000000000000000000400000025000000AAAA",
+          "bin": "bin/profile_status_after_heartbeat_timeout__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "header_sid": 0,
+        "profile_status": {
+          "id": 0,
+          "n": 0,
+          "actual_mhz": 0,
+          "matrices_total": 5,
+          "tx_high_water": 4,
+          "max_convert_us": 37
+        }
+      }
+    },
+    {
+      "id": "status_after_profile_heartbeat_timeout",
+      "kind": "fault",
+      "role": 1,
+      "description_zh": "档会话心跳超时：GET_STATUS 显示 state=3、fault=2(TIMEOUT)、owner=0、sid=0。",
+      "description_en": "Profile-session heartbeat timeout: GET_STATUS shows state=3, fault=2 (TIMEOUT), owner=0, sid=0.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "rx",
+          "role": 1,
+          "seq": 1,
+          "now": 1000,
+          "hex": "A55A01080C00000001000000000000007B00000001000400A0860100F915",
+          "responses": [
+            {
+              "role": 1,
+              "is_data": 0,
+              "hex": "A55A01800800090001000000E803000008000000A0860100F9FE"
+            }
+          ],
+          "events": [
+            "EV PROFILE_PREPARE role=1 id=4 sid=9",
+            "EV PROFILE_START role=1 id=4 sid=9"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "TICK 2001000",
+          "responses": [],
+          "events": [
+            "EV SCAN_STOP reason=2",
+            "EV RELEASE_SINGLE role=1",
+            "EV DISCARD role=1 n=0"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 2,
+        "now": 2001000,
+        "hex": "A55A01050000000002000000000000008FB6",
+        "bin": "bin/status_after_profile_heartbeat_timeout__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A0185240000000200000068881E007B00000003000002000000000000000000000000000000000000000000000000000000005C9B",
+          "bin": "bin/status_after_profile_heartbeat_timeout__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "status": {
+          "state": 3,
+          "owner": 0,
+          "mode": 0,
+          "fault": 2,
+          "actual_mhz": 0
+        },
+        "header_sid": 0
+      }
+    },
+    {
+      "id": "profile_status_single_active",
+      "kind": "profile_status",
+      "role": 1,
+      "description_zh": "旧 START 单次活动：0x89 报 id=0、N=1、mHz=0（单次模式），sid=9。",
+      "description_en": "Legacy single START active: 0x89 reports id=0, N=1, mHz=0 (single mode), sid=9.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "rx",
+          "role": 1,
+          "seq": 1,
+          "now": 1000,
+          "hex": "A55A01020C00000001000000000000007B0000000201010000000000DBF0",
+          "responses": [
+            {
+              "role": 1,
+              "is_data": 0,
+              "hex": "A55A01800800090001000000E80300000200000000000000383F"
+            }
+          ],
+          "events": [
+            "EV RESERVE_SINGLE role=1",
+            "EV SCAN_START role=1 mode=2 ticks=24 actual=0 single=1 sid=9"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 2,
+        "now": 2000,
+        "hex": "A55A010900000000020000000000000078B8",
+        "bin": "bin/profile_status_single_active__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01892000090002000000D00700007B00000001000001000000000000000000000000000000000000000000000000F846",
+          "bin": "bin/profile_status_single_active__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "header_sid": 9,
+        "profile_status": {
+          "id": 0,
+          "n": 1,
+          "actual_mhz": 0
+        }
+      }
+    },
+    {
+      "id": "profile_status_legacy_continuous",
+      "kind": "profile_status",
+      "role": 1,
+      "description_zh": "旧 START 连续：0x89 报 id=0、N=1、实际 mHz=500000；旧路径不产生聚合组。",
+      "description_en": "Legacy continuous START: 0x89 reports id=0, N=1, actual 500000 mHz; the legacy path produces no aggregated groups.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "rx",
+          "role": 1,
+          "seq": 1,
+          "now": 1000,
+          "hex": "A55A01020C00000001000000000000007B0000000200010020A10700CF6C",
+          "responses": [
+            {
+              "role": 1,
+              "is_data": 0,
+              "hex": "A55A01800800090001000000E80300000200000020A107004D1B"
+            }
+          ],
+          "events": [
+            "EV SCAN_START role=1 mode=2 ticks=25 actual=500000 single=0 sid=9"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 2,
+        "now": 2000,
+        "hex": "A55A010900000000020000000000000078B8",
+        "bin": "bin/profile_status_legacy_continuous__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01892000090002000000D00700007B0000000100000120A1070000000000000000000000000000000000000000000141",
+          "bin": "bin/profile_status_legacy_continuous__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "header_sid": 9,
+        "profile_status": {
+          "id": 0,
+          "n": 1,
+          "actual_mhz": 500000
+        }
+      }
+    },
+    {
+      "id": "profile_status_malformed_sid",
+      "kind": "profile_status",
+      "role": 1,
+      "description_zh": "0x09 携带非零 sid：BAD_ARGUMENT(6)，不改变会话。",
+      "description_en": "0x09 with a nonzero sid: BAD_ARGUMENT(6), session unchanged.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 1000,
+        "hex": "A55A01090000050001000000000000007DB2",
+        "bin": "bin/profile_status_malformed_sid__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01800800050001000000E803000009060000000000007A49",
+          "bin": "bin/profile_status_malformed_sid__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "ack": {
+          "request_type": 9,
+          "result": 6,
+          "header_sid": 5
+        }
+      }
+    },
+    {
+      "id": "profile_data_f_n1",
+      "kind": "data",
+      "role": 1,
+      "description_zh": "实验档 F（N=1）一帧 DATA：sid=9、seq=0、t_us=31000，载荷 144×R16。",
+      "description_en": "Experimental F (N=1) DATA: sid=9, seq=0, t_us=31000, 144 R16 codes.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 1",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=1"
+          ]
+        },
+        {
+          "op": "rx",
+          "role": 1,
+          "seq": 1,
+          "now": 1000,
+          "hex": "A55A01080C00000001000000000000007B00000001000800F9E20E00C3CF",
+          "responses": [
+            {
+              "role": 1,
+              "is_data": 0,
+              "hex": "A55A01800800090001000000E803000008000000F9E20E00202F"
+            }
+          ],
+          "events": [
+            "EV PROFILE_PREPARE role=1 id=8 sid=9",
+            "EV PROFILE_START role=1 id=8 sid=9"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "PROFNOTE 1 12 2",
+          "responses": [],
+          "events": [
+            "EV PROFNOTE matrices=1 convert_us=12 tx_high=2"
+          ]
+        }
+      ],
+      "request": {
+        "op": "slot",
+        "now": 32000,
+        "frame_us": 31000,
+        "valid": true,
+        "payload_hex": "803E007D08CF10EFE0F6E8FDFDFFFEFFFFFF00000100020003000400050006000700080009000A000B000C000D000E000F0010001100120013001400150016001700180019001A001B001C001D001E001F0020002100220023002400250026002700280029002A002B002C002D002E002F0030003100320033003400350036003700380039003A003B003C003D003E003F0040004100420043004400450046004700480049004A004B004C004D004E004F0050005100520053005400550056005700580059005A005B005C005D005E005F0060006100620063006400650066006700680069006A006B006C006D006E006F0070007100720073007400750076007700780079007A007B007C007D007E007F008000810082008300840085008600"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 1,
+          "hex": "A55A0140200109000000000018790000803E007D08CF10EFE0F6E8FDFDFFFEFFFFFF00000100020003000400050006000700080009000A000B000C000D000E000F0010001100120013001400150016001700180019001A001B001C001D001E001F0020002100220023002400250026002700280029002A002B002C002D002E002F0030003100320033003400350036003700380039003A003B003C003D003E003F0040004100420043004400450046004700480049004A004B004C004D004E004F0050005100520053005400550056005700580059005A005B005C005D005E005F0060006100620063006400650066006700680069006A006B006C006D006E006F0070007100720073007400750076007700780079007A007B007C007D007E007F0080008100820083008400850086000B1F",
+          "bin": "bin/profile_data_f_n1__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "data": {
+          "sid": 9,
+          "seq": 0,
+          "t_us": 31000,
+          "len": 306
+        },
+        "group": {
+          "profile_id": 8,
+          "n": 1,
+          "mode": 3,
+          "actual_mhz": 975609,
+          "polarity": "bipolar"
+        }
+      }
+    },
+    {
+      "id": "profile_data_u_n1",
+      "kind": "data",
+      "role": 1,
+      "description_zh": "实验档 U（N=1，单极性）一帧 DATA：sid=9、seq=0、t_us=31000；载荷仍是 R16，不是原始差分。",
+      "description_en": "Experimental U (N=1, unipolar) DATA: sid=9, seq=0, t_us=31000; payload is still R16, not raw differences.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 1",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=1"
+          ]
+        },
+        {
+          "op": "rx",
+          "role": 1,
+          "seq": 1,
+          "now": 1000,
+          "hex": "A55A01080C00000001000000000000007B00000001000900CCA01C00130C",
+          "responses": [
+            {
+              "role": 1,
+              "is_data": 0,
+              "hex": "A55A01800800090001000000E803000008000000CCA01C0050A9"
+            }
+          ],
+          "events": [
+            "EV PROFILE_PREPARE role=1 id=9 sid=9",
+            "EV PROFILE_START role=1 id=9 sid=9"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "PROFNOTE 1 12 2",
+          "responses": [],
+          "events": [
+            "EV PROFNOTE matrices=1 convert_us=12 tx_high=2"
+          ]
+        }
+      ],
+      "request": {
+        "op": "slot",
+        "now": 32000,
+        "frame_us": 31000,
+        "valid": true,
+        "payload_hex": "803E007D08CF10EFE0F6E8FDFDFFFEFFFFFF00000100020003000400050006000700080009000A000B000C000D000E000F0010001100120013001400150016001700180019001A001B001C001D001E001F0020002100220023002400250026002700280029002A002B002C002D002E002F0030003100320033003400350036003700380039003A003B003C003D003E003F0040004100420043004400450046004700480049004A004B004C004D004E004F0050005100520053005400550056005700580059005A005B005C005D005E005F0060006100620063006400650066006700680069006A006B006C006D006E006F0070007100720073007400750076007700780079007A007B007C007D007E007F008000810082008300840085008600"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 1,
+          "hex": "A55A0140200109000000000018790000803E007D08CF10EFE0F6E8FDFDFFFEFFFFFF00000100020003000400050006000700080009000A000B000C000D000E000F0010001100120013001400150016001700180019001A001B001C001D001E001F0020002100220023002400250026002700280029002A002B002C002D002E002F0030003100320033003400350036003700380039003A003B003C003D003E003F0040004100420043004400450046004700480049004A004B004C004D004E004F0050005100520053005400550056005700580059005A005B005C005D005E005F0060006100620063006400650066006700680069006A006B006C006D006E006F0070007100720073007400750076007700780079007A007B007C007D007E007F0080008100820083008400850086000B1F",
+          "bin": "bin/profile_data_u_n1__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "data": {
+          "sid": 9,
+          "seq": 0,
+          "t_us": 31000,
+          "len": 306
+        },
+        "group": {
+          "profile_id": 9,
+          "n": 1,
+          "mode": 4,
+          "actual_mhz": 1876172,
+          "polarity": "unipolar"
+        }
+      }
+    },
+    {
+      "id": "profile_restart_after_timeout",
+      "kind": "start_profile",
+      "role": 1,
+      "description_zh": "心跳故障后新 seq START_PROFILE 成功：新 sid=10、fault 清 0。",
+      "description_en": "A fresh-seq START_PROFILE after heartbeat fault succeeds with new sid=10 and fault cleared.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "rx",
+          "role": 1,
+          "seq": 1,
+          "now": 1000,
+          "hex": "A55A01080C00000001000000000000007B00000001000400A0860100F915",
+          "responses": [
+            {
+              "role": 1,
+              "is_data": 0,
+              "hex": "A55A01800800090001000000E803000008000000A0860100F9FE"
+            }
+          ],
+          "events": [
+            "EV PROFILE_PREPARE role=1 id=4 sid=9",
+            "EV PROFILE_START role=1 id=4 sid=9"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "TICK 2001000",
+          "responses": [],
+          "events": [
+            "EV SCAN_STOP reason=2",
+            "EV RELEASE_SINGLE role=1",
+            "EV DISCARD role=1 n=0"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 2,
+        "now": 2002000,
+        "hex": "A55A01080C00000002000000000000007B00000001000400A08601002C4B",
+        "bin": "bin/profile_restart_after_timeout__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A018008000A0002000000508C1E0008000000A0860100C451",
+          "bin": "bin/profile_restart_after_timeout__resp0.bin"
+        }
+      ],
+      "events": [
+        "EV PROFILE_PREPARE role=1 id=4 sid=10",
+        "EV PROFILE_START role=1 id=4 sid=10"
+      ],
+      "expect": {
+        "ack": {
+          "request_type": 8,
+          "result": 0,
+          "header_sid": 10,
+          "actual_mhz": 100000
+        }
+      }
+    },
+    {
+      "id": "status_after_profile_link_loss",
+      "kind": "fault",
+      "role": 1,
+      "description_zh": "档会话链路丢失：LINK down -> state=3、fault=3(LINK)、owner=0；不得继续触发。",
+      "description_en": "Profile-session link loss: LINK down -> state=3, fault=3 (LINK), owner=0; no further triggers.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "rx",
+          "role": 1,
+          "seq": 1,
+          "now": 1000,
+          "hex": "A55A01080C00000001000000000000007B00000001000400A0860100F915",
+          "responses": [
+            {
+              "role": 1,
+              "is_data": 0,
+              "hex": "A55A01800800090001000000E803000008000000A0860100F9FE"
+            }
+          ],
+          "events": [
+            "EV PROFILE_PREPARE role=1 id=4 sid=9",
+            "EV PROFILE_START role=1 id=4 sid=9"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "LINK 1 0 1500",
+          "responses": [],
+          "events": [
+            "EV SCAN_STOP reason=3",
+            "EV RELEASE_SINGLE role=1",
+            "EV DISCARD role=1 n=0"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 2,
+        "seq": 2,
+        "now": 1600,
+        "hex": "A55A01050000000002000000000000008FB6",
+        "bin": "bin/status_after_profile_link_loss__req.bin"
+      },
+      "responses": [
+        {
+          "role": 2,
+          "is_data": 0,
+          "hex": "A55A01852400000002000000400600007B0000000300000300000000000000000000000000000000000000000000000000000000E77B",
+          "bin": "bin/status_after_profile_link_loss__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "status": {
+          "state": 3,
+          "owner": 0,
+          "mode": 0,
+          "fault": 3
+        },
+        "header_sid": 0
+      }
+    },
+    {
+      "id": "profile_restart_after_link_loss",
+      "kind": "start_profile",
+      "role": 1,
+      "description_zh": "链路恢复后新 seq START_PROFILE 成功（sid=10）。",
+      "description_en": "After link recovery a fresh-seq START_PROFILE succeeds (sid=10).",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "rx",
+          "role": 1,
+          "seq": 1,
+          "now": 1000,
+          "hex": "A55A01080C00000001000000000000007B00000001000400A0860100F915",
+          "responses": [
+            {
+              "role": 1,
+              "is_data": 0,
+              "hex": "A55A01800800090001000000E803000008000000A0860100F9FE"
+            }
+          ],
+          "events": [
+            "EV PROFILE_PREPARE role=1 id=4 sid=9",
+            "EV PROFILE_START role=1 id=4 sid=9"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "LINK 1 0 1500",
+          "responses": [],
+          "events": [
+            "EV SCAN_STOP reason=3",
+            "EV RELEASE_SINGLE role=1",
+            "EV DISCARD role=1 n=0"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "LINK 1 1 1600",
+          "responses": [],
+          "events": []
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 2,
+        "now": 2000,
+        "hex": "A55A01080C00000002000000000000007B00000001000400A08601002C4B",
+        "bin": "bin/profile_restart_after_link_loss__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A018008000A0002000000D007000008000000A0860100D905",
+          "bin": "bin/profile_restart_after_link_loss__resp0.bin"
+        }
+      ],
+      "events": [
+        "EV PROFILE_PREPARE role=1 id=4 sid=10",
+        "EV PROFILE_START role=1 id=4 sid=10"
+      ],
+      "expect": {
+        "ack": {
+          "request_type": 8,
+          "result": 0,
+          "header_sid": 10,
+          "actual_mhz": 100000
+        }
+      }
+    },
+    {
+      "id": "profile_stop_wrong_owner",
+      "kind": "start_profile",
+      "role": 1,
+      "description_zh": "档会话中另一口 STOP：BAD_SESSION(2)，会话不受影响。",
+      "description_en": "STOP from the other port during a profile session: BAD_SESSION(2); the session is untouched.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "rx",
+          "role": 1,
+          "seq": 1,
+          "now": 1000,
+          "hex": "A55A01080C00000001000000000000007B00000001000400A0860100F915",
+          "responses": [
+            {
+              "role": 1,
+              "is_data": 0,
+              "hex": "A55A01800800090001000000E803000008000000A0860100F9FE"
+            }
+          ],
+          "events": [
+            "EV PROFILE_PREPARE role=1 id=4 sid=9",
+            "EV PROFILE_START role=1 id=4 sid=9"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 2,
+        "seq": 2,
+        "now": 2000,
+        "hex": "A55A0103000009000200000000000000EA1C",
+        "bin": "bin/profile_stop_wrong_owner__req.bin"
+      },
+      "responses": [
+        {
+          "role": 2,
+          "is_data": 0,
+          "hex": "A55A01800800090002000000D007000003020000000000005AE3",
+          "bin": "bin/profile_stop_wrong_owner__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "ack": {
+          "request_type": 3,
+          "result": 2,
+          "header_sid": 9
+        }
+      }
+    },
+    {
+      "id": "bad_table_prefix_3",
+      "kind": "malformed_info",
+      "role": 1,
+      "description_zh": "TLV0x23 仅 3 字节：前缀 <BBH> 不完整，主机须拒绝档表并保留旧能力。",
+      "description_en": "TLV0x23 only 3 bytes: incomplete <BBH> prefix; host must reject the table and keep legacy capabilities.",
+      "prelude": [],
+      "request": null,
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01815E0000000100000000000000010101000123456789ABCDEF123456787B0000000C000C000100010020A1070020A10700070000000105312E312E30020756312D6D696E69030A0120A107000220A107002005010101E803220C01020201000850040320010023030107011F9E",
+          "bin": "bin/bad_table_prefix_3__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "profile_table": "reject",
+        "reason": "truncated_prefix",
+        "legacy_capabilities_usable": true
+      }
+    },
+    {
+      "id": "bad_table_entry_len",
+      "kind": "malformed_info",
+      "role": 1,
+      "description_zh": "count=6 但 7 条记录：长度不是 4+16*count，主机须拒绝。",
+      "description_en": "count=6 but 7 entries: length is not 4+16*count; host must reject.",
+      "prelude": [],
+      "request": null,
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A0181CF0000000100000000000000010101000123456789ABCDEF123456787B0000000C000C000100010020A1070020A10700070000000105312E312E30020756312D6D696E69030A0120A107000220A107002005010101E803220C0102020100085004032001002374010601000102200410270000B0F9000038C7000002020A04A8610000D04D000038C700000302080450C30000303E000038C7000004020504A0860100C026000038C700000502040448E80100F01E000038C700000602020490D00300500F000038C700000702010020A107008007000038C7000072FC",
+          "bin": "bin/bad_table_entry_len__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "profile_table": "reject",
+        "reason": "entry_length_mismatch",
+        "legacy_capabilities_usable": true
+      }
+    },
+    {
+      "id": "bad_table_version_zero",
+      "kind": "malformed_info",
+      "role": 1,
+      "description_zh": "表版本为 0（要求非零）：主机不得使用该档表。",
+      "description_en": "Table version 0 (must be nonzero): host must not use the table.",
+      "prelude": [],
+      "request": null,
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A0181CF0000000100000000000000010101000123456789ABCDEF123456787B0000000C000C000100010020A1070020A10700070000000105312E312E30020756312D6D696E69030A0120A107000220A107002005010101E803220C0102020100085004032001002374010700000102200410270000B0F9000038C7000002020A04A8610000D04D000038C700000302080450C30000303E000038C7000004020504A0860100C026000038C700000502040448E80100F01E000038C700000602020490D00300500F000038C700000702010020A107008007000038C7000069A3",
+          "bin": "bin/bad_table_version_zero__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "profile_table": "reject",
+        "reason": "zero_table_version",
+        "legacy_capabilities_usable": true
+      }
+    },
+    {
+      "id": "bad_table_duplicate_id",
+      "kind": "malformed_info",
+      "role": 1,
+      "description_zh": "档表重复 ID=1：主机须拒绝，不得取第一条/最后一条。",
+      "description_en": "Duplicate profile ID=1: host must reject, never pick first/last.",
+      "prelude": [],
+      "request": null,
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A0181CF0000000100000000000000010101000123456789ABCDEF123456787B0000000C000C000100010020A1070020A10700070000000105312E312E30020756312D6D696E69030A0120A107000220A107002005010101E803220C0102020100085004032001002374010701000102200410270000B0F9000038C7000001020A04A8610000D04D000038C700000302080450C30000303E000038C7000004020504A0860100C026000038C700000502040448E80100F01E000038C700000602020490D00300500F000038C700000702010020A107008007000038C700009D1B",
+          "bin": "bin/bad_table_duplicate_id__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "profile_table": "reject",
+        "reason": "duplicate_profile_id",
+        "legacy_capabilities_usable": true
+      }
+    },
+    {
+      "id": "bad_table_unknown_mode",
+      "kind": "malformed_info",
+      "role": 1,
+      "description_zh": "模式 5 未定义：主机须拒绝该档表/不得解锁模式。",
+      "description_en": "Undefined mode 5: host must reject the table and never unlock a mode.",
+      "prelude": [],
+      "request": null,
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A0181CF0000000100000000000000010101000123456789ABCDEF123456787B0000000C000C000100010020A1070020A10700070000000105312E312E30020756312D6D696E69030A0120A107000220A107002005010101E803220C0102020100085004032001002374010701000105200410270000B0F9000038C7000002020A04A8610000D04D000038C700000302080450C30000303E000038C7000004020504A0860100C026000038C700000502040448E80100F01E000038C700000602020490D00300500F000038C700000702010020A107008007000038C70000D7CF",
+          "bin": "bin/bad_table_unknown_mode__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "profile_table": "reject",
+        "reason": "unknown_mode",
+        "legacy_capabilities_usable": true
+      }
+    },
+    {
+      "id": "bad_table_unknown_flags",
+      "kind": "malformed_info",
+      "role": 1,
+      "description_zh": "特性位 bit3 非 0（保留位）：主机须拒绝。",
+      "description_en": "Feature bit 3 set (reserved): host must reject.",
+      "prelude": [],
+      "request": null,
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A0181CF0000000100000000000000010101000123456789ABCDEF123456787B0000000C000C000100010020A1070020A10700070000000105312E312E30020756312D6D696E69030A0120A107000220A107002005010101E803220C0102020100085004032001002374010701000102200C10270000B0F9000038C7000002020A04A8610000D04D000038C700000302080450C30000303E000038C7000004020504A0860100C026000038C700000502040448E80100F01E000038C700000602020490D00300500F000038C700000702010020A107008007000038C70000452C",
+          "bin": "bin/bad_table_unknown_flags__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "profile_table": "reject",
+        "reason": "unknown_feature_bits",
+        "legacy_capabilities_usable": true
+      }
+    },
+    {
+      "id": "bad_table_zero_mhz",
+      "kind": "malformed_info",
+      "role": 1,
+      "description_zh": "实际 mHz=0：主机不得除以零或启用该档。",
+      "description_en": "actual_mhz=0: host must not divide by zero or enable the profile.",
+      "prelude": [],
+      "request": null,
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A0181CF0000000100000000000000010101000123456789ABCDEF123456787B0000000C000C000100010020A1070020A10700070000000105312E312E30020756312D6D696E69030A0120A107000220A107002005010101E803220C0102020100085004032001002374010701000102200400000000B0F9000038C7000002020A04A8610000D04D000038C700000302080450C30000303E000038C7000004020504A0860100C026000038C700000502040448E80100F01E000038C700000602020490D00300500F000038C700000702010020A107008007000038C700005A12",
+          "bin": "bin/bad_table_zero_mhz__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "profile_table": "reject",
+        "reason": "zero_actual_mhz",
+        "legacy_capabilities_usable": true
+      }
+    },
+    {
+      "id": "bad_table_zero_n",
+      "kind": "malformed_info",
+      "role": 1,
+      "description_zh": "N=0：主机须拒绝（不能按 0 帧聚合）。",
+      "description_en": "N=0: host must reject (cannot aggregate zero frames).",
+      "prelude": [],
+      "request": null,
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A0181CF0000000100000000000000010101000123456789ABCDEF123456787B0000000C000C000100010020A1070020A10700070000000105312E312E30020756312D6D696E69030A0120A107000220A107002005010101E803220C0102020100085004032001002374010701000102000410270000B0F9000038C7000002020A04A8610000D04D000038C700000302080450C30000303E000038C7000004020504A0860100C026000038C700000502040448E80100F01E000038C700000602020490D00300500F000038C700000702010020A107008007000038C70000A22F",
+          "bin": "bin/bad_table_zero_n__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "profile_table": "reject",
+        "reason": "zero_n",
+        "legacy_capabilities_usable": true
+      }
+    },
+    {
+      "id": "bad_table_span_beyond_period",
+      "kind": "malformed_info",
+      "role": 1,
+      "description_zh": "捕获跨度 100001us 超过报告周期 100000us：主机须拒绝。",
+      "description_en": "Capture span 100001us exceeds report period 100000us: host must reject.",
+      "prelude": [],
+      "request": null,
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A0181CF0000000100000000000000010101000123456789ABCDEF123456787B0000000C000C000100010020A1070020A10700070000000105312E312E30020756312D6D696E69030A0120A107000220A107002005010101E803220C0102020100085004032001002374010701000102200410270000A186010038C7000002020A04A8610000D04D000038C700000302080450C30000303E000038C7000004020504A0860100C026000038C700000502040448E80100F01E000038C700000602020490D00300500F000038C700000702010020A107008007000038C70000F6BC",
+          "bin": "bin/bad_table_span_beyond_period__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "profile_table": "reject",
+        "reason": "span_exceeds_period",
+        "legacy_capabilities_usable": true
+      }
+    },
+    {
+      "id": "bad_table_span_zero",
+      "kind": "malformed_info",
+      "role": 1,
+      "description_zh": "捕获跨度 0：主机须拒绝。",
+      "description_en": "Capture span 0: host must reject.",
+      "prelude": [],
+      "request": null,
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A0181CF0000000100000000000000010101000123456789ABCDEF123456787B0000000C000C000100010020A1070020A10700070000000105312E312E30020756312D6D696E69030A0120A107000220A107002005010101E803220C01020201000850040320010023740107010001022004102700000000000038C7000002020A04A8610000D04D000038C700000302080450C30000303E000038C7000004020504A0860100C026000038C700000502040448E80100F01E000038C700000602020490D00300500F000038C700000702010020A107008007000038C70000A10E",
+          "bin": "bin/bad_table_span_zero__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "profile_table": "reject",
+        "reason": "zero_span",
+        "legacy_capabilities_usable": true
+      }
+    },
+    {
+      "id": "bad_table_f_without_experimental_flag",
+      "kind": "malformed_info",
+      "role": 1,
+      "description_zh": "F(8) 存在但缺少实验标志 bit1：主机须拒绝/不启用，不得当成正式档。",
+      "description_en": "F(8) present without experimental bit1: host must reject/not enable; never treat as a production profile.",
+      "prelude": [],
+      "request": null,
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A0181EF0000000100000000000000010101000123456789ABCDEF123456787B0000000C000C0001000100CCA01C00CCA01C00070000000105312E312E30020756312D6D696E69030A0120A107000220A107002005010101E803220C0102020100085004032001002394010901000102200410270000B0F9000038C7000002020A04A8610000D04D000038C700000302080450C30000303E000038C7000004020504A0860100C026000038C700000502040448E80100F01E000038C700000602020490D00300500F000038C700000702010020A107008007000038C7000008030100F9E20E00D8030000B036000009040103CCA01C00EC010000B036000044F6",
+          "bin": "bin/bad_table_f_without_experimental_flag__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "profile_table": "reject",
+        "reason": "experimental_profile_missing_flag",
+        "legacy_capabilities_usable": true
+      }
+    },
+    {
+      "id": "bad_table_u_without_experimental_flag",
+      "kind": "malformed_info",
+      "role": 1,
+      "description_zh": "U(9) 存在但缺少实验标志 bit1：主机须拒绝/不启用。",
+      "description_en": "U(9) present without experimental bit1: host must reject/not enable.",
+      "prelude": [],
+      "request": null,
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A0181EF0000000100000000000000010101000123456789ABCDEF123456787B0000000C000C0001000100CCA01C00CCA01C00070000000105312E312E30020756312D6D696E69030A0120A107000220A107002005010101E803220C0102020100085004032001002394010901000102200410270000B0F9000038C7000002020A04A8610000D04D000038C700000302080450C30000303E000038C7000004020504A0860100C026000038C700000502040448E80100F01E000038C700000602020490D00300500F000038C700000702010020A107008007000038C7000008030102F9E20E00D8030000B036000009040101CCA01C00EC010000B03600006F8D",
+          "bin": "bin/bad_table_u_without_experimental_flag__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "profile_table": "reject",
+        "reason": "experimental_profile_missing_flag",
+        "legacy_capabilities_usable": true
+      }
+    },
+    {
+      "id": "bad_table_uart_lists_f_u",
+      "kind": "malformed_info",
+      "role": 2,
+      "description_zh": "UART 的档表含 P2 扩展/F(U)：超出该端口能力；主机不得在 UART 启用 F/U，应拒绝或仅保留合法项。",
+      "description_en": "UART table lists F/U: beyond port capability; host must not enable F/U on UART (reject or keep only legal entries).",
+      "prelude": [],
+      "request": null,
+      "responses": [
+        {
+          "role": 2,
+          "is_data": 0,
+          "hex": "A55A0181EF0000000100000000000000010201000123456789ABCDEF123456787B0000000C000C0001000100CCA01C0010270000030000000105312E312E30020756312D6D696E69030A011027000002102700002005010101E803220C0102020100085004032001002394010901000102200410270000B0F9000038C7000002020A04A8610000D04D000038C700000302080450C30000303E000038C7000004020504A0860100C026000038C700000502040448E80100F01E000038C700000602020490D00300500F000038C700000702010020A107008007000038C7000008030102F9E20E00D8030000B036000009040103CCA01C00EC010000B03600008D24",
+          "bin": "bin/bad_table_uart_lists_f_u__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "profile_table": "reject_or_filter_port_capabilities",
+        "reason": "F_U_not_allowed_on_uart",
+        "must_not_enable_on_uart": [
+          "F",
+          "U"
+        ]
+      }
+    },
+    {
+      "id": "profile_table_empty_count0",
+      "kind": "malformed_info",
+      "role": 1,
+      "description_zh": "档表 count=0（结构合法，无可用连续档）：主机保留旧 B/P2 自定义能力，不启用精度档。",
+      "description_en": "Profile table count=0 (structurally valid, no continuous profiles): host keeps legacy B/P2 custom capability and enables no precision profile.",
+      "prelude": [],
+      "request": null,
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01815F0000000100000000000000010101000123456789ABCDEF123456787B0000000C000C000100010020A1070020A10700070000000105312E312E30020756312D6D696E69030A0120A107000220A107002005010101E803220C010202010008500403200100230401000100FFCD",
+          "bin": "bin/profile_table_empty_count0__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "profile_table": "empty",
+        "legacy_capabilities_usable": true,
+        "new_commands_allowed": false
+      }
+    },
+    {
+      "id": "ceiling_info_usb_cap_100hz",
+      "kind": "info",
+      "role": 1,
+      "description_zh": "降额：USB 有效上限 100 Hz（max_acq=端口=100000 mHz）。INFO 头 max_port 收缩到 100000，旧 tag3 {1,2}=100000，TLV0x23 仅公告档 1..4（5..7 超限消失）。",
+      "description_en": "De-rated: USB effective ceiling 100 Hz (max_acq=port=100000 mHz). INFO header max_port shrinks to 100000, legacy tag3 {1,2}=100000, TLV0x23 announces only profiles 1..4 (5..7 vanish above the ceiling).",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "CEIL 100000 100000 10000",
+          "responses": [],
+          "events": [
+            "EV CEIL max_acq=100000 usb=100000 uart=10000 eff_usb=100000 eff_uart=10000"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 100,
+        "hex": "A55A0101000000000100000000000000577B",
+        "bin": "bin/ceiling_info_usb_cap_100hz__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01819F0000000100000064000000010101000123456789ABCDEF123456787B0000000C000C0001000100A0860100A0860100070000000105312E312E30020756312D6D696E69030A01A086010002A08601002005010101E803220C0102020100085004032001002344010401000102200410270000B0F9000038C7000002020A04A8610000D04D000038C700000302080450C30000303E000038C7000004020504A0860100C026000038C70000CB1A",
+          "bin": "bin/ceiling_info_usb_cap_100hz__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "info": {
+          "application_version": "1.1.0",
+          "role": 1,
+          "target": 2,
+          "max_acq_mhz": 100000,
+          "max_port_mhz": 100000,
+          "caps": 7,
+          "mode_table": {
+            "1": 100000,
+            "2": 100000
+          },
+          "profiles_count": 4,
+          "profile_ids": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "experimental_ids": []
+        },
+        "effective_max_mhz": {
+          "usb": 100000,
+          "uart": 10000
+        }
+      }
+    },
+    {
+      "id": "ceiling_info_usb_acq_below_port",
+      "kind": "info",
+      "role": 1,
+      "description_zh": "max_acq=100000 低于 USB 端口上限 500000：有效上限取小者 100000；头 max_acq=100000、max_port 钳制为 100000，公告与上一用例一致。",
+      "description_en": "max_acq=100000 below USB port limit 500000: effective ceiling is the smaller 100000; header max_acq=100000 and max_port clamped to 100000; announcements match the previous case.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "CEIL 100000 500000 10000",
+          "responses": [],
+          "events": [
+            "EV CEIL max_acq=100000 usb=500000 uart=10000 eff_usb=100000 eff_uart=10000"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 100,
+        "hex": "A55A0101000000000100000000000000577B",
+        "bin": "bin/ceiling_info_usb_acq_below_port__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01819F0000000100000064000000010101000123456789ABCDEF123456787B0000000C000C0001000100A0860100A0860100070000000105312E312E30020756312D6D696E69030A01A086010002A08601002005010101E803220C0102020100085004032001002344010401000102200410270000B0F9000038C7000002020A04A8610000D04D000038C700000302080450C30000303E000038C7000004020504A0860100C026000038C70000CB1A",
+          "bin": "bin/ceiling_info_usb_acq_below_port__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "info": {
+          "role": 1,
+          "max_acq_mhz": 100000,
+          "max_port_mhz": 100000,
+          "mode_table": {
+            "1": 100000,
+            "2": 100000
+          },
+          "profiles_count": 4,
+          "profile_ids": [
+            1,
+            2,
+            3,
+            4
+          ]
+        },
+        "effective_max_mhz": {
+          "usb": 100000,
+          "uart": 10000
+        }
+      }
+    },
+    {
+      "id": "ceiling_info_uart_port_5000",
+      "kind": "info",
+      "role": 2,
+      "description_zh": "UART 端口上限降到 5000 mHz：max_acq 仍 500000，但有效上限=5000；头 max_port=5000、tag3 {1,2}=5000；档 1（10000）超限，TLV0x23 缩为空表 count=0。",
+      "description_en": "UART port limit lowered to 5000 mHz: max_acq stays 500000 but the effective ceiling is 5000; header max_port=5000, tag3 {1,2}=5000; profile 1 (10000) is above it, so TLV0x23 shrinks to the valid empty table count=0.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "CEIL 500000 500000 5000",
+          "responses": [],
+          "events": [
+            "EV CEIL max_acq=500000 usb=500000 uart=5000 eff_usb=500000 eff_uart=5000"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 2,
+        "seq": 1,
+        "now": 100,
+        "hex": "A55A0101000000000100000000000000577B",
+        "bin": "bin/ceiling_info_uart_port_5000__req.bin"
+      },
+      "responses": [
+        {
+          "role": 2,
+          "is_data": 0,
+          "hex": "A55A01815F0000000100000064000000010201000123456789ABCDEF123456787B0000000C000C000100010020A1070088130000030000000105312E312E30020756312D6D696E69030A018813000002881300002005010101E803220C010202010008500403200100230401000100CD8B",
+          "bin": "bin/ceiling_info_uart_port_5000__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "info": {
+          "role": 2,
+          "max_acq_mhz": 500000,
+          "max_port_mhz": 5000,
+          "caps": 3,
+          "mode_table": {
+            "1": 5000,
+            "2": 5000
+          },
+          "profiles_count": 0,
+          "profile_ids": [],
+          "experimental_ids": []
+        },
+        "effective_max_mhz": {
+          "usb": 500000,
+          "uart": 5000
+        },
+        "legacy_capabilities_usable": true
+      }
+    },
+    {
+      "id": "ceiling_info_uart_acq_5000",
+      "kind": "info",
+      "role": 2,
+      "description_zh": "UART 的 max_acq=5000 低于端口上限 10000：有效上限取 5000；头 max_acq=max_port=5000，tag3 {1,2}=5000，档表空。",
+      "description_en": "UART max_acq=5000 below port limit 10000: effective ceiling is 5000; header max_acq=max_port=5000, tag3 {1,2}=5000, profile table empty.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "CEIL 5000 500000 10000",
+          "responses": [],
+          "events": [
+            "EV CEIL max_acq=5000 usb=500000 uart=10000 eff_usb=5000 eff_uart=5000"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 2,
+        "seq": 1,
+        "now": 100,
+        "hex": "A55A0101000000000100000000000000577B",
+        "bin": "bin/ceiling_info_uart_acq_5000__req.bin"
+      },
+      "responses": [
+        {
+          "role": 2,
+          "is_data": 0,
+          "hex": "A55A01815F0000000100000064000000010201000123456789ABCDEF123456787B0000000C000C00010001008813000088130000030000000105312E312E30020756312D6D696E69030A018813000002881300002005010101E803220C0102020100085004032001002304010001003B27",
+          "bin": "bin/ceiling_info_uart_acq_5000__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "info": {
+          "role": 2,
+          "max_acq_mhz": 5000,
+          "max_port_mhz": 5000,
+          "mode_table": {
+            "1": 5000,
+            "2": 5000
+          },
+          "profiles_count": 0,
+          "profile_ids": []
+        },
+        "effective_max_mhz": {
+          "usb": 5000,
+          "uart": 5000
+        }
+      }
+    },
+    {
+      "id": "ceiling_info_experimental_cap_500k",
+      "kind": "info",
+      "role": 1,
+      "description_zh": "实验构建 + CEIL 500000：F(8)/U(9) 超过有效上限 500000，TLV0x23 回到档 1..7（实验档不公告）；tag3 仍 {1,2}=500000。",
+      "description_en": "Experimental build + CEIL 500000: F(8)/U(9) exceed the 500000 effective ceiling, so TLV0x23 returns to profiles 1..7 (no experimental profiles announced); tag3 stays {1,2}=500000.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 1",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=1"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "CEIL 500000 500000 10000",
+          "responses": [],
+          "events": [
+            "EV CEIL max_acq=500000 usb=500000 uart=10000 eff_usb=500000 eff_uart=10000"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 100,
+        "hex": "A55A0101000000000100000000000000577B",
+        "bin": "bin/ceiling_info_experimental_cap_500k__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A0181CF0000000100000064000000010101000123456789ABCDEF123456787B0000000C000C000100010020A1070020A10700070000000105312E312E30020756312D6D696E69030A0120A107000220A107002005010101E803220C0102020100085004032001002374010701000102200410270000B0F9000038C7000002020A04A8610000D04D000038C700000302080450C30000303E000038C7000004020504A0860100C026000038C700000502040448E80100F01E000038C700000602020490D00300500F000038C700000702010020A107008007000038C700004CD0",
+          "bin": "bin/ceiling_info_experimental_cap_500k__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "info": {
+          "role": 1,
+          "max_acq_mhz": 500000,
+          "max_port_mhz": 500000,
+          "mode_table": {
+            "1": 500000,
+            "2": 500000
+          },
+          "profiles_count": 7,
+          "profile_ids": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "experimental_ids": []
+        },
+        "effective_max_mhz": {
+          "usb": 500000,
+          "uart": 10000
+        }
+      }
+    },
+    {
+      "id": "ceiling_info_restore_default",
+      "kind": "info",
+      "role": 1,
+      "description_zh": "恢复默认：CEIL 降额后重新 CFG 默认配置，USB 有效上限/公告/档表立即恢复为 500000 与档 1..7，原 ID 行为不变。",
+      "description_en": "Restore default: after CEIL de-rating, re-applying the default CFG immediately restores USB ceiling/announcements/table to 500000 and profiles 1..7; original IDs behave unchanged.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "CEIL 100000 100000 10000",
+          "responses": [],
+          "events": [
+            "EV CEIL max_acq=100000 usb=100000 uart=10000 eff_usb=100000 eff_uart=10000"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 100,
+        "hex": "A55A0101000000000100000000000000577B",
+        "bin": "bin/ceiling_info_restore_default__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A0181CF0000000100000064000000010101000123456789ABCDEF123456787B0000000C000C000100010020A1070020A10700070000000105312E312E30020756312D6D696E69030A0120A107000220A107002005010101E803220C0102020100085004032001002374010701000102200410270000B0F9000038C7000002020A04A8610000D04D000038C700000302080450C30000303E000038C7000004020504A0860100C026000038C700000502040448E80100F01E000038C700000602020490D00300500F000038C700000702010020A107008007000038C700004CD0",
+          "bin": "bin/ceiling_info_restore_default__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "info": {
+          "role": 1,
+          "max_acq_mhz": 500000,
+          "max_port_mhz": 500000,
+          "mode_table": {
+            "1": 500000,
+            "2": 500000
+          },
+          "profiles_count": 7,
+          "profile_ids": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "experimental_ids": []
+        }
+      }
+    },
+    {
+      "id": "ceiling_start_profile_over_limit_rate_limited",
+      "kind": "start_profile",
+      "role": 1,
+      "description_zh": "降额到 100 Hz 后请求静态表中该口本可公告但超限的档 7（500 Hz，正确 mHz）：RATE_LIMIT(3)，不 prepare、不启动、sid=0。",
+      "description_en": "After de-rating to 100 Hz, requesting profile 7 (500 Hz, correct mHz) which the static table could offer on this port but is above the ceiling: RATE_LIMIT(3), no prepare/start, sid=0.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "CEIL 100000 100000 10000",
+          "responses": [],
+          "events": [
+            "EV CEIL max_acq=100000 usb=100000 uart=10000 eff_usb=100000 eff_uart=10000"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 1000,
+        "hex": "A55A01080C00000001000000000000007B0000000100070020A10700D1AF",
+        "bin": "bin/ceiling_start_profile_over_limit_rate_limited__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01800800000001000000E803000008030000000000009877",
+          "bin": "bin/ceiling_start_profile_over_limit_rate_limited__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "ack": {
+          "request_type": 8,
+          "result": 3,
+          "header_sid": 0,
+          "actual_mhz": 0
+        },
+        "events": [],
+        "state": {
+          "state": 0,
+          "owner": 0,
+          "sid": 0,
+          "fault": 0
+        },
+        "effective_max_mhz": 100000
+      }
+    },
+    {
+      "id": "ceiling_start_profile_over_limit_wrong_mhz_rate_limited",
+      "kind": "start_profile",
+      "role": 1,
+      "description_zh": "超限档 7 即使请求 mHz 错误（499999）：先判有效上限，返回 RATE_LIMIT(3) 而非 BAD_ARGUMENT；仍无副作用。",
+      "description_en": "For over-ceiling profile 7 even with a wrong requested mHz (499999), the ceiling is checked first and returns RATE_LIMIT(3), not BAD_ARGUMENT; still no side effect.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "CEIL 100000 100000 10000",
+          "responses": [],
+          "events": [
+            "EV CEIL max_acq=100000 usb=100000 uart=10000 eff_usb=100000 eff_uart=10000"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 1000,
+        "hex": "A55A01080C00000001000000000000007B000000010007001FA10700D657",
+        "bin": "bin/ceiling_start_profile_over_limit_wrong_mhz_rate_limited__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01800800000001000000E803000008030000000000009877",
+          "bin": "bin/ceiling_start_profile_over_limit_wrong_mhz_rate_limited__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "ack": {
+          "request_type": 8,
+          "result": 3,
+          "header_sid": 0,
+          "actual_mhz": 0
+        },
+        "events": []
+      }
+    },
+    {
+      "id": "ceiling_start_profile_within_limit_ok",
+      "kind": "start_profile",
+      "role": 1,
+      "description_zh": "降额到 100 Hz 后档 4（100 Hz×5）仍在有效上限内且已公告：正常启动，ACK=0、sid=9、actual=100000，prepare/start 各一次。",
+      "description_en": "After de-rating to 100 Hz, profile 4 (100 Hz x5) is still within the ceiling and announced: normal start, ACK=0, sid=9, actual=100000, one prepare and one start.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "CEIL 100000 100000 10000",
+          "responses": [],
+          "events": [
+            "EV CEIL max_acq=100000 usb=100000 uart=10000 eff_usb=100000 eff_uart=10000"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 1000,
+        "hex": "A55A01080C00000001000000000000007B00000001000400A0860100F915",
+        "bin": "bin/ceiling_start_profile_within_limit_ok__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01800800090001000000E803000008000000A0860100F9FE",
+          "bin": "bin/ceiling_start_profile_within_limit_ok__resp0.bin"
+        }
+      ],
+      "events": [
+        "EV PROFILE_PREPARE role=1 id=4 sid=9",
+        "EV PROFILE_START role=1 id=4 sid=9"
+      ],
+      "expect": {
+        "ack": {
+          "request_type": 8,
+          "result": 0,
+          "header_sid": 9,
+          "actual_mhz": 100000
+        },
+        "events": [
+          "PROFILE_PREPARE role=1 id=4 sid=9",
+          "PROFILE_START role=1 id=4 sid=9"
+        ],
+        "state": {
+          "owner": 1,
+          "sid": 9,
+          "profile_id": 4,
+          "n": 5,
+          "mode": 2,
+          "actual_mhz": 100000
+        }
+      }
+    },
+    {
+      "id": "ceiling_start_profile_uart_limit_5000_rate_limited",
+      "kind": "start_profile",
+      "role": 2,
+      "description_zh": "UART 有效上限降到 5000 mHz：档 1（10000 mHz）虽角色可公告但超限，START_PROFILE -> RATE_LIMIT(3)，不启动。",
+      "description_en": "UART effective ceiling lowered to 5000 mHz: profile 1 (10000 mHz) is role-offered but above the ceiling, so START_PROFILE -> RATE_LIMIT(3), never starts.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "CEIL 500000 500000 5000",
+          "responses": [],
+          "events": [
+            "EV CEIL max_acq=500000 usb=500000 uart=5000 eff_usb=500000 eff_uart=5000"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 2,
+        "seq": 1,
+        "now": 1000,
+        "hex": "A55A01080C00000001000000000000007B0000000100010010270000B41E",
+        "bin": "bin/ceiling_start_profile_uart_limit_5000_rate_limited__req.bin"
+      },
+      "responses": [
+        {
+          "role": 2,
+          "is_data": 0,
+          "hex": "A55A01800800000001000000E803000008030000000000009877",
+          "bin": "bin/ceiling_start_profile_uart_limit_5000_rate_limited__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "ack": {
+          "request_type": 8,
+          "result": 3,
+          "header_sid": 0,
+          "actual_mhz": 0
+        },
+        "events": []
+      }
+    },
+    {
+      "id": "ceiling_status_after_rejected_start",
+      "kind": "ceiling_status",
+      "role": 1,
+      "description_zh": "RATE_LIMIT 拒绝后 GET_STATUS：state=0 IDLE、owner=0、fault=0、sid=0；拒绝没有任何副作用。",
+      "description_en": "GET_STATUS after a RATE_LIMIT rejection: state=0 IDLE, owner=0, fault=0, sid=0; the rejection has no side effect.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "CEIL 100000 100000 10000",
+          "responses": [],
+          "events": [
+            "EV CEIL max_acq=100000 usb=100000 uart=10000 eff_usb=100000 eff_uart=10000"
+          ]
+        },
+        {
+          "op": "rx",
+          "role": 1,
+          "seq": 1,
+          "now": 1000,
+          "hex": "A55A01080C00000001000000000000007B0000000100070020A10700D1AF",
+          "responses": [
+            {
+              "role": 1,
+              "is_data": 0,
+              "hex": "A55A01800800000001000000E803000008030000000000009877"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 2,
+        "now": 2000,
+        "hex": "A55A01050000000002000000000000008FB6",
+        "bin": "bin/ceiling_status_after_rejected_start__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01852400000002000000D00700007B000000000000000000000000000000000000000000000000000000000000000000000072E0",
+          "bin": "bin/ceiling_status_after_rejected_start__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "status": {
+          "state": 0,
+          "owner": 0,
+          "mode": 0,
+          "fault": 0,
+          "actual_mhz": 0
+        },
+        "header_sid": 0
+      }
+    },
+    {
+      "id": "ceiling_legacy_start_over_limit_rate_limited",
+      "kind": "legacy_start",
+      "role": 1,
+      "description_zh": "降额到 100 Hz 后旧 START 0x02 请求 500 Hz（mode=2 连续）：RATE_LIMIT(3)，不触发扫描、sid=0。",
+      "description_en": "After de-rating to 100 Hz, legacy START 0x02 requesting 500 Hz (mode=2 continuous): RATE_LIMIT(3), no scan start, sid=0.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "CEIL 100000 100000 10000",
+          "responses": [],
+          "events": [
+            "EV CEIL max_acq=100000 usb=100000 uart=10000 eff_usb=100000 eff_uart=10000"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 1000,
+        "hex": "A55A01020C00000001000000000000007B0000000200010020A10700CF6C",
+        "bin": "bin/ceiling_legacy_start_over_limit_rate_limited__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01800800000001000000E80300000203000000000000E4E6",
+          "bin": "bin/ceiling_legacy_start_over_limit_rate_limited__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "ack": {
+          "request_type": 2,
+          "result": 3,
+          "header_sid": 0,
+          "actual_mhz": 0
+        },
+        "events": []
+      }
+    },
+    {
+      "id": "ceiling_legacy_start_within_limit_ok",
+      "kind": "legacy_start",
+      "role": 1,
+      "description_zh": "降额到 100 Hz 后旧 START 100 Hz（mode=2 连续，mHz=100000）：合法，ACK=0、sid=9、actual=100000、ticks=125，触发 SCAN_START。",
+      "description_en": "After de-rating to 100 Hz, legacy START 100 Hz (mode=2 continuous, mHz=100000): valid, ACK=0, sid=9, actual=100000, ticks=125, and SCAN_START fires.",
+      "prelude": [
+        {
+          "op": "cmd",
+          "line": "CFG 2 2 1 2048 1104 8195 1 0",
+          "responses": [],
+          "events": [
+            "EV CFG target=2 observed=2 status=1 flash=2048 dev=0x0450 rev=0x2003 layout=1 experimental=0"
+          ]
+        },
+        {
+          "op": "cmd",
+          "line": "CEIL 100000 100000 10000",
+          "responses": [],
+          "events": [
+            "EV CEIL max_acq=100000 usb=100000 uart=10000 eff_usb=100000 eff_uart=10000"
+          ]
+        }
+      ],
+      "request": {
+        "op": "rx",
+        "role": 1,
+        "seq": 1,
+        "now": 1000,
+        "hex": "A55A01020C00000001000000000000007B00000002000100A08601000718",
+        "bin": "bin/ceiling_legacy_start_within_limit_ok__req.bin"
+      },
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A01800800090001000000E803000002000000A0860100856F",
+          "bin": "bin/ceiling_legacy_start_within_limit_ok__resp0.bin"
+        }
+      ],
+      "events": [
+        "EV SCAN_START role=1 mode=2 ticks=125 actual=100000 single=0 sid=9"
+      ],
+      "expect": {
+        "ack": {
+          "request_type": 2,
+          "result": 0,
+          "header_sid": 9,
+          "actual_mhz": 100000
+        },
+        "events": [
+          "SCAN_START role=1 mode=2 ticks=125 actual=100000 single=0 sid=9"
+        ]
+      }
+    },
+    {
+      "id": "span_rule_legal_id4_9920us_100hz",
+      "kind": "span_rule",
+      "role": 1,
+      "description_zh": "span 合法：默认表中档 4（100 Hz=100000 mHz）跨度 9920 µs；64 位乘积 992,000,000 ≤ 1,000,000,000（9920<10000 µs 周期），主机必须接受该档表。",
+      "description_en": "Legal span: default table profile 4 (100 Hz=100000 mHz) span 9920 us; 64-bit product 992,000,000 <= 1,000,000,000 (9920 < 10000 us period), so the host must accept the table.",
+      "prelude": [],
+      "request": null,
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A0181CF0000000100000064000000010101000123456789ABCDEF123456787B0000000C000C000100010020A1070020A10700070000000105312E312E30020756312D6D696E69030A0120A107000220A107002005010101E803220C0102020100085004032001002374010701000102200410270000B0F9000038C7000002020A04A8610000D04D000038C700000302080450C30000303E000038C7000004020504A0860100C026000038C700000502040448E80100F01E000038C700000602020490D00300500F000038C700000702010020A107008007000038C700004CD0",
+          "bin": "bin/span_rule_legal_id4_9920us_100hz__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "profile_table": "accept",
+        "span_rule": {
+          "id": 4,
+          "actual_mhz": 100000,
+          "span_us": 9920,
+          "product_u64": 992000000,
+          "verdict": "accept",
+          "relation": "less_than_period"
+        }
+      }
+    },
+    {
+      "id": "span_rule_equal_id4_10000us_100hz",
+      "kind": "span_rule",
+      "role": 1,
+      "description_zh": "span 恰等于周期：档 4 改为 10000 µs @100 Hz；64 位乘积=1,000,000,000 恰好等于 10^9，规则为“超过才拒绝”，因此主机必须接受（等号合法）。",
+      "description_en": "Span exactly one period: profile 4 changed to 10000 us at 100 Hz; the 64-bit product equals 1,000,000,000 exactly. The rule rejects only when greater, so the host must accept equality.",
+      "prelude": [],
+      "request": null,
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A0181CF0000000100000000000000010101000123456789ABCDEF123456787B0000000C000C000100010020A1070020A10700070000000105312E312E30020756312D6D696E69030A0120A107000220A107002005010101E803220C0102020100085004032001002374010701000102200410270000B0F9000038C7000002020A04A8610000D04D000038C700000302080450C30000303E000038C7000004020504A08601001027000038C700000502040448E80100F01E000038C700000602020490D00300500F000038C700000702010020A107008007000038C700001C41",
+          "bin": "bin/span_rule_equal_id4_10000us_100hz__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "profile_table": "accept",
+        "span_rule": {
+          "id": 4,
+          "actual_mhz": 100000,
+          "span_us": 10000,
+          "product_u64": 1000000000,
+          "verdict": "accept",
+          "relation": "equal_to_period"
+        }
+      }
+    },
+    {
+      "id": "span_rule_reject_id4_10001us_100hz",
+      "kind": "span_rule",
+      "role": 1,
+      "description_zh": "span 略超周期：档 4 改为 10001 µs @100 Hz；64 位乘积 1,000,100,000 > 10^9，主机必须拒绝档表并保留旧能力。",
+      "description_en": "Span just over one period: profile 4 changed to 10001 us at 100 Hz; 64-bit product 1,000,100,000 > 10^9, so the host must reject the table and keep legacy capability.",
+      "prelude": [],
+      "request": null,
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A0181CF0000000100000000000000010101000123456789ABCDEF123456787B0000000C000C000100010020A1070020A10700070000000105312E312E30020756312D6D696E69030A0120A107000220A107002005010101E803220C0102020100085004032001002374010701000102200410270000B0F9000038C7000002020A04A8610000D04D000038C700000302080450C30000303E000038C7000004020504A08601001127000038C700000502040448E80100F01E000038C700000602020490D00300500F000038C700000702010020A107008007000038C70000DB00",
+          "bin": "bin/span_rule_reject_id4_10001us_100hz__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "profile_table": "reject",
+        "reason": "span_exceeds_period",
+        "legacy_capabilities_usable": true,
+        "span_rule": {
+          "id": 4,
+          "actual_mhz": 100000,
+          "span_us": 10001,
+          "product_u64": 1000100000,
+          "verdict": "reject",
+          "relation": "greater_than_period"
+        }
+      }
+    },
+    {
+      "id": "span_rule_reject_u64_overflow_42950us",
+      "kind": "span_rule",
+      "role": 1,
+      "description_zh": "64 位溢出（常规 mHz）：档 4 改为 42950 µs @100 Hz；真乘积 4,295,000,000 > 10^9，而 32 位乘法回绕为 32,704 会误放行；主机必须以 64 位判定拒绝。",
+      "description_en": "64-bit overflow with normal mHz: profile 4 changed to 42950 us at 100 Hz; true product 4,295,000,000 > 10^9 while 32-bit multiplication wraps to 32,704 and would wrongly pass; the host must reject using 64-bit math.",
+      "prelude": [],
+      "request": null,
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A0181CF0000000100000000000000010101000123456789ABCDEF123456787B0000000C000C000100010020A1070020A10700070000000105312E312E30020756312D6D696E69030A0120A107000220A107002005010101E803220C0102020100085004032001002374010701000102200410270000B0F9000038C7000002020A04A8610000D04D000038C700000302080450C30000303E000038C7000004020504A0860100C6A7000038C700000502040448E80100F01E000038C700000602020490D00300500F000038C700000702010020A107008007000038C70000BB85",
+          "bin": "bin/span_rule_reject_u64_overflow_42950us__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "profile_table": "reject",
+        "reason": "span_exceeds_period",
+        "legacy_capabilities_usable": true,
+        "span_rule": {
+          "id": 4,
+          "actual_mhz": 100000,
+          "span_us": 42950,
+          "product_u64": 4295000000,
+          "u32_product": 32704,
+          "verdict": "reject",
+          "relation": "greater_than_period"
+        }
+      }
+    },
+    {
+      "id": "span_rule_reject_u64_overflow_1e9mhz_5us",
+      "kind": "span_rule",
+      "role": 1,
+      "description_zh": "64 位溢出（任务示例）：档 4 改为 actual_mhz=1,000,000,000、span=5 µs；真乘积 5,000,000,000 > 10^9，32 位回绕为 705,032,704 会误放行；主机必须拒绝。",
+      "description_en": "64-bit overflow (assignment example): profile 4 set to actual_mhz=1,000,000,000 and span=5 us; true product 5,000,000,000 > 10^9 while 32-bit wraps to 705,032,704 and would wrongly pass; host must reject.",
+      "prelude": [],
+      "request": null,
+      "responses": [
+        {
+          "role": 1,
+          "is_data": 0,
+          "hex": "A55A0181CF0000000100000000000000010101000123456789ABCDEF123456787B0000000C000C000100010020A1070020A10700070000000105312E312E30020756312D6D696E69030A0120A107000220A107002005010101E803220C0102020100085004032001002374010701000102200410270000B0F9000038C7000002020A04A8610000D04D000038C700000302080450C30000303E000038C700000402050400CA9A3B0500000038C700000502040448E80100F01E000038C700000602020490D00300500F000038C700000702010020A107008007000038C70000D707",
+          "bin": "bin/span_rule_reject_u64_overflow_1e9mhz_5us__resp0.bin"
+        }
+      ],
+      "events": [],
+      "expect": {
+        "profile_table": "reject",
+        "reason": "span_exceeds_period",
+        "legacy_capabilities_usable": true,
+        "span_rule": {
+          "id": 4,
+          "actual_mhz": 1000000000,
+          "span_us": 5,
+          "product_u64": 5000000000,
+          "u32_product": 705032704,
+          "verdict": "reject",
+          "relation": "greater_than_period"
+        }
+      }
+    }
+  ]
+}

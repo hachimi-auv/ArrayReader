@@ -21,9 +21,11 @@
           <span class="metric" data-testid="heatmap-valid">{{ t('heatmap.mapped', { valid: stats.okCount, total: stats.total }) }}</span>
           <span v-if="stats.okCount > 0" class="metric">{{ t('heatmap.peak', { v: formatOhms(stats.max) }) }}</span>
           <span v-if="!isReplayView && liveBoard && (liveBoard.state === 'acquiring' || liveBoard.state === 'single')" class="metric">{{ t('heatmap.effective', { v: liveBoard.effectiveFps.toFixed(1) }) }}</span>
+          <span v-if="!isReplayView && liveBoard && liveBoard.info && acqSummaryText" class="metric" data-testid="heatmap-acq-summary" :data-strategy="liveBoard.strategy" :data-profile-id="profileSummary?.profileId ?? ''" :data-n="profileSummary?.n ?? 0" :data-mhz="profileSummary?.actualMhz ?? 0" :data-mode="profileSummary?.modeName ?? ''">{{ acqSummaryText }}</span>
+          <span v-if="!isReplayView && liveBoard && liveBoard.info && renderStatsText" class="metric" data-testid="heatmap-render-stats" :data-render-fps="Math.round(displaySnapshot.renderFps)" :data-target-hz="Math.round(displaySnapshot.targetHz)" :data-detected-hz="Math.round(displaySnapshot.detectedHz)" :data-skipped="displaySnapshot.skipped">{{ renderStatsText }}</span>
           <span v-if="dropped > 0" class="metric warn" data-testid="heatmap-dropped"><AppIcon name="warning" :size="13" /> {{ t('heatmap.dropped', { n: dropped }) }}</span>
           <span v-if="isReplayView && replay.meta" class="metric">{{ replay.meta.defaultColumns }} {{ t('records.columns') === 'Default wide columns' ? 'cols' : '列' }}</span>
-          <span v-if="liveBoard && isBindingPending(liveBoard) && !isReplayView" class="metric warn" data-testid="heatmap-pending"><AppIcon name="info" :size="13" /> {{ t('wiring.pendingBinding') }}</span>
+          <span v-if="liveBoard && bindingPending && !isReplayView" class="metric warn" data-testid="heatmap-pending"><AppIcon name="info" :size="13" /> {{ t('wiring.pendingBinding') }}</span>
           <span v-if="liveBoard && liveBoard.rawMode && !liveBoard.binding && !isReplayView" class="badge warn" data-testid="heatmap-raw-mode"><AppIcon name="wave" :size="12" /> {{ t('raw.badge', { rows: boardRows, cols: boardCols, points: boardRows * boardCols }) }}</span>
           <span v-if="liveBoard && liveBoard.state === 'session_lost' && !isReplayView" class="badge danger">{{ t('status.sessionLost') }}</span>
           <span v-if="liveBoard && liveBoard.state === 'rejected' && !isReplayView" class="badge danger">{{ t('common.readOnly') }}</span>
@@ -199,16 +201,14 @@
             </div>
             <TrendChart
               v-if="selCell"
-              :frames="trendFrames"
-              :mapping="mapping"
-              :board-row="selCell.br"
-              :board-col="selCell.bc"
-              :board-cols="boardCols"
+              :peaks="trendPeaksRef"
+              :revision="trendRevision"
               :label="selPointLabel"
               :empty-text="t('heatmap.trendNoData')"
+              :cap-hz="trendCapHz"
             />
             <div v-else class="empty-state"><span>{{ t('heatmap.clickCell') }}</span></div>
-            <p class="muted xs mt-8">{{ t('heatmap.trendHint', { n: trendFrames.length }) }}</p>
+            <p class="muted xs mt-8">{{ t('heatmap.trendHint', { n: trendSampleCount }) }}</p>
             <div class="callout info small mt-8"><AppIcon name="info" :size="13" /><span>{{ isReplayView ? t('heatmap.replayFrozen') : t('heatmap.frozen') }}</span></div>
             <button type="button" class="btn w-full mt-10" @click="inspectorTab = 'point'">{{ t('heatmap.trendBack') }}</button>
           </div>
@@ -299,21 +299,37 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+// Display architecture / 显示架构：
+// - The rAF DisplayPipeline is the only per-frame driver: its draw sink paints the canvas synchronously with the
+//   latest frame (one paint per displayed frame) and writes board.displayFrame/stats; Vue text (inspector, toolbar,
+//   legend) is refreshed from a throttled snapshot (~10 Hz), so received frames never force a full Vue tree update.
+// - 显示管线是每帧唯一驱动：draw sink 同步绘制最新帧 canvas（每个显示节拍只画一次）并写 board 显示字段；
+//   Vue 文本（检查器/工具条/图例）约 10Hz 从快照刷新，收帧不会触发整棵 Vue 更新。
+// - No new frame and no interaction/theme/mapping/resize change -> no canvas repaint.
+//   无新帧且无交互/主题/映射/尺寸变化时不重绘 canvas。
+// - Trend uses TrendPeaks fed at full rate by pipeline.subscribePublish (ring backfill), rendered by TrendChart
+//   with coalesced redraws throttled to the effective display cap.
+//   趋势由全速率 publish 订阅（及 ring 回填）喂给 TrendPeaks，TrendChart 合并重绘并节流到有效显示上限。
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import AppIcon from '../components/AppIcon.vue';
 import TrendChart from '../components/TrendChart.vue';
 import { t } from '../i18n';
-import { openPage, settings, toggleInspector } from '../app/ui';
+import { activeWorkbenchThemeId, openPage, settings, toggleInspector } from '../app/ui';
+import { getTheme } from '../app/themes';
 import {
   activeBoard, boards, currentReplayFrame, exitReplay, findRecordingMeta, findRuntime, getDisplayMapping,
-  isBindingPending, mappingStartError, openStopAllDialog, reconnectBoard, replay, seekReplayFrame, setBoardViewMode, setReplaySpeed,
-  setSelectedCell, startAcquisition, startRecording, stepReplay, stopBoard, stopRecording, targetMode,
-  toggleReplayPlay, togglePauseView, validateBoardRate
+  isBindingPending, mappingStartError, openStopAllDialog, profileSummaryForBoard, reconnectBoard, replay, seekReplayFrame,
+  setBoardViewMode, setReplaySpeed, setSelectedCell, startAcquisition, startRecording, stepReplay, stopBoard, stopRecording,
+  targetMode, toggleReplayPlay, togglePauseView, validateBoardRate
 } from '../app/workbench';
-import { decodeResistance, R16_INVALID, type ResistanceQuality } from '../core/protocol';
+import { decodeOhms, decodeResistance, type ResistanceQuality } from '../core/protocol';
 import { estimatePressure, type SensorDevice } from '../core/sensor';
 import { formatDuration, formatOhms, formatOhmsValue } from '../core/util/format';
 import type { FrozenMapping, StoredFrame } from '../app/domain';
+import {
+  TrendPeaks, effectiveDisplayCap, getBoardDisplayPipeline, getDetectedDisplayHz,
+  type DisplayDrawEvent, type DisplayPipeline
+} from '../core/display';
 
 interface GridCell {
   gridRow: number;
@@ -324,6 +340,57 @@ interface GridCell {
   sc: number | null;
   rawCode: number;
   decoded: ReturnType<typeof decodeResistance>;
+}
+interface DecodedFlat {
+  rawCode: number;
+  decoded: ReturnType<typeof decodeResistance>;
+}
+interface StatsResult {
+  okCount: number;
+  badCount: number;
+  total: number;
+  min: number | null;
+  max: number | null;
+  avg: number | null;
+  quality: Record<ResistanceQuality, number>;
+}
+interface DisplayInfoSnapshot {
+  renderFps: number;
+  skipped: number;
+  targetHz: number;
+  detectedHz: number;
+}
+interface UiSnapshot {
+  frame: StoredFrame | null;
+  mapping: FrozenMapping | null;
+  gridCells: Array<GridCell | null>;
+  stats: StatsResult;
+  bindingPending: boolean;
+  dropped: number;
+  bufferCount: number;
+  bufferRange: string;
+  display: DisplayInfoSnapshot;
+}
+interface DrawContext {
+  mapping: FrozenMapping | null;
+  sensorMode: boolean;
+  gridRows: number;
+  gridCols: number;
+  boardRows: number;
+  boardCols: number;
+}
+interface GeometryCache {
+  key: string;
+  cell: number;
+  gap: number;
+  ox: number;
+  oy: number;
+  rows: number;
+  cols: number;
+  colLabels: number[];
+  rowLabels: number[];
+  colStep: number;
+  rowStep: number;
 }
 
 const canvasRef = ref<HTMLCanvasElement | null>(null);
@@ -340,14 +407,62 @@ const replaySel = reactive({ row: 0, col: 0 });
 const hover = reactive({ show: false, x: 0, y: 0, px: 0, py: 0, title: '', lines: [] as string[] });
 const tooltipRef = ref<HTMLElement | null>(null);
 let layout = { cell: 0, gap: 1, ox: 0, oy: 0, dispRows: 0, dispCols: 0, gridRows: 0, gridCols: 0 };
+let geometryCache: GeometryCache | null = null;
 let canvasObserver: ResizeObserver | null = null;
 let raf = 0;
+let paintRequested = false;
+let uiTimer: ReturnType<typeof setInterval> | null = null;
+let lastUiRefreshAt = 0;
+let lastUiSignature = '';
+
+// Non-reactive display frame state: pipeline draw events update this and paint the canvas directly.
+// 非响应式显示帧状态：管线 draw 事件更新它并直接绘制 canvas。
+let drawFrame: StoredFrame | null = null;
+let drawFrameSig = '';
+let attachedBoardId: string | null = null;
+let attachedPipeline: DisplayPipeline<StoredFrame> | null = null;
+let pipelineDrawUnsub: (() => void) | null = null;
+
+// ------------------------------------------------------------------ trend state
+const TREND_BUCKET_MS = 20;
+const TREND_WINDOW_MS = 10000;
+const TREND_MAX_BUCKETS = 3000;
+function newTrendPeaks(): TrendPeaks {
+  return new TrendPeaks({ bucketMs: TREND_BUCKET_MS, windowMs: TREND_WINDOW_MS, maxBuckets: TREND_MAX_BUCKETS });
+}
+const trendPeaksRef = shallowRef<TrendPeaks>(newTrendPeaks());
+const trendRevision = ref(0);
+const trendSampleCount = ref(0);
+let trendMode: 'none' | 'live' | 'replay' = 'none';
+let trendPublishUnsub: (() => void) | null = null;
+let trendDirty = false;
+let trendLastRingIndex: number | null = null;
+let trendCellFlat = -1;
+
+// ------------------------------------------------------------------ derived UI state
+function emptyQuality(): Record<ResistanceQuality, number> {
+  return { ok: 0, reserved: 0, saturated: 0, overrange: 0, invalid: 0 };
+}
+function emptyStats(total = 0): StatsResult {
+  return { okCount: 0, badCount: 0, total, min: null, max: null, avg: null, quality: emptyQuality() };
+}
+const EMPTY_DISPLAY: DisplayInfoSnapshot = { renderFps: 0, skipped: 0, targetHz: 0, detectedHz: 0 };
+const snapshot = shallowRef<UiSnapshot>({
+  frame: null, mapping: null, gridCells: [], stats: emptyStats(), bindingPending: false, dropped: 0, bufferCount: 0, bufferRange: '—', display: { ...EMPTY_DISPLAY }
+});
 
 const isReplayView = computed(() => targetMode.value === 'replay' && replay.active);
 const liveBoard = computed(() => activeBoard.value);
 const dataAvailable = computed(() => isReplayView.value ? Boolean(replay.meta) : Boolean(liveBoard.value));
-const frame = computed<StoredFrame | null>(() => isReplayView.value ? currentReplayFrame.value : (liveBoard.value?.displayFrame ?? liveBoard.value?.latestFrame ?? null));
-const mapping = computed<FrozenMapping | null>(() => isReplayView.value ? (replay.meta?.mapping ?? null) : getDisplayMapping(liveBoard.value));
+const frame = computed<StoredFrame | null>(() => snapshot.value.frame);
+const mapping = computed<FrozenMapping | null>(() => snapshot.value.mapping);
+const gridCells = computed<Array<GridCell | null>>(() => snapshot.value.gridCells);
+const stats = computed<StatsResult>(() => snapshot.value.stats);
+const bindingPending = computed(() => snapshot.value.bindingPending);
+const dropped = computed(() => snapshot.value.dropped);
+const bufferCount = computed(() => snapshot.value.bufferCount);
+const bufferRange = computed(() => snapshot.value.bufferRange);
+const displaySnapshot = computed(() => snapshot.value.display);
 const boardRows = computed(() => isReplayView.value ? (replay.meta?.board.rows ?? 0) : (liveBoard.value?.info?.rows ?? 0));
 const boardCols = computed(() => isReplayView.value ? (replay.meta?.board.cols ?? 0) : (liveBoard.value?.info?.cols ?? 0));
 const viewMode = computed<'sensor' | 'board'>({
@@ -367,152 +482,235 @@ const gridRows = computed(() => sensorMode.value ? mapping.value!.sensorRows : b
 const gridCols = computed(() => sensorMode.value ? mapping.value!.sensorCols : boardCols.value);
 const showInspector = computed(() => settings.inspectorVisible && (isReplayView.value || !liveBoard.value || liveBoard.value.info !== null));
 
-const invRow = computed<number[]>(() => {
-  const m = mapping.value;
-  const inv: number[] = [];
-  if (!m) return inv;
-  m.rowToSensor.forEach((target, bi) => { if (target !== null) inv[target - 1] = bi; });
-  return inv;
-});
-const invCol = computed<number[]>(() => {
-  const m = mapping.value;
-  const inv: number[] = [];
-  if (!m) return inv;
-  m.colToSensor.forEach((target, bi) => { if (target !== null) inv[target - 1] = bi; });
-  return inv;
-});
+const profileSummary = computed(() => (!isReplayView.value && liveBoard.value ? profileSummaryForBoard(liveBoard.value) : null));
 
-const gridCells = computed<Array<GridCell | null>>(() => {
-  const rows = gridRows.value;
-  const cols = gridCols.value;
-  const f = frame.value;
-  const m = mapping.value;
-  const bCols = boardCols.value;
-  const out: Array<GridCell | null> = new Array(rows * cols).fill(null);
-  if (!f || rows === 0 || cols === 0) return out;
-  if (sensorMode.value) {
-    const invR = invRow.value;
-    const invC = invCol.value;
-    for (let sr = 0; sr < rows; sr++) {
-      const br = invR[sr];
-      if (br === undefined) continue;
-      for (let sc = 0; sc < cols; sc++) {
-        const bc = invC[sc];
-        if (bc === undefined) continue;
-        const flat = br * bCols + bc;
-        if (flat < 0 || flat >= f.codes.length) continue;
-        const rawCode = f.codes[flat]!;
-        out[sr * cols + sc] = { gridRow: sr, gridCol: sc, br, bc, sr: sr + 1, sc: sc + 1, rawCode, decoded: decodeResistance(rawCode) };
-      }
-    }
-  } else {
-    for (let br = 0; br < rows; br++) {
-      for (let bc = 0; bc < cols; bc++) {
-        const flat = br * bCols + bc;
-        if (flat < 0 || flat >= f.codes.length) continue;
-        const rawCode = f.codes[flat]!;
-        const srTarget = m ? m.rowToSensor[br] : null;
-        const scTarget = m ? m.colToSensor[bc] : null;
-        out[br * cols + bc] = {
-          gridRow: br, gridCol: bc, br, bc,
-          sr: srTarget === null || srTarget === undefined ? null : srTarget,
-          sc: scTarget === null || scTarget === undefined ? null : scTarget,
-          rawCode, decoded: decodeResistance(rawCode)
-        };
-      }
-    }
+function strategyName(strategy: string): string {
+  return t(('strategy.' + strategy) as Parameters<typeof t>[0]);
+}
+function formatMhzText(mhz: number): string {
+  if (!Number.isFinite(mhz) || mhz <= 0) return '—';
+  const hz = mhz / 1000;
+  if (Number.isInteger(hz)) return String(hz);
+  return hz.toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
+}
+const acqSummaryText = computed(() => {
+  const s = profileSummary.value;
+  if (!s) return '';
+  if (s.entry || s.strategy === 'low-latency') {
+    return t('heatmap.acqSummary', {
+      strategy: strategyName(s.strategy),
+      mode: s.modeName || 'P2',
+      hz: formatMhzText(s.actualMhz),
+      n: s.n > 0 ? s.n : 1
+    });
   }
-  return out;
+  return strategyName(s.strategy);
+});
+const renderStatsText = computed(() => {
+  if (isReplayView.value || !liveBoard.value || !liveBoard.value.info) return '';
+  const d = displaySnapshot.value;
+  if (d.targetHz <= 0) return '';
+  return t('heatmap.renderStats', { fps: Math.round(d.renderFps), cap: Math.round(d.targetHz), skipped: d.skipped });
 });
 
-const stats = computed(() => {
-  let min = Infinity, max = -Infinity, sum = 0, ok = 0;
-  const quality: Record<ResistanceQuality, number> = { ok: 0, reserved: 0, saturated: 0, overrange: 0, invalid: 0 };
-  for (const c of gridCells.value) {
+const invRow = computed<number[]>(() => inverseMap(mapping.value?.rowToSensor ?? []));
+const invCol = computed<number[]>(() => inverseMap(mapping.value?.colToSensor ?? []));
+
+function inverseMap(targets: Array<number | null>): number[] {
+  const inv: number[] = [];
+  targets.forEach((target, bi) => { if (target !== null) inv[target - 1] = bi; });
+  return inv;
+}
+
+// ------------------------------------------------------------------ decode / stats (cached per frame)
+const decodeCache = new WeakMap<object, DecodedFlat[]>();
+function decodedFlat(f: StoredFrame): DecodedFlat[] {
+  const cached = decodeCache.get(f);
+  if (cached) return cached;
+  const codes = f.codes;
+  const out: DecodedFlat[] = new Array(codes.length);
+  for (let i = 0; i < codes.length; i++) {
+    const rawCode = codes[i]!;
+    out[i] = { rawCode, decoded: decodeResistance(rawCode) };
+  }
+  decodeCache.set(f, out);
+  return out;
+}
+
+function computeStats(cells: Array<GridCell | null>, total: number): StatsResult {
+  let min = Infinity;
+  let max = -Infinity;
+  let sum = 0;
+  let ok = 0;
+  const quality = emptyQuality();
+  for (const c of cells) {
     if (!c) continue;
     quality[c.decoded.quality]++;
     if (c.decoded.quality === 'ok' && c.decoded.ohms !== null) {
-      min = Math.min(min, c.decoded.ohms);
-      max = Math.max(max, c.decoded.ohms);
-      sum += c.decoded.ohms;
+      const v = c.decoded.ohms;
+      if (v < min) min = v;
+      if (v > max) max = v;
+      sum += v;
       ok++;
     }
   }
   return {
     okCount: ok,
     badCount: quality.reserved + quality.saturated + quality.overrange + quality.invalid,
-    total: gridRows.value * gridCols.value,
+    total,
     min: ok > 0 ? min : null,
     max: ok > 0 ? max : null,
     avg: ok > 0 ? sum / ok : null,
     quality
   };
-});
-
-const legendMin = computed(() => lockRange.value && lockedMin.value !== null ? lockedMin.value : (stats.value.min ?? 0));
-const legendMax = computed(() => lockRange.value && lockedMax.value !== null ? lockedMax.value : (stats.value.max ?? 1));
-const legendGradient = computed(() => {
-  const stops: string[] = [];
-  for (let i = 0; i <= 10; i++) stops.push(colorFor(i / 10) + ' ' + i * 10 + '%');
-  return 'linear-gradient(to top, ' + stops.join(', ') + ')';
-});
-
-function colorFor(tv: number): string {
-  const stops: Array<[number, [number, number, number]]> = [
-    [0, [27, 42, 107]], [0.28, [20, 104, 140]], [0.52, [28, 154, 118]], [0.76, [178, 204, 70]], [1, [250, 224, 62]]
-  ];
-  const v = Math.max(0, Math.min(1, tv));
-  let a = stops[0]!, b = stops[stops.length - 1]!;
-  for (let i = 0; i < stops.length - 1; i++) {
-    if (v >= stops[i]![0] && v <= stops[i + 1]![0]) { a = stops[i]!; b = stops[i + 1]!; break; }
-  }
-  const f = (v - a[0]) / Math.max(1e-9, b[0] - a[0]);
-  const r = Math.round(a[1][0] + (b[1][0] - a[1][0]) * f);
-  const g = Math.round(a[1][1] + (b[1][1] - a[1][1]) * f);
-  const bl = Math.round(a[1][2] + (b[1][2] - a[1][2]) * f);
-  return 'rgb(' + r + ',' + g + ',' + bl + ')';
 }
 
-function colorForCell(cell: GridCell | null, cellPx: number, ctx: CanvasRenderingContext2D, x: number, y: number): void {
-  if (!cell) {
-    // Unconnected channel: subtle hatch, never treated as a bad point.
-    ctx.fillStyle = 'rgba(120,110,140,0.08)';
-    ctx.fillRect(x, y, cellPx, cellPx);
+function buildCells(f: StoredFrame | null, ctx: DrawContext): { cells: Array<GridCell | null>; stats: StatsResult } {
+  const rows = ctx.gridRows;
+  const cols = ctx.gridCols;
+  const bCols = ctx.boardCols;
+  const out: Array<GridCell | null> = new Array(Math.max(0, rows * cols)).fill(null);
+  if (!f || rows === 0 || cols === 0) return { cells: out, stats: emptyStats(rows * cols) };
+  const flat = decodedFlat(f);
+  const m = ctx.mapping;
+  if (ctx.sensorMode && m) {
+    const invR = inverseMap(m.rowToSensor);
+    const invC = inverseMap(m.colToSensor);
+    for (let sr = 0; sr < rows; sr++) {
+      const br = invR[sr];
+      if (br === undefined) continue;
+      for (let sc = 0; sc < cols; sc++) {
+        const bc = invC[sc];
+        if (bc === undefined) continue;
+        const boardFlat = br * bCols + bc;
+        const d = flat[boardFlat];
+        if (!d) continue;
+        out[sr * cols + sc] = { gridRow: sr, gridCol: sc, br, bc, sr: sr + 1, sc: sc + 1, rawCode: d.rawCode, decoded: d.decoded };
+      }
+    }
+  } else {
+    for (let br = 0; br < rows; br++) {
+      for (let bc = 0; bc < cols; bc++) {
+        const boardFlat = br * bCols + bc;
+        const d = flat[boardFlat];
+        if (!d) continue;
+        const srTarget = m ? m.rowToSensor[br] : null;
+        const scTarget = m ? m.colToSensor[bc] : null;
+        out[br * cols + bc] = {
+          gridRow: br, gridCol: bc, br, bc,
+          sr: srTarget === null || srTarget === undefined ? null : srTarget,
+          sc: scTarget === null || scTarget === undefined ? null : scTarget,
+          rawCode: d.rawCode, decoded: d.decoded
+        };
+      }
+    }
+  }
+  return { cells: out, stats: computeStats(out, rows * cols) };
+}
+
+function currentDrawContext(): DrawContext {
+  const rep = isReplayView.value;
+  const b = liveBoard.value;
+  const board = rep ? replay.meta?.board : b?.info;
+  const rows = board?.rows ?? 0;
+  const cols = board?.cols ?? 0;
+  const mappingNow = rep ? (replay.meta?.mapping ?? null) : getDisplayMapping(b);
+  const vm = rep ? replayViewMode.value : (b?.viewMode ?? 'sensor');
+  const sensor = vm === 'sensor' && mappingNow !== null;
+  return {
+    mapping: mappingNow,
+    sensorMode: sensor,
+    gridRows: sensor ? mappingNow!.sensorRows : rows,
+    gridCols: sensor ? mappingNow!.sensorCols : cols,
+    boardRows: rows,
+    boardCols: cols
+  };
+}
+
+function currentFrameForDisplay(): StoredFrame | null {
+  if (isReplayView.value) return drawFrame ?? currentReplayFrame.value;
+  return drawFrame ?? liveBoard.value?.displayFrame ?? liveBoard.value?.latestFrame ?? null;
+}
+
+function frameSig(f: StoredFrame | null): string {
+  if (!f) return 'none';
+  return f.index + ':' + f.seq + ':' + f.hostEpochUs;
+}
+
+// ------------------------------------------------------------------ throttled Vue snapshot
+function refreshUi(force = false): void {
+  const rep = isReplayView.value;
+  const b = liveBoard.value;
+  if (!rep && !b) {
+    if (force || lastUiSignature !== 'empty') {
+      lastUiSignature = 'empty';
+      snapshot.value = { frame: null, mapping: null, gridCells: [], stats: emptyStats(), bindingPending: false, dropped: 0, bufferCount: 0, bufferRange: '—', display: { ...EMPTY_DISPLAY } };
+    }
     return;
   }
-  if (cell.decoded.quality === 'ok' && cell.decoded.ohms !== null) {
-    const min = legendMin.value;
-    const max = legendMax.value;
-    let tv = 0.5;
-    if (max <= min) tv = 0.5;
-    else if (colorMode.value === 'log') {
-      const lo = Math.log10(Math.max(min, 1e-6));
-      const hi = Math.log10(Math.max(max, 1e-6));
-      tv = (Math.log10(Math.max(cell.decoded.ohms, 1e-6)) - lo) / Math.max(1e-9, hi - lo);
-    } else {
-      tv = (cell.decoded.ohms - min) / Math.max(1e-9, max - min);
-    }
-    ctx.fillStyle = colorFor(tv);
-    ctx.fillRect(x, y, cellPx, cellPx);
+  const ctx = currentDrawContext();
+  const f = currentFrameForDisplay();
+  const fSig = frameSig(f);
+  const m = ctx.mapping;
+  const mappingKey = m
+    ? [m.sensorId, m.mappingFingerprint ?? '', m.boardRows, m.boardCols, m.sensorRows, m.sensorCols, m.rowToSensor.join(','), m.colToSensor.join(',')].join('|')
+    : 'none';
+  const pipeline = !rep && b ? getBoardDisplayPipeline<StoredFrame>(b.id) : null;
+  let display: DisplayInfoSnapshot;
+  if (pipeline) {
+    const s = pipeline.getSummary();
+    display = { renderFps: s.renderFps, skipped: s.displaySkipped, targetHz: s.targetHz, detectedHz: s.detectedHz };
+  } else if (!rep && b) {
+    display = {
+      renderFps: b.renderFps ?? 0,
+      skipped: b.displaySkipped ?? 0,
+      targetHz: b.displayTargetHz > 0 ? b.displayTargetHz : effectiveDisplayCap(settings.displayRefresh, getDetectedDisplayHz()),
+      detectedHz: b.displayDetectedHz > 0 ? b.displayDetectedHz : getDetectedDisplayHz()
+    };
   } else {
-    // Invalid / reserved / saturated / over-range: distinct neutral hatch, code stays available in inspector.
-    ctx.fillStyle = 'rgba(140,130,150,0.26)';
-    ctx.fillRect(x, y, cellPx, cellPx);
-    ctx.strokeStyle = cell.decoded.quality === 'invalid' ? 'rgba(165,42,26,0.85)' : 'rgba(136,73,0,0.85)';
-    ctx.lineWidth = Math.max(1, cellPx * 0.055);
-    ctx.beginPath();
-    ctx.moveTo(x + cellPx * 0.22, y + cellPx * 0.78);
-    ctx.lineTo(x + cellPx * 0.78, y + cellPx * 0.22);
-    ctx.moveTo(x + cellPx * 0.22, y + cellPx * 0.22);
-    ctx.lineTo(x + cellPx * 0.78, y + cellPx * 0.78);
-    ctx.stroke();
+    display = { ...EMPTY_DISPLAY };
   }
+  const droppedNow = rep ? 0 : (b?.droppedFrames ?? 0);
+  const pendingNow = rep || !b ? false : isBindingPending(b);
+  let bufferCountNow = 0;
+  let bufferRangeNow = '—';
+  if (!rep && b) {
+    const rt = findRuntime(b.id);
+    if (rt) {
+      const ring = rt.getRecentFrames(6000);
+      bufferCountNow = ring.length;
+      if (ring.length > 0) bufferRangeNow = (ring[0]!.hostRelUs / 1e6).toFixed(1) + '–' + (ring[ring.length - 1]!.hostRelUs / 1e6).toFixed(1) + ' s';
+    }
+  }
+  const recMeta = !rep && b?.activeRecordingId ? findRecordingMeta(b.activeRecordingId) : null;
+  const prof = !rep && b ? profileSummaryForBoard(b) : null;
+  const sig = [
+    rep ? 'replay' : 'live', b?.id ?? '', b?.state ?? '', b?.info?.key ?? '', b?.info?.boot ?? '', b?.info?.uidHex ?? '',
+    rep ? (replay.meta?.id ?? '') : '', rep ? replay.index : '', rep ? replay.timeUs : '',
+    fSig, mappingKey, ctx.sensorMode ? 'sensor' : 'board', ctx.gridRows, ctx.gridCols, ctx.boardRows, ctx.boardCols,
+    b?.viewPaused ? '1' : '0', b?.activeRecordingId ?? '', recMeta?.frameCount ?? 0,
+    droppedNow, pendingNow ? '1' : '0', bufferCountNow, bufferRangeNow,
+    Math.round(display.renderFps * 10), display.skipped, Math.round(display.targetHz), Math.round(display.detectedHz),
+    prof ? [prof.strategy, prof.profileId ?? '', prof.actualMhz, prof.n, prof.modeName, prof.available ? '1' : '0'].join(':') : ''
+  ].join('|');
+  if (!force && sig === lastUiSignature) return;
+  lastUiSignature = sig;
+  const { cells, stats: st } = buildCells(f, ctx);
+  snapshot.value = {
+    frame: f, mapping: m, gridCells: cells, stats: st,
+    bindingPending: pendingNow, dropped: droppedNow, bufferCount: bufferCountNow, bufferRange: bufferRangeNow, display
+  };
 }
 
-// Display transform: mirror then rotate. Grid coords are unrotated; display is screen posture only.
-function forward(r: number, c: number): { dr: number; dc: number } {
-  const rows = gridRows.value;
-  const cols = gridCols.value;
+function refreshUiThrottled(): void {
+  const now = performance.now();
+  if (now - lastUiRefreshAt < 100) return;
+  lastUiRefreshAt = now;
+  refreshUi();
+}
+
+// ------------------------------------------------------------------ geometry helpers
+function forwardRC(r: number, c: number, rows: number, cols: number): { dr: number; dc: number } {
   let rr = r;
   let cc = mirror.value ? cols - 1 - c : c;
   if (rotation.value === 90) return { dr: cc, dc: rows - 1 - rr };
@@ -520,9 +718,7 @@ function forward(r: number, c: number): { dr: number; dc: number } {
   if (rotation.value === 270) return { dr: cols - 1 - cc, dc: rr };
   return { dr: rr, dc: cc };
 }
-function inverse(dr: number, dc: number): { r: number; c: number } {
-  const rows = gridRows.value;
-  const cols = gridCols.value;
+function inverseRC(dr: number, dc: number, rows: number, cols: number): { r: number; c: number } {
   let rr = dr;
   let cc = dc;
   if (rotation.value === 90) { rr = rows - 1 - dc; cc = dr; }
@@ -531,10 +727,8 @@ function inverse(dr: number, dc: number): { r: number; c: number } {
   if (mirror.value) cc = cols - 1 - cc;
   return { r: rr, c: cc };
 }
-function displayDims(): { rows: number; cols: number } {
-  const r = gridRows.value;
-  const c = gridCols.value;
-  return rotation.value === 90 || rotation.value === 270 ? { rows: c, cols: r } : { rows: r, cols: c };
+function displayDims(rows: number, cols: number): { rows: number; cols: number } {
+  return rotation.value === 90 || rotation.value === 270 ? { rows: cols, cols: rows } : { rows, cols };
 }
 
 const selectedBoard = computed<{ row: number; col: number }>(() => {
@@ -595,27 +789,9 @@ const pressureText = computed(() => {
 });
 const qualityKey = (q: ResistanceQuality) => q === 'ok' ? 'heatmap.qualityOk' : q === 'reserved' ? 'heatmap.qualityReserved' : q === 'saturated' ? 'heatmap.qualitySaturated' : q === 'overrange' ? 'heatmap.qualityOverrange' : 'heatmap.qualityInvalid';
 
-const dropped = computed(() => {
-  if (isReplayView.value) return 0;
-  void liveBoard.value?.viewEpoch;
-  return liveBoard.value?.droppedFrames ?? 0;
-});
 const simAcquiring = computed(() => boards.filter((b) => b.sourceKind === 'sim' && (b.state === 'acquiring' || b.state === 'single')).length);
 const boardsBusy = computed(() => boards.filter((b) => b.state === 'acquiring' || b.state === 'single').length);
 const recordingMeta = computed(() => liveBoard.value?.activeRecordingId ? findRecordingMeta(liveBoard.value.activeRecordingId) ?? null : null);
-const liveSession = computed(() => liveBoard.value?.session ?? null);
-const bufferCount = computed(() => {
-  const b = liveBoard.value;
-  const rt = b ? findRuntime(b.id) : undefined;
-  return rt ? rt.getRecentFrames(6000).length : 0;
-});
-const bufferRange = computed(() => {
-  const b = liveBoard.value;
-  const rt = b ? findRuntime(b.id) : undefined;
-  const ring = rt ? rt.getRecentFrames(6000) : [];
-  if (ring.length === 0) return '—';
-  return (ring[0]!.hostRelUs / 1e6).toFixed(1) + '–' + (ring[ring.length - 1]!.hostRelUs / 1e6).toFixed(1) + ' s';
-});
 const waitingText = computed(() => {
   if (isReplayView.value) return t('records.importing');
   const b = liveBoard.value;
@@ -649,7 +825,7 @@ const startBlock = computed(() => {
 });
 const canStart = computed(() => Boolean(liveBoard.value && liveBoard.value.state === 'idle' && liveBoard.value.info));
 
-// Temperature summary
+// Temperature summary / 温度摘要
 const tempSummary = computed<{ label: string; value: string; detail: string; simulated: boolean } | null>(() => {
   if (isReplayView.value) {
     const meta = replay.meta;
@@ -683,19 +859,6 @@ const tempEmptyText = computed(() => {
   return b.info.tempSources.length === 0 ? t('status.tempNone') : t('health.notAvailable');
 });
 
-const trendFrames = computed<StoredFrame[]>(() => {
-  if (isReplayView.value) {
-    return replay.frames.slice(Math.max(0, replay.index - 159), replay.index + 1);
-  }
-  const b = liveBoard.value;
-  const rt = b ? findRuntime(b.id) : undefined;
-  if (!rt) return [];
-  const ring = rt.getRecentFrames(6000);
-  const display = b?.displayFrame ?? rt.latest;
-  const filtered = display ? ring.filter((f) => f.index <= display.index) : ring;
-  return filtered.slice(-160);
-});
-
 const replayFrameRel = computed(() => {
   if (!replay.meta || replay.frames.length === 0) return 0;
   return Math.max(0, replay.timeUs / 1e6);
@@ -716,8 +879,189 @@ function boardArrayText(arr: Array<number | null>): string {
   return arr.map((v) => (v === null ? '·' : String(v))).join(' ');
 }
 
+// ------------------------------------------------------------------ trend pipeline (full-rate aggregation)
+function currentTrendSelection(): { flat: number } | null {
+  const rep = isReplayView.value;
+  const b = liveBoard.value;
+  const board = rep ? replay.meta?.board : b?.info;
+  const rows = board?.rows ?? 0;
+  const cols = board?.cols ?? 0;
+  if (rows <= 0 || cols <= 0) return null;
+  const br = rep ? replaySel.row : (b?.selectedRow ?? 0);
+  const bc = rep ? replaySel.col : (b?.selectedCol ?? 0);
+  if (br < 0 || br >= rows || bc < 0 || bc >= cols) return null;
+  return { flat: br * cols + bc };
+}
+
+function pushTrendFrame(f: StoredFrame): void {
+  if (trendCellFlat < 0) return;
+  const code = f.codes[trendCellFlat];
+  const ohms = code === undefined ? Number.NaN : decodeOhms(code);
+  trendPeaksRef.value.push(f.hostRelUs / 1000, Number.isFinite(ohms) ? ohms : null);
+}
+
+function onTrendPublish(f: StoredFrame): void {
+  if (trendMode !== 'live' || trendCellFlat < 0) return;
+  pushTrendFrame(f);
+  trendDirty = true;
+}
+
+function stopTrendSubscription(): void {
+  trendPublishUnsub?.();
+  trendPublishUnsub = null;
+  trendDirty = false;
+}
+
+function rebuildReplayTrend(): void {
+  const peaks = trendPeaksRef.value;
+  peaks.reset();
+  const sel = currentTrendSelection();
+  if (!sel) return;
+  trendCellFlat = sel.flat;
+  const frames = replay.frames;
+  if (frames.length === 0) return;
+  const idx = Math.min(frames.length - 1, Math.max(0, replay.index));
+  const latestUs = Math.max(frames[idx]!.hostRelUs, replay.timeUs || 0);
+  const minUs = latestUs - TREND_WINDOW_MS * 1000;
+  const start = Math.max(0, idx - 6000 + 1);
+  for (let i = start; i <= idx; i++) {
+    const f = frames[i]!;
+    if (f.hostRelUs < minUs) continue;
+    pushTrendFrame(f);
+  }
+}
+
+function startTrend(): void {
+  stopTrendSubscription();
+  trendPeaksRef.value = newTrendPeaks();
+  trendSampleCount.value = 0;
+  trendCellFlat = -1;
+  trendLastRingIndex = null;
+  const sel = currentTrendSelection();
+  if (!sel) { trendMode = 'none'; trendRevision.value++; return; }
+  trendCellFlat = sel.flat;
+  if (isReplayView.value) {
+    trendMode = 'replay';
+    rebuildReplayTrend();
+    trendSampleCount.value = trendPeaksRef.value.sampleCount;
+    trendRevision.value++;
+    return;
+  }
+  trendMode = 'live';
+  const b = liveBoard.value;
+  const rt = b ? findRuntime(b.id) : undefined;
+  if (rt) {
+    const ring = rt.getRecentFrames(6000);
+    for (const f of ring) { pushTrendFrame(f); }
+    if (ring.length > 0) trendLastRingIndex = ring[ring.length - 1]!.index;
+  }
+  const pipeline = b ? getBoardDisplayPipeline<StoredFrame>(b.id) : null;
+  if (pipeline) trendPublishUnsub = pipeline.subscribePublish((f) => onTrendPublish(f));
+  trendSampleCount.value = trendPeaksRef.value.sampleCount;
+  trendDirty = false;
+  trendRevision.value++;
+}
+
+function stopTrend(): void {
+  stopTrendSubscription();
+  trendMode = 'none';
+  trendCellFlat = -1;
+  trendLastRingIndex = null;
+  trendPeaksRef.value = newTrendPeaks();
+  trendSampleCount.value = 0;
+}
+
+// Fallback when no display pipeline is registered (e.g. legacy harness): read new ring frames at ~10 Hz.
+// 无显示管线注册时的回退：约 10Hz 读取 ring 新帧，仍保证全速率样本被聚合。
+function ingestTrendFallback(): void {
+  if (trendMode !== 'live' || trendPublishUnsub || trendCellFlat < 0) return;
+  const b = liveBoard.value;
+  const rt = b ? findRuntime(b.id) : undefined;
+  if (!rt) return;
+  const ring = rt.getRecentFrames(6000);
+  let pushed = 0;
+  for (const f of ring) {
+    if (trendLastRingIndex !== null && f.index <= trendLastRingIndex) continue;
+    pushTrendFrame(f);
+    pushed++;
+  }
+  if (ring.length > 0) trendLastRingIndex = ring[ring.length - 1]!.index;
+  if (pushed > 0) {
+    trendDirty = false;
+    trendSampleCount.value = trendPeaksRef.value.sampleCount;
+    trendRevision.value++;
+  }
+}
+
+const trendCapHz = computed(() => {
+  const b = liveBoard.value;
+  if (b && b.displayTargetHz > 0) return b.displayTargetHz;
+  return effectiveDisplayCap(settings.displayRefresh, getDetectedDisplayHz());
+});
+
+// ------------------------------------------------------------------ display pipeline attachment
+function handlePipelineDraw(event: DisplayDrawEvent<StoredFrame>): void {
+  if (isReplayView.value) return;
+  const board = liveBoard.value;
+  if (!board || board.id !== attachedBoardId) return;
+  if (board.viewPaused) return;
+  drawFrame = event.frame;
+  drawFrameSig = frameSig(event.frame);
+  // Paint synchronously inside the pipeline rAF: one canvas paint per displayed frame, no extra rAF hop.
+  paintCanvas();
+  if (trendMode === 'live' && trendDirty) {
+    trendDirty = false;
+    trendSampleCount.value = trendPeaksRef.value.sampleCount;
+    trendRevision.value++;
+  }
+  refreshUiThrottled();
+}
+
+function syncDisplaySubscription(): void {
+  const board = liveBoard.value;
+  const id = board?.id ?? null;
+  const pipeline = id ? getBoardDisplayPipeline<StoredFrame>(id) : null;
+  if (attachedBoardId === id && attachedPipeline === pipeline) return;
+  pipelineDrawUnsub?.();
+  pipelineDrawUnsub = null;
+  attachedBoardId = id;
+  attachedPipeline = pipeline;
+  drawFrame = null;
+  drawFrameSig = '';
+  if (pipeline) {
+    pipelineDrawUnsub = pipeline.subscribeDraw((event) => handlePipelineDraw(event));
+    const last = pipeline.lastDrawnFrame;
+    if (last && !isReplayView.value) {
+      drawFrame = last;
+      drawFrameSig = frameSig(last);
+      paintCanvas();
+    }
+  } else {
+    const f = board?.displayFrame ?? board?.latestFrame ?? null;
+    if (f && !isReplayView.value) {
+      drawFrame = f;
+      drawFrameSig = frameSig(f);
+      paintCanvas();
+    }
+  }
+  if (inspectorTab.value === 'trend') startTrend();
+}
+
+function fallbackFramePoll(): void {
+  if (attachedPipeline || isReplayView.value) return;
+  const b = liveBoard.value;
+  const next = b?.displayFrame ?? b?.latestFrame ?? null;
+  const sig = frameSig(next);
+  if (sig === drawFrameSig) return;
+  drawFrame = next;
+  drawFrameSig = sig;
+  paintCanvas();
+}
+
+// ------------------------------------------------------------------ interactions
 function onLockRangeChange(): void {
   if (lockRange.value) {
+    refreshUi(true);
     if (stats.value.min !== null && stats.value.max !== null) {
       lockedMin.value = stats.value.min;
       lockedMax.value = stats.value.max;
@@ -726,11 +1070,13 @@ function onLockRangeChange(): void {
     lockedMin.value = null;
     lockedMax.value = null;
   }
-  scheduleDraw();
+  refreshUi(true);
+  requestPaint();
 }
 function rotateView(): void {
   rotation.value = ((rotation.value + 90) % 360) as 0 | 90 | 180 | 270;
-  scheduleDraw();
+  refreshUi(true);
+  requestPaint();
 }
 function resetView(): void {
   rotation.value = 0;
@@ -739,7 +1085,8 @@ function resetView(): void {
   lockedMin.value = null;
   lockedMax.value = null;
   colorMode.value = 'log';
-  scheduleDraw();
+  refreshUi(true);
+  requestPaint();
 }
 
 function ensureReplaySelection(): void {
@@ -765,7 +1112,8 @@ function updateSelection(br: number, bc: number): void {
   } else if (liveBoard.value) {
     setSelectedCell(liveBoard.value.id, br, bc);
   }
-  scheduleDraw();
+  refreshUi(true);
+  requestPaint();
 }
 
 // ------------------------------------------------------------------ axis label density
@@ -817,6 +1165,29 @@ function minAdjacentGap(indices: number[], cellPx: number): number | null {
   return min === Infinity ? null : min;
 }
 
+const LABEL_FONT_PX = 10;
+const MIN_LABEL_GAP_PX = 11;
+
+function computeGeometry(w: number, h: number, rows: number, cols: number): GeometryCache {
+  const key = [w, h, rows, cols, rotation.value].join('|');
+  if (geometryCache && geometryCache.key === key) return geometryCache;
+  const padL = 30, padT = 24, padR = 8, padB = 8;
+  const cell = Math.max(2, Math.floor(Math.min((w - padL - padR) / cols, (h - padT - padB) / rows)));
+  const gridW = cell * cols;
+  const gridH = cell * rows;
+  const ox = padL + Math.max(0, Math.floor((w - padL - padR - gridW) / 2));
+  const oy = padT + Math.max(0, Math.floor((h - padT - padB - gridH) / 2));
+  const gap = cell >= 8 ? 1 : 0;
+  const colBaseStep = cols <= 12 ? 1 : cols <= 16 ? 2 : Math.max(4, Math.ceil(cols / 8));
+  const rowBaseStep = rows <= 12 ? 1 : rows <= 16 ? 2 : Math.max(4, Math.ceil(rows / 8));
+  const colStep = Math.max(colBaseStep, Math.ceil(MIN_LABEL_GAP_PX / Math.max(1, cell)));
+  const rowStep = Math.max(rowBaseStep, Math.ceil(MIN_LABEL_GAP_PX / Math.max(1, cell)));
+  const colLabels = axisLabelIndices(cols, colStep, cell, MIN_LABEL_GAP_PX);
+  const rowLabels = axisLabelIndices(rows, rowStep, cell, MIN_LABEL_GAP_PX);
+  geometryCache = { key, cell, gap, ox, oy, rows, cols, colLabels, rowLabels, colStep, rowStep };
+  return geometryCache;
+}
+
 function publishHeatmapDebug(info: Omit<HeatmapAxisDebug, 'colOverlap' | 'rowOverlap'>): void {
   const w = window as unknown as { __ARRAYREADER_TEST__?: { debug?: boolean }; __ARRAYREADER_HEATMAP_DEBUG__?: HeatmapAxisDebug };
   if (!w.__ARRAYREADER_TEST__?.debug) return;
@@ -827,8 +1198,77 @@ function publishHeatmapDebug(info: Omit<HeatmapAxisDebug, 'colOverlap' | 'rowOve
   };
 }
 
+// ------------------------------------------------------------------ colour LUT (cached once)
+const COLOR_STOPS: Array<[number, [number, number, number]]> = [
+  [0, [27, 42, 107]], [0.28, [20, 104, 140]], [0.52, [28, 154, 118]], [0.76, [178, 204, 70]], [1, [250, 224, 62]]
+];
+function interpolateColor(tv: number): string {
+  const v = Math.max(0, Math.min(1, tv));
+  let a = COLOR_STOPS[0]!;
+  let b = COLOR_STOPS[COLOR_STOPS.length - 1]!;
+  for (let i = 0; i < COLOR_STOPS.length - 1; i++) {
+    if (v >= COLOR_STOPS[i]![0] && v <= COLOR_STOPS[i + 1]![0]) { a = COLOR_STOPS[i]!; b = COLOR_STOPS[i + 1]!; break; }
+  }
+  const f = (v - a[0]) / Math.max(1e-9, b[0] - a[0]);
+  const r = Math.round(a[1][0] + (b[1][0] - a[1][0]) * f);
+  const g = Math.round(a[1][1] + (b[1][1] - a[1][1]) * f);
+  const bl = Math.round(a[1][2] + (b[1][2] - a[1][2]) * f);
+  return 'rgb(' + r + ',' + g + ',' + bl + ')';
+}
+const COLOR_LUT: string[] = (() => {
+  const lut = new Array<string>(256);
+  for (let i = 0; i < 256; i++) lut[i] = interpolateColor(i / 255);
+  return lut;
+})();
+function colorFor(tv: number): string {
+  const v = Math.max(0, Math.min(1, tv));
+  return COLOR_LUT[Math.round(v * 255)] ?? COLOR_LUT[0]!;
+}
+
+function colorForCell(cell: GridCell | null, cellPx: number, ctx: CanvasRenderingContext2D, x: number, y: number, min: number, max: number): void {
+  if (!cell) {
+    // Unconnected channel: subtle hatch, never treated as a bad point. / 未连接通道：淡斜纹，不当作坏点。
+    ctx.fillStyle = 'rgba(120,110,140,0.08)';
+    ctx.fillRect(x, y, cellPx, cellPx);
+    return;
+  }
+  if (cell.decoded.quality === 'ok' && cell.decoded.ohms !== null) {
+    let tv = 0.5;
+    if (max <= min) tv = 0.5;
+    else if (colorMode.value === 'log') {
+      const lo = Math.log10(Math.max(min, 1e-6));
+      const hi = Math.log10(Math.max(max, 1e-6));
+      tv = (Math.log10(Math.max(cell.decoded.ohms, 1e-6)) - lo) / Math.max(1e-9, hi - lo);
+    } else {
+      tv = (cell.decoded.ohms - min) / Math.max(1e-9, max - min);
+    }
+    ctx.fillStyle = colorFor(tv);
+    ctx.fillRect(x, y, cellPx, cellPx);
+  } else {
+    // Invalid / reserved / saturated / over-range: distinct neutral hatch, code stays available in inspector.
+    ctx.fillStyle = 'rgba(140,130,150,0.26)';
+    ctx.fillRect(x, y, cellPx, cellPx);
+    ctx.strokeStyle = cell.decoded.quality === 'invalid' ? 'rgba(165,42,26,0.85)' : 'rgba(136,73,0,0.85)';
+    ctx.lineWidth = Math.max(1, cellPx * 0.055);
+    ctx.beginPath();
+    ctx.moveTo(x + cellPx * 0.22, y + cellPx * 0.78);
+    ctx.lineTo(x + cellPx * 0.78, y + cellPx * 0.22);
+    ctx.moveTo(x + cellPx * 0.22, y + cellPx * 0.22);
+    ctx.lineTo(x + cellPx * 0.78, y + cellPx * 0.78);
+    ctx.stroke();
+  }
+}
+
+const legendMin = computed(() => lockRange.value && lockedMin.value !== null ? lockedMin.value : (stats.value.min ?? 0));
+const legendMax = computed(() => lockRange.value && lockedMax.value !== null ? lockedMax.value : (stats.value.max ?? 1));
+const legendGradient = computed(() => {
+  const stops: string[] = [];
+  for (let i = 0; i <= 10; i++) stops.push(colorFor(i / 10) + ' ' + i * 10 + '%');
+  return 'linear-gradient(to top, ' + stops.join(', ') + ')';
+});
+
 // ------------------------------------------------------------------ canvas drawing
-function draw(): void {
+function paintCanvas(): void {
   const canvas = canvasRef.value;
   const box = boxRef.value;
   if (!canvas || !box) return;
@@ -839,79 +1279,76 @@ function draw(): void {
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
   }
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const styles = getComputedStyle(document.documentElement);
-  const panel = styles.getPropertyValue('--panel').trim() || '#fff';
-  const textColor = styles.getPropertyValue('--weak').trim() || '#666';
-  const borderColor = styles.getPropertyValue('--border').trim() || '#ccc';
-  const accent = styles.getPropertyValue('--accent').trim() || '#705697';
-  ctx.clearRect(0, 0, w, h);
-  ctx.fillStyle = panel;
-  ctx.fillRect(0, 0, w, h);
+  const ctx2d = canvas.getContext('2d');
+  if (!ctx2d) return;
+  ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+  // Read the workbench preview theme directly (not the committed root), so canvas colours follow a preview
+  // and are updated synchronously before the View Transition captures its new snapshot.
+  const drawTheme = getTheme(activeWorkbenchThemeId.value);
+  const panel = drawTheme.colors.panel;
+  const textColor = drawTheme.colors.weak;
+  const borderColor = drawTheme.colors.border;
+  const accent = drawTheme.colors.accent;
+  ctx2d.clearRect(0, 0, w, h);
+  ctx2d.fillStyle = panel;
+  ctx2d.fillRect(0, 0, w, h);
 
-  const dims = displayDims();
+  const drawCtx = currentDrawContext();
+  const dims = displayDims(drawCtx.gridRows, drawCtx.gridCols);
   const rows = dims.rows;
   const cols = dims.cols;
   if (rows <= 0 || cols <= 0) return;
-  const padL = 30, padT = 24, padR = 8, padB = 8;
-  const cell = Math.max(2, Math.floor(Math.min((w - padL - padR) / cols, (h - padT - padB) / rows)));
-  const gridW = cell * cols;
-  const gridH = cell * rows;
-  const ox = padL + Math.max(0, Math.floor((w - padL - padR - gridW) / 2));
-  const oy = padT + Math.max(0, Math.floor((h - padT - padB - gridH) / 2));
-  const gap = cell >= 8 ? 1 : 0;
-  layout = { cell, gap, ox, oy, dispRows: rows, dispCols: cols, gridRows: gridRows.value, gridCols: gridCols.value };
+  const geo = computeGeometry(w, h, rows, cols);
+  const cell = geo.cell;
+  const gap = geo.gap;
+  const ox = geo.ox;
+  const oy = geo.oy;
+  layout = { cell, gap, ox, oy, dispRows: rows, dispCols: cols, gridRows: drawCtx.gridRows, gridCols: drawCtx.gridCols };
+  const displayFrame = currentFrameForDisplay();
+  const { cells, stats: paintStats } = buildCells(displayFrame, drawCtx);
+  const min = lockRange.value && lockedMin.value !== null ? lockedMin.value : (paintStats.min ?? 0);
+  const max = lockRange.value && lockedMax.value !== null ? lockedMax.value : (paintStats.max ?? 1);
 
-  // Background cells and values
+  // Background cells and values / 背景单元与数值
   for (let dr = 0; dr < rows; dr++) {
     for (let dc = 0; dc < cols; dc++) {
-      const inv = inverse(dr, dc);
-      const idx = inv.r * gridCols.value + inv.c;
-      const cellData = gridCells.value[idx] ?? null;
-      const x = ox + dc * cell;
-      const y = oy + dr * cell;
-      colorForCell(cellData, cell - gap, ctx, x, y);
+      const inv = inverseRC(dr, dc, drawCtx.gridRows, drawCtx.gridCols);
+      const idx = inv.r * drawCtx.gridCols + inv.c;
+      const cellData = cells[idx] ?? null;
+      colorForCell(cellData, cell - gap, ctx2d, ox + dc * cell, oy + dr * cell, min, max);
     }
   }
-  // Subtle grid lines
-  ctx.strokeStyle = panel;
-  ctx.lineWidth = gap;
+  // Subtle grid lines / 细网格线
+  ctx2d.strokeStyle = panel;
+  ctx2d.lineWidth = gap;
+  const gridW = cell * cols;
+  const gridH = cell * rows;
   for (let dr = 0; dr <= rows; dr++) {
-    ctx.beginPath();
-    ctx.moveTo(ox, oy + dr * cell);
-    ctx.lineTo(ox + gridW, oy + dr * cell);
-    ctx.stroke();
+    ctx2d.beginPath();
+    ctx2d.moveTo(ox, oy + dr * cell);
+    ctx2d.lineTo(ox + gridW, oy + dr * cell);
+    ctx2d.stroke();
   }
   for (let dc = 0; dc <= cols; dc++) {
-    ctx.beginPath();
-    ctx.moveTo(ox + dc * cell, oy);
-    ctx.lineTo(ox + dc * cell, oy + gridH);
-    ctx.stroke();
+    ctx2d.beginPath();
+    ctx2d.moveTo(ox + dc * cell, oy);
+    ctx2d.lineTo(ox + dc * cell, oy + gridH);
+    ctx2d.stroke();
   }
-  // Outer border
-  ctx.strokeStyle = borderColor;
-  ctx.lineWidth = 1;
-  ctx.strokeRect(ox + 0.5, oy + 0.5, gridW - 1, gridH - 1);
+  // Outer border / 外框
+  ctx2d.strokeStyle = borderColor;
+  ctx2d.lineWidth = 1;
+  ctx2d.strokeRect(ox + 0.5, oy + 0.5, gridW - 1, gridH - 1);
 
   // Axis labels: density adapts to cell size so 10px digits never stack on top of each other
   // in a short 520×360 canvas. First and last index stay labelled without overlapping.
-  const labelFontPx = 10;
-  const minLabelGapPx = 11;
-  ctx.fillStyle = textColor;
-  ctx.font = labelFontPx + 'px "Inter Variable", "Microsoft YaHei UI", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const colBaseStep = cols <= 12 ? 1 : cols <= 16 ? 2 : Math.max(4, Math.ceil(cols / 8));
-  const rowBaseStep = rows <= 12 ? 1 : rows <= 16 ? 2 : Math.max(4, Math.ceil(rows / 8));
-  const colStep = Math.max(colBaseStep, Math.ceil(minLabelGapPx / Math.max(1, cell)));
-  const rowStep = Math.max(rowBaseStep, Math.ceil(minLabelGapPx / Math.max(1, cell)));
-  const colLabels = axisLabelIndices(cols, colStep, cell, minLabelGapPx);
-  const rowLabels = axisLabelIndices(rows, rowStep, cell, minLabelGapPx);
-  for (const dc of colLabels) ctx.fillText(String(dc + 1), ox + dc * cell + cell / 2, oy - 11);
-  ctx.textAlign = 'right';
-  for (const dr of rowLabels) ctx.fillText(String(dr + 1), ox - 6, oy + dr * cell + cell / 2 + 1);
+  ctx2d.fillStyle = textColor;
+  ctx2d.font = LABEL_FONT_PX + 'px "Inter Variable", "Microsoft YaHei UI", sans-serif';
+  ctx2d.textAlign = 'center';
+  ctx2d.textBaseline = 'middle';
+  for (const dc of geo.colLabels) ctx2d.fillText(String(dc + 1), ox + dc * cell + cell / 2, oy - 11);
+  ctx2d.textAlign = 'right';
+  for (const dr of geo.rowLabels) ctx2d.fillText(String(dr + 1), ox - 6, oy + dr * cell + cell / 2 + 1);
   publishHeatmapDebug({
     canvasWidth: w,
     canvasHeight: h,
@@ -921,36 +1358,74 @@ function draw(): void {
     originY: oy,
     dispRows: rows,
     dispCols: cols,
-    labelFontPx,
-    minLabelGapPx,
-    colStep,
-    rowStep,
-    colLabels: colLabels.map((i) => i + 1),
-    rowLabels: rowLabels.map((i) => i + 1),
-    colMinGapPx: minAdjacentGap(colLabels, cell),
-    rowMinGapPx: minAdjacentGap(rowLabels, cell)
+    labelFontPx: LABEL_FONT_PX,
+    minLabelGapPx: MIN_LABEL_GAP_PX,
+    colStep: geo.colStep,
+    rowStep: geo.rowStep,
+    colLabels: geo.colLabels.map((i) => i + 1),
+    rowLabels: geo.rowLabels.map((i) => i + 1),
+    colMinGapPx: minAdjacentGap(geo.colLabels, cell),
+    rowMinGapPx: minAdjacentGap(geo.rowLabels, cell)
   });
 
-  // Selected cell
-  const sg = selectedGrid.value;
+  // Selected cell / 选中单元
+  const selBoardCell = isReplayView.value ? { row: replaySel.row, col: replaySel.col } : { row: liveBoard.value?.selectedRow ?? 0, col: liveBoard.value?.selectedCol ?? 0 };
+  let sg: { row: number; col: number } | null = null;
+  if (drawCtx.sensorMode && drawCtx.mapping) {
+    const sr = drawCtx.mapping.rowToSensor[selBoardCell.row];
+    const sc = drawCtx.mapping.colToSensor[selBoardCell.col];
+    if (sr !== null && sr !== undefined && sc !== null && sc !== undefined) sg = { row: sr - 1, col: sc - 1 };
+  } else {
+    sg = selBoardCell;
+  }
   if (sg) {
-    const disp = forward(sg.row, sg.col);
+    const disp = forwardRC(sg.row, sg.col, drawCtx.gridRows, drawCtx.gridCols);
     if (disp.dr >= 0 && disp.dr < rows && disp.dc >= 0 && disp.dc < cols) {
       const x = ox + disp.dc * cell;
       const y = oy + disp.dr * cell;
-      ctx.strokeStyle = panel;
-      ctx.lineWidth = Math.max(2, cell * 0.12);
-      ctx.strokeRect(x + 1, y + 1, cell - 2, cell - 2);
-      ctx.strokeStyle = accent;
-      ctx.lineWidth = Math.max(1.5, cell * 0.075);
-      ctx.strokeRect(x + 1, y + 1, cell - 2, cell - 2);
+      ctx2d.strokeStyle = panel;
+      ctx2d.lineWidth = Math.max(2, cell * 0.12);
+      ctx2d.strokeRect(x + 1, y + 1, cell - 2, cell - 2);
+      ctx2d.strokeStyle = accent;
+      ctx2d.lineWidth = Math.max(1.5, cell * 0.075);
+      ctx2d.strokeRect(x + 1, y + 1, cell - 2, cell - 2);
     }
   }
 }
 
+function requestPaint(): void {
+  paintRequested = true;
+  if (raf) return;
+  raf = requestAnimationFrame(() => {
+    raf = 0;
+    if (!paintRequested) return;
+    paintRequested = false;
+    paintCanvas();
+  });
+}
+
+// Keep the old helper name used by template buttons. / 保留模板按钮调用的旧辅助名。
 function scheduleDraw(): void {
-  if (raf) cancelAnimationFrame(raf);
-  raf = requestAnimationFrame(() => { raf = 0; draw(); });
+  requestPaint();
+}
+
+// ------------------------------------------------------------------ hit testing / hover
+function cellForBoardRC(br: number, bc: number): GridCell | null {
+  const f = currentFrameForDisplay();
+  if (!f) return null;
+  const ctx = currentDrawContext();
+  const flat = br * ctx.boardCols + bc;
+  if (flat < 0 || flat >= f.codes.length) return null;
+  const rawCode = f.codes[flat]!;
+  const decoded = decodeResistance(rawCode);
+  if (ctx.sensorMode && ctx.mapping) {
+    const srT = ctx.mapping.rowToSensor[br];
+    const scT = ctx.mapping.colToSensor[bc];
+    const sr = srT === null || srT === undefined ? null : srT;
+    const sc = scT === null || scT === undefined ? null : scT;
+    return { gridRow: sr !== null ? sr - 1 : 0, gridCol: sc !== null ? sc - 1 : 0, br, bc, sr, sc, rawCode, decoded };
+  }
+  return { gridRow: br, gridCol: bc, br, bc, sr: null, sc: null, rawCode, decoded };
 }
 
 function cellAtEvent(event: MouseEvent): { dr: number; dc: number; cell: GridCell | null; inv: { r: number; c: number } } | null {
@@ -962,9 +1437,21 @@ function cellAtEvent(event: MouseEvent): { dr: number; dc: number; cell: GridCel
   const dc = Math.floor((x - layout.ox) / layout.cell);
   const dr = Math.floor((y - layout.oy) / layout.cell);
   if (dr < 0 || dr >= layout.dispRows || dc < 0 || dc >= layout.dispCols) return null;
-  const inv = inverse(dr, dc);
-  const idx = inv.r * gridCols.value + inv.c;
-  return { dr, dc, cell: gridCells.value[idx] ?? null, inv };
+  const inv = inverseRC(dr, dc, layout.gridRows, layout.gridCols);
+  // In sensor coordinates, inverseRC yields unrotated SENSOR grid indices; convert them back to board
+  // row/col through the active mapping before reading the board-order frame codes. (Board mode uses the
+  // grid indices directly.) / 传感器坐标下 inverseRC 得到的是未旋转的样片网格行列，须经当前映射反查板端行列；
+  // 板端坐标模式直接使用网格行列。
+  const ctx = currentDrawContext();
+  if (ctx.sensorMode && ctx.mapping) {
+    const invR = inverseMap(ctx.mapping.rowToSensor);
+    const invC = inverseMap(ctx.mapping.colToSensor);
+    const br = invR[inv.r];
+    const bc = invC[inv.c];
+    if (br === undefined || bc === undefined) return null;
+    return { dr, dc, cell: cellForBoardRC(br, bc), inv: { r: br, c: bc } };
+  }
+  return { dr, dc, cell: cellForBoardRC(inv.r, inv.c), inv };
 }
 
 function onCanvasClick(event: MouseEvent): void {
@@ -979,8 +1466,8 @@ function onCanvasMove(event: MouseEvent): void {
   if (!hit) { hover.show = false; return; }
   const box = boxRef.value;
   if (!box) return;
-  const rect = box.getBoundingClientRect();
   const c = hit.cell;
+  const ctxNow = currentDrawContext();
   if (!c) {
     hover.title = t('wiring.unconnected');
     hover.lines = [t('heatmap.qualityMissing')];
@@ -988,7 +1475,7 @@ function onCanvasMove(event: MouseEvent): void {
     hover.title = 'R' + (c.br + 1) + '/C' + (c.bc + 1) + ' · code ' + c.rawCode;
     hover.lines = [t(qualityKey(c.decoded.quality)), c.decoded.reason || t('heatmap.noData')];
   } else {
-    hover.title = (sensorMode.value ? 'R' + (c.sr ?? 0) + '/C' + (c.sc ?? 0) + ' ← ' : '') + 'R' + (c.br + 1) + '/C' + (c.bc + 1);
+    hover.title = (ctxNow.sensorMode ? 'R' + (c.sr ?? 0) + '/C' + (c.sc ?? 0) + ' ← ' : '') + 'R' + (c.br + 1) + '/C' + (c.bc + 1);
     hover.lines = [formatOhmsValue(c.decoded.ohms), t('heatmap.code') + ' ' + c.rawCode + ' · ' + c.decoded.quality];
   }
   // Viewport coordinates: the popup is position:fixed so it can flip above/left of the cursor and
@@ -1049,22 +1536,23 @@ function onCanvasKeydown(event: KeyboardEvent): void {
   event.preventDefault();
   const sg = selectedGrid.value;
   if (!sg) {
-    if (gridCells.value.length > 0) {
-      const first = gridCells.value.find((c) => c !== null);
+    const cellsNow = gridCells.value;
+    if (cellsNow.length > 0) {
+      const first = cellsNow.find((c) => c !== null);
       if (first) updateSelection(first.br, first.bc);
     }
     return;
   }
-  const disp = forward(sg.row, sg.col);
+  const dims = displayDims(gridRows.value, gridCols.value);
+  const disp = forwardRC(sg.row, sg.col, gridRows.value, gridCols.value);
   let dr = disp.dr;
   let dc = disp.dc;
   if (event.key === 'ArrowLeft') dc--;
   if (event.key === 'ArrowRight') dc++;
   if (event.key === 'ArrowUp') dr--;
   if (event.key === 'ArrowDown') dr++;
-  const dims = displayDims();
   if (dr < 0 || dr >= dims.rows || dc < 0 || dc >= dims.cols) return;
-  const inv = inverse(dr, dc);
+  const inv = inverseRC(dr, dc, gridRows.value, gridCols.value);
   const cell = gridCells.value[inv.r * gridCols.value + inv.c];
   if (!cell) return;
   updateSelection(cell.br, cell.bc);
@@ -1078,13 +1566,43 @@ function onSpeedChange(event: Event): void {
   setReplaySpeed(Number((event.target as HTMLSelectElement).value));
 }
 
+// ------------------------------------------------------------------ watchers
+watch(activeWorkbenchThemeId, () => paintCanvas(), { flush: 'sync' });
 watch(
-  () => [gridCells.value, selectedGrid.value?.row, selectedGrid.value?.col, colorMode.value, lockRange.value, lockedMin.value, lockedMax.value, rotation.value, mirror.value, viewMode.value, settings.theme],
-  scheduleDraw
+  () => [colorMode.value, lockRange.value, lockedMin.value, lockedMax.value, rotation.value, mirror.value, viewMode.value, gridRows.value, gridCols.value],
+  () => { requestPaint(); refreshUi(true); }
 );
 watch(
-  () => frame.value?.index,
-  () => scheduleDraw()
+  () => [liveBoard.value?.selectedRow, liveBoard.value?.selectedCol, replaySel.row, replaySel.col],
+  () => { requestPaint(); refreshUiThrottled(); }
+);
+watch(
+  () => [liveBoard.value?.binding, liveBoard.value?.info?.key, liveBoard.value?.info?.boot, replay.meta?.mapping, replay.meta?.id],
+  () => { refreshUi(true); requestPaint(); }
+);
+watch(
+  () => [replay.meta?.id, replay.active, replay.index, currentReplayFrame.value ? frameSig(currentReplayFrame.value) : 'none'],
+  () => {
+    if (isReplayView.value) {
+      const f = currentReplayFrame.value;
+      drawFrame = f;
+      drawFrameSig = frameSig(f);
+      paintCanvas();
+      refreshUi(true);
+      if (inspectorTab.value === 'trend') {
+        if (trendMode !== 'replay') startTrend();
+        else { rebuildReplayTrend(); trendSampleCount.value = trendPeaksRef.value.sampleCount; trendRevision.value++; }
+      }
+    } else {
+      drawFrame = null;
+      drawFrameSig = '';
+      syncDisplaySubscription();
+      paintCanvas();
+      refreshUi(true);
+      if (inspectorTab.value === 'trend') startTrend();
+    }
+  },
+  { immediate: true }
 );
 watch(
   () => [replay.meta?.id, replay.active],
@@ -1093,34 +1611,62 @@ watch(
       replayViewMode.value = mapping.value ? 'sensor' : 'board';
       ensureReplaySelection();
       inspectorTab.value = 'point';
-      scheduleDraw();
+      requestPaint();
     }
   },
   { immediate: true }
 );
 watch(
   () => liveBoard.value?.id,
-  () => { inspectorTab.value = 'point'; scheduleDraw(); }
+  () => {
+    inspectorTab.value = 'point';
+    syncDisplaySubscription();
+    drawFrame = null;
+    drawFrameSig = '';
+    refreshUi(true);
+    requestPaint();
+  }
 );
 watch(
-  () => liveBoard.value?.binding,
-  () => { ensureReplaySelection(); scheduleDraw(); }
+  () => [liveBoard.value?.session?.sid ?? null, liveBoard.value?.lastSession?.sid ?? null],
+  () => { if (trendMode === 'live' && inspectorTab.value === 'trend') startTrend(); }
 );
-watch(showInspector, () => setTimeout(scheduleDraw, 50));
+watch(
+  () => [liveBoard.value?.selectedRow, liveBoard.value?.selectedCol, replaySel.row, replaySel.col, liveBoard.value?.id, replay.meta?.id, isReplayView.value],
+  () => { if (inspectorTab.value === 'trend') startTrend(); }
+);
+watch(inspectorTab, (tab) => { if (tab === 'trend') startTrend(); else stopTrend(); });
+watch(showInspector, () => { setTimeout(() => requestPaint(), 50); });
+watch(
+  () => liveBoard.value?.viewPaused,
+  () => { if (inspectorTab.value === 'trend' && liveBoard.value && !liveBoard.value.viewPaused) refreshUi(true); }
+);
 
 onMounted(() => {
-  scheduleDraw();
+  syncDisplaySubscription();
+  refreshUi(true);
+  paintCanvas();
   if (boxRef.value && typeof ResizeObserver !== 'undefined') {
-    canvasObserver = new ResizeObserver(() => scheduleDraw());
+    canvasObserver = new ResizeObserver(() => requestPaint());
     canvasObserver.observe(boxRef.value);
   }
-  // Initial selection for replay / live binding.
   ensureReplaySelection();
+  if (inspectorTab.value === 'trend') startTrend();
+  uiTimer = setInterval(() => {
+    syncDisplaySubscription();
+    fallbackFramePoll();
+    ingestTrendFallback();
+    refreshUi();
+  }, 100);
 });
 onBeforeUnmount(() => {
   canvasObserver?.disconnect();
   canvasObserver = null;
   if (raf) cancelAnimationFrame(raf);
+  if (uiTimer !== null) { clearInterval(uiTimer); uiTimer = null; }
+  pipelineDrawUnsub?.();
+  pipelineDrawUnsub = null;
+  stopTrendSubscription();
   const w = window as unknown as { __ARRAYREADER_HEATMAP_DEBUG__?: HeatmapAxisDebug };
   if (w.__ARRAYREADER_HEATMAP_DEBUG__) delete w.__ARRAYREADER_HEATMAP_DEBUG__;
 });

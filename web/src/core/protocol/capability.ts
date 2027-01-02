@@ -4,6 +4,7 @@ import {
   CAP_CONTINUOUS, CAP_SINGLE, DIR_FWD, DIR_REV, MODE_P2, MODEL_L1, MODEL_SIM
 } from './constants';
 import type { Info } from './types';
+import { identityGate } from './profiles';
 
 export type TransportKind = 'sim' | 'serial';
 
@@ -11,7 +12,8 @@ export type RateStatusCode =
   | 'ok' | 'no_board' | 'no_handshake' | 'conflict' | 'readonly' | 'not_controllable'
   | 'sim_spoofed' | 'unregistered_model' | 'unregistered_configuration'
   | 'invalid_bidir' | 'invalid_mode_table' | 'mode_unsupported' | 'direction_unsupported'
-  | 'zero_limit' | 'continuous_disabled' | 'single_unsupported';
+  | 'zero_limit' | 'continuous_disabled' | 'single_unsupported'
+  | 'identity_unverified' | 'identity_conflict' | 'invalid_identity' | 'layout_unsupported';
 
 export interface ControlOptions {
   boardPresent?: boolean;
@@ -39,6 +41,17 @@ export function evaluateControl(info: Info | null, transport: TransportKind, opt
   if (opts.conflict) return { ok: false, status: 'conflict' };
   if (opts.readonlyReason) return { ok: false, status: 'readonly' };
   if (opts.controllable === false) return { ok: false, status: 'not_controllable' };
+  // V1.1 clue (0x22 or 0x23 present): identity gate applies to both legacy START and START_PROFILE.
+  // 出现任一 V1.1 线索时，身份门禁对新旧 START 同时生效；无新 TLV 的旧固件保持原行为。
+  if (info.identityPresent || info.profileTablePresent) {
+    const gate = identityGate(info);
+    if (!gate.canStart) {
+      if (gate.code === 'unverified') return { ok: false, status: 'identity_unverified' };
+      if (gate.code === 'conflict') return { ok: false, status: 'identity_conflict' };
+      if (gate.code === 'layout_unsupported') return { ok: false, status: 'layout_unsupported' };
+      return { ok: false, status: 'invalid_identity' };
+    }
+  }
   if (transport === 'serial') {
     if (info.model === MODEL_SIM) return { ok: false, status: 'sim_spoofed' };
     if (info.model !== MODEL_L1) return { ok: false, status: 'unregistered_model' };
@@ -245,5 +258,9 @@ export const CAPABILITY_STATUS_TEXT: Record<RateStatusCode, string> = {
   direction_unsupported: 'direction unsupported',
   zero_limit: 'maximum rate is zero',
   continuous_disabled: 'continuous acquisition disabled',
-  single_unsupported: 'single read unsupported'
+  single_unsupported: 'single read unsupported',
+  identity_unverified: 'board identity unverified',
+  identity_conflict: 'board identity conflict',
+  invalid_identity: 'invalid identity TLV',
+  layout_unsupported: 'unsupported hardware layout'
 };

@@ -123,6 +123,10 @@ export interface CurrentFrameSourceOptions {
   capturedUtc?: string;
   sourceKindLabel?: string;
   mapping?: Record<string, unknown> | null;
+  /** Optional V1.1 anomaly counters block (snake_case) stored in the frozen manifest. */
+  anomalies?: Record<string, unknown> | null;
+  /** Optional V1.1 0x89 profile-status snapshot (snake_case) stored in the frozen manifest. */
+  profileStatus?: Record<string, unknown> | null;
 }
 
 /**
@@ -159,6 +163,8 @@ export function createCurrentFrameSource(options: CurrentFrameSourceOptions): Cs
     info_by_role: { '1': { rows, cols, data_len: dataLen } },
     counts: { frames: 1, temp_events: 0 },
   };
+  if (options.anomalies) manifest.anomalies = { ...options.anomalies };
+  if (options.profileStatus) manifest.profile_status = { ...options.profileStatus };
   const entry: CsvIndexEntry = {
     i: frameIndex, seq, us, recvMonoNs: mono, recvUnixNs: unix,
     offset: frameIndex * dataLen, length: dataLen,

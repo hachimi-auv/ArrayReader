@@ -377,7 +377,7 @@ function safeRate(source: CsvSource): Record<string, unknown> {
     const n = Number(v);
     return Number.isFinite(n) ? Math.round((n / 1000) * 1e6) / 1e6 : null;
   };
-  return {
+  const out: Record<string, unknown> = {
     requested_hz: hz('mhz_req'),
     ack_hz: hz('mhz_ack'),
     mode: session.mode ?? null,
@@ -387,6 +387,39 @@ function safeRate(source: CsvSource): Record<string, unknown> {
     },
     source: 'recording manifest session (mhz_req/mhz_ack are milli-Hz)',
   };
+  // V1.1 dual-firmware/precision-profile semantics: target report (ACK), internal matrices, polarity,
+  // span and timestamp meaning. Emitted only when V1.1 session keys exist so old records/goldens stay unchanged.
+  // V1.1 双固件/精测档语义：目标回报（ACK）、内部矩阵数、极性、跨度与时间戳含义；仅 V1.1 会话存在时输出，旧记录/黄金样例不变。
+  const v11Keys = ['strategy', 'acquisition_profile_id', 'acquisition_profile_n', 'acquisition_profile_mode',
+    'acquisition_profile_flags', 'acquisition_profile_span_us', 'acquisition_profile_integ_ns',
+    'acquisition_profile_table_version', 'acquisition_profile_actual_mhz', 'polarity', 'timestamp_meaning'];
+  if (v11Keys.some((k) => k in session)) {
+    const actualRaw = session.acquisition_profile_actual_mhz;
+    const actualPresent = actualRaw !== undefined && actualRaw !== null;
+    const hzValue = (v: unknown): number | null => {
+      if (v === undefined || v === null) return null;
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.round((n / 1000) * 1e6) / 1e6 : null;
+    };
+    out.profile = {
+      strategy: session.strategy ?? '',
+      id: session.acquisition_profile_id ?? null,
+      n: session.acquisition_profile_n ?? null,
+      mode: session.acquisition_profile_mode ?? null,
+      flags: session.acquisition_profile_flags ?? null,
+      table_version: session.acquisition_profile_table_version ?? null,
+      actual_mhz: actualPresent ? actualRaw : null,
+      actual_hz: actualPresent ? hzValue(actualRaw) : hz('mhz_ack'),
+      span_us: session.acquisition_profile_span_us ?? null,
+      integ_ns: session.acquisition_profile_integ_ns ?? null,
+      polarity: session.polarity ?? 'bipolar',
+      timestamp_meaning: session.timestamp_meaning ?? 'group_first_scan_start',
+    };
+    for (const k of ['target_mcu', 'observed_mcu', 'layout_id', 'identity_status']) {
+      if (k in session) out[k] = session[k];
+    }
+  }
+  return out;
 }
 
 const MAPPING_RULES = [

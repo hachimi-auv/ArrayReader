@@ -63,46 +63,72 @@ test('settings: font scale persistence, themes, language, keyboard shortcuts and
   await page.getByTestId('tab-heatmap').click();
 
   // --- Theme preview → cancel restores original; click locks; Apply persists; reload keeps theme ---
+  // Round 7 supersedes the old root-theme/DOM-overlay assertions: only the workbench scope previews; html[data-theme]
+  // and the picker modal/backdrop keep the committed theme; the wipe uses native View Transition snapshots
+  // (no .arrayreader-theme-wipe element), and cancel/apply follow the new scoped state rules.
   await page.getByTestId('activity-settings').click();
   await page.getByTestId('settings-open-theme').click();
+  await expect(page.getByTestId('theme-picker-dialog')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'lavender');
+  await expect(page.getByTestId('workbench-theme-scope')).toHaveAttribute('data-theme', 'lavender');
+  const pickerBefore = await page.getByTestId('theme-picker-dialog').evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { bg: s.backgroundColor, color: s.color, border: s.borderColor, scheme: getComputedStyle(document.documentElement).colorScheme, same: ((el as unknown as { __r7?: string }).__r7 = 'stable') === 'stable' };
+  });
   await page.click('#theme-graphite');
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'graphite');
-  // The wipe overlay never accepts pointer events.
-  const wipe = page.locator('.arrayreader-theme-wipe');
-  if (await wipe.count()) expect(await wipe.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none');
-  await page.getByTestId('theme-cancel').click();
+  await expect(page.getByTestId('workbench-theme-scope')).toHaveAttribute('data-theme', 'graphite');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'lavender');
-  await page.waitForTimeout(350);
+  await expect(page.getByTestId('theme-picker-dialog')).toBeVisible();
+  await expect(page.locator('.arrayreader-theme-wipe')).toHaveCount(0);
+  const pickerDuring = await page.getByTestId('theme-picker-dialog').evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { bg: s.backgroundColor, color: s.color, border: s.borderColor, scheme: getComputedStyle(document.documentElement).colorScheme, same: (el as unknown as { __r7?: string }).__r7 === 'stable' };
+  });
+  expect(pickerDuring).toEqual(pickerBefore);
+  await page.waitForTimeout(360);
+  await expect(page.locator('html')).not.toHaveAttribute('data-theme-wipe', /in|out/);
+  await page.getByTestId('theme-cancel').click();
+  await expect(page.getByTestId('theme-picker-dialog')).toHaveCount(0);
+  await expect(page.getByTestId('workbench-theme-scope')).toHaveAttribute('data-theme', 'lavender');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'lavender');
+  await page.waitForTimeout(360);
+  await expect(page.locator('html')).not.toHaveAttribute('data-theme-wipe', /in|out/);
   await page.getByTestId('activity-settings').click();
   await page.getByTestId('settings-open-theme').click();
+  await expect(page.getByTestId('theme-picker-dialog')).toBeVisible();
   await page.click('#theme-graphite');
   await page.getByTestId('theme-apply').click();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'graphite');
   await expect(page.getByTestId('theme-apply')).toHaveCount(0);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'graphite');
+  await expect(page.getByTestId('workbench-theme-scope')).toHaveAttribute('data-theme', 'graphite');
+  await expect(page.locator('html')).not.toHaveAttribute('data-theme-wipe', /in|out/);
   await screenshot(page, 'ui-03-graphite-theme');
   // Persisted across reload (applying a theme closes the settings dialog already).
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('welcome-page')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'graphite');
+  await expect(page.getByTestId('workbench-theme-scope')).toHaveAttribute('data-theme', 'graphite');
   // High-contrast themes via picker, then back to lavender.
   await page.getByTestId('activity-settings').click();
   await page.getByTestId('settings-open-theme').click();
   await page.click('#theme-contrast');
   await page.getByTestId('theme-apply').click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'contrast');
+  await expect(page.getByTestId('workbench-theme-scope')).toHaveAttribute('data-theme', 'contrast');
   await screenshot(page, 'ui-04-contrast-theme');
   await page.getByTestId('activity-settings').click();
   await page.getByTestId('settings-open-theme').click();
   await page.click('#theme-contrast-light');
   await page.getByTestId('theme-apply').click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'contrast-light');
+  await expect(page.getByTestId('workbench-theme-scope')).toHaveAttribute('data-theme', 'contrast-light');
   await screenshot(page, 'ui-05-contrast-light-theme');
   await page.getByTestId('activity-settings').click();
   await page.getByTestId('settings-open-theme').click();
   await page.click('#theme-lavender');
   await page.getByTestId('theme-apply').click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'lavender');
+  await expect(page.getByTestId('workbench-theme-scope')).toHaveAttribute('data-theme', 'lavender');
 
   // --- Keyboard shortcuts (after reload there are no boards): add a simulator again ---
   await addL1(page);

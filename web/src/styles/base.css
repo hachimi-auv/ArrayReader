@@ -54,13 +54,58 @@
   --radius: 7px;
   --radius-lg: 11px;
   --focus-visible: 0 0 0 2px var(--panel), 0 0 0 4px var(--focus-ring);
+  --theme-wipe-ms: 280ms;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236b6478' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --on-danger: #fff;
 }
 
 :root[data-theme='contrast'],
-:root[data-theme='contrast-light'] {
+:root[data-theme='contrast-light'],
+.workbench-theme-scope[data-theme='contrast'],
+.workbench-theme-scope[data-theme='contrast-light'] {
   --shadow-pop: 0 0 0 2px var(--border), 0 10px 30px rgba(0, 0, 0, 0.25);
   --shadow-panel: none;
   --strong: var(--text);
+}
+
+/* Workbench-only preview scope (Round 7). Raw colour tokens are set inline from the preview theme;
+   derived colour-mix tokens are re-declared here so they resolve against the preview colours, not
+   against the committed :root values inherited by the picker modal/backdrop. Font/layout tokens stay
+   inherited from :root. */
+.workbench-theme-scope {
+  --strong: color-mix(in srgb, var(--text) 88%, transparent);
+  --panel-soft: color-mix(in srgb, var(--panel) 84%, var(--nav));
+  --panel-tint: color-mix(in srgb, var(--accent) 7%, var(--panel));
+  --panel-accent: color-mix(in srgb, var(--accent) 13%, var(--panel));
+  --hover-bg: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  --active-bg: color-mix(in srgb, var(--selected) 78%, var(--panel));
+  --border-soft: color-mix(in srgb, var(--border) 62%, var(--panel));
+  --border-strong: color-mix(in srgb, var(--border) 82%, var(--text));
+  --focus-ring: color-mix(in srgb, var(--accent) 82%, var(--text));
+  --focus-visible: 0 0 0 2px var(--panel), 0 0 0 4px var(--focus-ring);
+  --shadow-pop: 0 8px 28px color-mix(in srgb, #000 18%, transparent);
+  --shadow-panel: 0 1px 2px color-mix(in srgb, #000 7%, transparent);
+  --danger-bg: color-mix(in srgb, var(--error) 12%, var(--panel));
+  --warn-bg: color-mix(in srgb, var(--warn) 12%, var(--panel));
+  --ok-bg: color-mix(in srgb, var(--ok) 12%, var(--panel));
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236b6478' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --on-danger: #fff;
+}
+.workbench-theme-scope[data-theme='contrast'],
+.workbench-theme-scope[data-theme='contrast-light'] {
+  --shadow-pop: 0 0 0 2px var(--border), 0 10px 30px rgba(0, 0, 0, 0.25);
+  --shadow-panel: none;
+  --strong: var(--text);
+}
+:root[data-theme='graphite'],
+:root[data-theme='contrast'],
+.workbench-theme-scope[data-theme='graphite'],
+.workbench-theme-scope[data-theme='contrast'] {
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23cccccc' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+:root[data-theme='contrast'],
+.workbench-theme-scope[data-theme='contrast'] {
+  --on-danger: #000;
 }
 
 * {
@@ -143,11 +188,28 @@ a {
   border: 2px solid transparent;
 }
 
-/* View Transitions: left-to-right theme reveal. / 主题揭色过渡。 */
+/* View Transitions (Round 7): workbench-only left-to-right preview reveal and right-to-left restore.
+   The root snapshots contain the whole page, but the modal/backdrop/root keep the committed theme and
+   the picker UI updates before the transition starts; only the workbench area differs between the old
+   and new snapshots. No solid overlay element covers the real content. Direction is set on <html>. */
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation: none;
   mix-blend-mode: normal;
+}
+:root[data-theme-wipe='in']::view-transition-new(root) {
+  animation: theme-wipe-in var(--theme-wipe-ms, 280ms) cubic-bezier(.22, .8, .25, 1) both;
+}
+:root[data-theme-wipe='out']::view-transition-new(root) {
+  animation: theme-wipe-out var(--theme-wipe-ms, 280ms) cubic-bezier(.22, .8, .25, 1) both;
+}
+@keyframes theme-wipe-in {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+@keyframes theme-wipe-out {
+  from { clip-path: inset(0 0 0 100%); }
+  to { clip-path: inset(0 0 0 0); }
 }
 
 button,
@@ -328,10 +390,7 @@ pre,
 .btn.danger.solid {
   background: var(--error);
   border-color: var(--error);
-  color: #fff;
-}
-:root[data-theme='contrast'] .btn.danger.solid {
-  color: #000;
+  color: var(--on-danger);
 }
 .btn.ghost {
   background: transparent;
@@ -447,14 +506,10 @@ pre,
 .select {
   appearance: none;
   padding-right: 28px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236b6478' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-image: var(--select-arrow);
   background-repeat: no-repeat;
   background-position: right 7px center;
   background-size: 14px;
-}
-:root[data-theme='graphite'] .select,
-:root[data-theme='contrast'] .select {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23cccccc' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 .select.small,
 .input.small {

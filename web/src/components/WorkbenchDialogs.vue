@@ -41,16 +41,47 @@
     </template>
   </BaseModal>
 
-  <!-- Rate change -->
-  <BaseModal :open="rateDialog.open" :title="t('dialog.confirmRateTitle')" testid="rate-dialog" @close="closeRateDialog">
+  <!-- Rate / strategy change -->
+  <BaseModal :open="rateDialog.open" :title="rateDialogTitle" testid="rate-dialog" @close="closeRateDialog">
     <div v-if="rateBoard" class="small">
       <strong>{{ rateBoard.label }}</strong>
-      <span class="muted"> · {{ t('dialog.confirmRateTitle') }}</span>
+      <span class="muted"> · {{ rateDialogTitle }}</span>
     </div>
     <p v-if="rateDialog.needsRecordingConfirm" class="callout warn small mt-8" data-testid="rate-recording-warning">
-      <AppIcon name="warning" :size="15" /><span class="grow">{{ t('dialog.confirmRateBody', { board: rateBoard ? rateBoard.label : '' }) }}</span>
+      <AppIcon name="warning" :size="15" /><span class="grow">{{ t('dialog.confirmRateBody', { board: rateBoard ? rateBoard.label : '' })}}{{ rateDialogIsV11 ? ' ' + t('dialog.rateRecordingNote') : '' }}</span>
     </p>
-    <label class="field mt-10">
+    <label v-if="rateDialogIsV11" class="field mt-10">
+      <span>{{ t('dialog.rateStrategy') }}</span>
+      <select class="select" :value="rateDialogStrategy" data-testid="rate-dialog-strategy" :disabled="rateDialog.stopping" @change="onRateDialogStrategyChange">
+        <option v-for="opt in rateDialogStrategyOptions" :key="opt.strategy" :value="opt.strategy" :disabled="!opt.available">
+          {{ strategyLabel(opt.strategy) }}{{ opt.available ? '' : ' · ' + strategyReason(opt) }}
+        </option>
+      </select>
+    </label>
+    <label v-if="rateDialogIsV11 && rateDialogStrategy === 'precision'" class="field mt-10">
+      <span>{{ t('dialog.rateProfile') }}</span>
+      <select class="select" :value="rateDialogProfileId !== null ? String(rateDialogProfileId) : ''" data-testid="rate-dialog-profile" :disabled="rateDialog.stopping || rateDialogProfiles.length === 0" @change="onRateDialogProfileChange">
+        <option v-if="rateDialogProfileId === null" value="" disabled>{{ t('dialog.rateProfile') }}</option>
+        <option v-for="p in rateDialogProfiles" :key="p.id" :value="String(p.id)">{{ profileOptionLabel(p) }}</option>
+      </select>
+    </label>
+    <div v-if="rateDialogIsV11 && rateDialogStrategy !== 'low-latency'" class="muted xs mt-4" data-testid="rate-dialog-profile-hint">{{ rateDialogProfileHint }}</div>
+    <div v-if="rateDialogIsV11 && rateDialogStrategy === 'extreme'" class="callout warn small mt-8" data-testid="rate-dialog-u-warning">
+      <AppIcon name="warning" :size="14" /><span class="grow">{{ t('sidebar.experimentalUWarning') }}</span>
+    </div>
+    <div v-if="rateDialogIsV11 && (rateDialogStrategy === 'high-speed' || rateDialogStrategy === 'extreme')" class="exp-dialog-confirm mt-8" data-testid="rate-dialog-experimental-confirm">
+      <div v-if="!settings.experimentalProfiles" class="callout danger small" data-testid="rate-dialog-experimental-off">
+        <AppIcon name="alertCircle" :size="14" /><span class="grow">{{ t('sidebar.experimentalSwitchOff') }}</span>
+      </div>
+      <template v-else>
+        <div class="muted xs">{{ t('dialog.rateExperimentalHint') }}</div>
+        <label class="check small mt-4">
+          <input type="checkbox" :checked="rateDialogExperimentalAck" data-testid="rate-dialog-experimental-ack" :disabled="rateDialog.stopping" @change="onRateDialogExperimentalAck" />
+          <span>{{ t('dialog.rateExperimentalAck') }}</span>
+        </label>
+      </template>
+    </div>
+    <label v-if="!rateDialogIsV11 || rateDialogStrategy === 'low-latency'" class="field mt-10">
       <span>{{ t('sidebar.rate') }} ({{ t('sidebar.rateUnit') }})</span>
       <input
         v-model="rateDialog.text"
@@ -63,8 +94,8 @@
         @keydown.enter.prevent="submitRate"
       />
     </label>
-    <div v-if="rateHint" class="muted xs mt-4">{{ rateHint }}</div>
-    <div v-if="ratePresets.length" class="row gap-6 wrap mt-8">
+    <div v-if="(!rateDialogIsV11 || rateDialogStrategy === 'low-latency') && rateHint" class="muted xs mt-4">{{ rateHint }}</div>
+    <div v-if="(!rateDialogIsV11 || rateDialogStrategy === 'low-latency') && ratePresets.length" class="row gap-6 wrap mt-8">
       <span class="muted xs">{{ t('sidebar.ratePreset') }}</span>
       <button
         v-for="preset in ratePresets"
@@ -76,16 +107,17 @@
         @click="rateDialog.text = formatMhz(preset.mhz)"
       >{{ formatMhz(preset.mhz) }} {{ t('sidebar.rateUnit') }}</button>
     </div>
-    <div v-if="rateCheck && !rateCheck.ok" class="callout danger small mt-8" data-testid="rate-invalid">
-      <AppIcon name="alertCircle" :size="14" /><span class="grow">{{ rateErrorText }}</span>
+    <div v-if="rateInvalidText" class="callout danger small mt-8" data-testid="rate-invalid">
+      <AppIcon name="alertCircle" :size="14" /><span class="grow">{{ rateInvalidText }}</span>
     </div>
     <div v-if="rateDialog.error" class="callout danger small mt-8" data-testid="rate-error">
       <AppIcon name="alertCircle" :size="14" /><span class="grow">{{ rateDialog.error }}</span>
     </div>
-    <div class="muted xs mt-8">{{ t('rate.ackNote') }}</div>
+    <div v-if="rateDialogIsV11 && rateDialogSameSelection" class="muted xs mt-8" data-testid="rate-dialog-same">{{ t('dialog.rateSame') }}</div>
+    <div class="muted xs mt-8">{{ rateDialogIsV11 ? t('dialog.rateV11Note') : t('rate.ackNote') }}</div>
     <template #footer>
       <button type="button" class="btn" :disabled="rateDialog.stopping" @click="closeRateDialog">{{ rateDialog.needsRecordingConfirm ? t('dialog.confirmRateCancel') : t('common.cancel') }}</button>
-      <button type="button" class="btn primary" :disabled="rateDialog.stopping || !rateCheck || !rateCheck.ok" data-testid="rate-confirm" @click="submitRate">
+      <button type="button" class="btn primary" :disabled="rateDialog.stopping || !rateCanConfirm" data-testid="rate-confirm" @click="submitRate">
         <AppIcon name="wave" :size="14" /> {{ rateDialog.stopping ? t('sidebar.connecting') : (rateDialog.needsRecordingConfirm ? t('dialog.confirmRateConfirm') : t('sidebar.rateApply')) }}
       </button>
     </template>
@@ -303,20 +335,25 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import AppIcon from './AppIcon.vue';
 import BaseModal from './BaseModal.vue';
 import { t, type MessageKey } from '../i18n';
 import { detectCapabilities } from '../app/capabilities';
 import { formatDuration } from '../core/util/format';
-import { buildRatePresets, formatMhz } from '../core/protocol';
+import {
+  buildRatePresets, canUseProfiles, classifyProfile, formatMhz, identityGate, profileEntries, profileTiming,
+  type AcquisitionStrategy, type ProfileEntry
+} from '../core/protocol';
+import { settings } from '../app/ui';
+import * as workbenchApi from '../app/workbench';
 import {
   applyRateChange, closeComboChoiceDialog, closeRateDialog, closeRecordStopDialog, closeSaveRecordDialog, closeSerialDialog, closeDiscardDialog, comboChoiceUseRaw, continueUnconfirmedWiringEdit,
   closeOnboarding, closeReconnectDialog, closeSerialControlSwitch, comboChoiceDialog, confirmComboChoice, confirmDiscardOrDelete, confirmRemoveSim, confirmSaveRecord,
   confirmSerialControlSwitch, confirmStopAll, connectRealDevice, discardDialog, findBoard, findRecordingMeta, findSensorRecord,
   fixedReviewMessage, getBoardCapability, lostDialog, onboardingDialog, onboardingManual, onboardingPreset, onboardingRaw,
   openRecordStopDiscard, openRecordStopExport, openRecordStopSave, rateDialog, rateHintForBoard, reconnectBoard,
-  reconnectChange, reconnectDialog, reconnectKeep, reconnectRaw, recordStopDialog, removeSimDialog, saveRecordDialog, selectComboChoice, setComboChoiceAcknowledged,
+  profileTableFailureKey, reconnectChange, reconnectDialog, reconnectKeep, reconnectRaw, recordStopDialog, removeSimDialog, saveRecordDialog, selectComboChoice, setComboChoiceAcknowledged,
   serialControlSwitch, serialDialog, stopAllDialog, validateBoardRate
 } from '../app/workbench';
 
@@ -433,17 +470,164 @@ function roleLabel(role: number): string {
 const stopMeta = computed(() => (recordStopDialog.open ? findRecordingMeta(recordStopDialog.draftId) : null));
 const stopBoard = computed(() => (recordStopDialog.open ? findBoard(recordStopDialog.boardId) : null));
 const discardMeta = computed(() => (discardDialog.open ? findRecordingMeta(discardDialog.draftId) : null));
+type RateBoardExt = NonNullable<ReturnType<typeof findBoard>> & {
+  strategy?: AcquisitionStrategy;
+  profileId?: number | null;
+  profileEntries?: ProfileEntry[];
+  experimentalAck?: boolean;
+};
+type RateDialogExt = typeof rateDialog & { strategy?: AcquisitionStrategy; profileId?: number | null };
+interface DialogStrategyOption { strategy: AcquisitionStrategy; available: boolean; reasonKey?: string; params?: Record<string, string | number>; }
+const wbRateApi = workbenchApi as unknown as {
+  acknowledgeExperimental?: (boardId: string, strategy: AcquisitionStrategy, acknowledged?: boolean) => void;
+};
+
 const rateBoard = computed(() => findBoard(rateDialog.boardId));
+const rateBoardExt = computed<RateBoardExt | null>(() => (rateBoard.value as RateBoardExt | null) ?? null);
+const rateDialogExt = computed<RateDialogExt>(() => rateDialog as RateDialogExt);
+const rateDialogIsV11 = computed(() => {
+  const info = rateBoard.value?.info;
+  return Boolean(info && (info.identityPresent || info.profileTablePresent));
+});
+const rateDialogTitle = computed(() => (rateDialogIsV11.value ? t('dialog.rateTitleV11') : t('dialog.confirmRateTitle')));
+const rateDialogStrategy = computed<AcquisitionStrategy>(() => rateDialogExt.value.strategy ?? rateBoardExt.value?.strategy ?? 'low-latency');
+const rateDialogProfileId = computed<number | null>(() => {
+  const ext = rateDialogExt.value;
+  if (ext.profileId !== undefined) return ext.profileId;
+  return rateBoardExt.value?.profileId ?? null;
+});
+const rateDialogExperimentalAck = computed(() => Boolean(rateBoardExt.value?.experimentalAck));
+
+const rateDialogProfiles = computed<ProfileEntry[]>(() => {
+  const entries = rateBoardExt.value?.profileEntries ?? [];
+  return entries.filter((e) => classifyProfile(e) === 'precision').sort((a, b) => a.actualMhz - b.actualMhz || a.id - b.id);
+});
+
+const rateDialogStrategyOptions = computed<DialogStrategyOption[]>(() => {
+  const b = rateBoardExt.value;
+  if (!b?.info) return [];
+  const info = b.info;
+  const gate = identityGate(info);
+  const entries = b.profileEntries ?? profileEntries(info);
+  const usable = Boolean(gate.canUseProfiles && canUseProfiles(info));
+  const identityDenied = !gate.canStart;
+  const problem = info.profileTableProblem;
+  const tableKey = identityDenied ? 'sidebar.strategyReason.identity' : (problem ? 'sidebar.strategyReason.profileTable' : 'sidebar.strategyReason.notAnnounced');
+  const tableParams = !identityDenied && problem ? { reason: problem } : undefined;
+  const hasP2 = entries.some((e) => classifyProfile(e) === 'precision');
+  const hasF = entries.some((e) => classifyProfile(e) === 'high-speed');
+  const hasU = entries.some((e) => classifyProfile(e) === 'extreme');
+  const profileOpt = (strategy: AcquisitionStrategy, announced: boolean): DialogStrategyOption => {
+    if (identityDenied) return { strategy, available: false, reasonKey: 'sidebar.strategyReason.identity' };
+    if (!usable || !announced) return { strategy, available: false, reasonKey: tableKey, params: tableParams };
+    if ((strategy === 'high-speed' || strategy === 'extreme') && !settings.experimentalProfiles) {
+      return { strategy, available: false, reasonKey: 'sidebar.strategyReason.experimentalDisabled' };
+    }
+    return { strategy, available: true };
+  };
+  return [
+    profileOpt('precision', usable && hasP2),
+    identityDenied ? { strategy: 'low-latency', available: false, reasonKey: 'sidebar.strategyReason.identity' } : { strategy: 'low-latency', available: true },
+    profileOpt('high-speed', usable && hasF),
+    profileOpt('extreme', usable && hasU)
+  ];
+});
+
+const STRATEGY_LABEL_KEYS: Record<AcquisitionStrategy, MessageKey> = {
+  precision: 'strategy.precision',
+  'low-latency': 'strategy.lowLatency',
+  'high-speed': 'strategy.highSpeed',
+  extreme: 'strategy.extreme'
+};
+function strategyLabel(strategy: AcquisitionStrategy): string {
+  return t(STRATEGY_LABEL_KEYS[strategy] ?? 'strategy.precision');
+}
+function strategyReason(opt: DialogStrategyOption): string {
+  if (opt.reasonKey) {
+    const text = t(opt.reasonKey, opt.params);
+    if (text && text !== opt.reasonKey) return text;
+  }
+  return t('sidebar.strategyReason.unavailable');
+}
+function profileOptionLabel(p: ProfileEntry): string {
+  return t('sidebar.profileOption', { hz: formatMhz(p.actualMhz), n: p.n });
+}
+function fmtMs(value: number): string {
+  return Number.isFinite(value) ? String(Math.round(value * 1000) / 1000) : '—';
+}
+const rateDialogSelectedEntry = computed<ProfileEntry | null>(() => {
+  const b = rateBoardExt.value;
+  if (!b?.info) return null;
+  const strategy = rateDialogStrategy.value;
+  if (strategy === 'low-latency') return null;
+  const entries = b.profileEntries ?? profileEntries(b.info);
+  if (strategy === 'precision') {
+    return entries.find((e) => e.id === rateDialogProfileId.value && classifyProfile(e) === 'precision') ?? null;
+  }
+  return entries.find((e) => classifyProfile(e) === strategy) ?? null;
+});
+const rateDialogProfileHint = computed(() => {
+  const strategy = rateDialogStrategy.value;
+  const b = rateBoard.value;
+  const info = b?.info;
+  if (!b || !info) return '';
+  if (strategy === 'precision') {
+    const entry = rateDialogSelectedEntry.value;
+    if (!entry) return t('dialog.rateProfileNoOptions');
+    const tm = profileTiming(entry);
+    let text = t('sidebar.profileHint.precision', { n: entry.n, hz: formatMhz(entry.actualMhz), span: fmtMs(tm.spanMs), lag: fmtMs(tm.averageLagMs), first: fmtMs(tm.firstFrameWaitMs) });
+    if (entry.id === 1 && entry.n === 32) text += ' ' + t('sidebar.profileHint.static');
+    else if (entry.n > 1) text += ' ' + t('sidebar.profileHint.multi', { n: entry.n });
+    return text;
+  }
+  const entry = rateDialogSelectedEntry.value;
+  if (!entry) {
+    if (!canUseProfiles(info)) {
+      return info.profileTableProblem ? t('sidebar.profileHint.broken', { reason: info.profileTableProblem }) : t('sidebar.profileHint.noProfiles');
+    }
+    return t('sidebar.strategyReason.notAnnounced');
+  }
+  const tm = profileTiming(entry);
+  return strategy === 'high-speed'
+    ? t('sidebar.profileHint.highSpeed', { hz: formatMhz(entry.actualMhz), span: fmtMs(tm.spanMs), lag: fmtMs(tm.averageLagMs) })
+    : t('sidebar.profileHint.extreme', { hz: formatMhz(entry.actualMhz), span: fmtMs(tm.spanMs), lag: fmtMs(tm.averageLagMs) }) + ' ' + t('sidebar.profileHint.unipolar');
+});
+const rateDialogSameSelection = computed(() => {
+  const b = rateBoardExt.value;
+  if (!b || !rateDialogIsV11.value) return false;
+  const strategy = rateDialogStrategy.value;
+  if (strategy !== (b.strategy ?? 'low-latency')) return false;
+  if (strategy === 'precision') return rateDialogProfileId.value === (b.profileId ?? null);
+  return true;
+});
+
+// When switching from a profile session back to low-latency, validate the free-form rate against P2 (not the
+// profile's mode 3/4, which legacy START does not accept). / 从档位会话切回低延迟时按 P2 校验自由速率，而非档位的 F/U 模式。
+const rateEffectiveMode = computed(() => {
+  const b = rateBoard.value;
+  const ext = rateBoardExt.value;
+  if (!b) return 2;
+  if (rateDialogIsV11.value && rateDialogStrategy.value === 'low-latency' && ext && ext.strategy !== 'low-latency') {
+    return 2;
+  }
+  return b.mode;
+});
 const rateCheck = computed(() => {
   const b = rateBoard.value;
   if (!b || !b.info) return null;
-  return validateBoardRate({ ...b, single: false }, rateDialog.text, false);
+  return validateBoardRate({ ...b, mode: rateEffectiveMode.value, single: false }, rateDialog.text, false);
 });
-const rateHint = computed(() => (rateBoard.value ? rateHintForBoard(rateBoard.value).text : ''));
+const rateHint = computed(() => {
+  const b = rateBoard.value;
+  if (!b) return '';
+  if (rateEffectiveMode.value === b.mode) return rateHintForBoard(b).text;
+  return rateHintForBoard({ ...b, mode: rateEffectiveMode.value }).text;
+});
 const ratePresets = computed(() => {
   const b = rateBoard.value;
   if (!b) return [];
-  const cap = getBoardCapability(b, false, b.mode, b.direction);
+  const mode = rateEffectiveMode.value;
+  const cap = mode === b.mode ? getBoardCapability(b, false, b.mode, b.direction) : getBoardCapability({ ...b, mode }, false, mode, b.direction);
   return buildRatePresets(cap?.limit_mhz ?? 0).slice(0, 8);
 });
 const rateErrorText = computed(() => {
@@ -451,6 +635,98 @@ const rateErrorText = computed(() => {
   if (!check || check.ok) return '';
   return t((check.errorKey ?? 'error.rateInvalid') as MessageKey, check.errorParams);
 });
+const rateCanConfirm = computed(() => {
+  if (!rateDialogIsV11.value) return Boolean(rateCheck.value?.ok);
+  const b = rateBoardExt.value;
+  if (!b?.info) return false;
+  const strategy = rateDialogStrategy.value;
+  if (strategy === 'low-latency') return Boolean(rateCheck.value?.ok);
+  if (!canUseProfiles(b.info) || !rateDialogSelectedEntry.value) return false;
+  if (strategy === 'high-speed' || strategy === 'extreme') {
+    return Boolean(settings.experimentalProfiles && rateDialogExperimentalAck.value);
+  }
+  return true;
+});
+const rateInvalidText = computed(() => {
+  if (!rateDialogIsV11.value || rateDialogStrategy.value === 'low-latency') {
+    return rateCheck.value && !rateCheck.value.ok ? rateErrorText.value : '';
+  }
+  const b = rateBoardExt.value;
+  if (!b?.info) return '';
+  const strategy = rateDialogStrategy.value;
+  if (!canUseProfiles(b.info)) {
+    return t(profileTableFailureKey(b.info) as MessageKey) + (b.info.profileTableProblem ? ' (' + b.info.profileTableProblem + ')' : '');
+  }
+  if (!rateDialogSelectedEntry.value) {
+    return strategy === 'precision' ? t('dialog.rateProfileNoOptions') : t('error.profileNotAnnounced');
+  }
+  if ((strategy === 'high-speed' || strategy === 'extreme') && !settings.experimentalProfiles) return t('sidebar.experimentalSwitchOff');
+  if ((strategy === 'high-speed' || strategy === 'extreme') && !rateDialogExperimentalAck.value) return t('error.experimentalRequired');
+  return '';
+});
+
+function syncRateDialogSelection(): void {
+  const ext = rateDialogExt.value;
+  const b = rateBoardExt.value;
+  if (!b) return;
+  if (!ext.strategy) ext.strategy = b.strategy ?? 'low-latency';
+  if (ext.strategy === 'precision') {
+    const list = rateDialogProfiles.value;
+    if (ext.profileId == null || !list.some((p) => p.id === ext.profileId)) ext.profileId = list[0]?.id ?? null;
+    const entry = list.find((p) => p.id === ext.profileId);
+    if (entry) ext.text = formatMhz(entry.actualMhz);
+  } else if (ext.strategy === 'high-speed' || ext.strategy === 'extreme') {
+    const entries = b.profileEntries ?? (b.info ? profileEntries(b.info) : []);
+    const entry = entries.find((e) => classifyProfile(e) === ext.strategy) ?? null;
+    ext.profileId = entry?.id ?? null;
+    if (entry) ext.text = formatMhz(entry.actualMhz);
+  } else {
+    ext.profileId = null;
+    if (!ext.text) ext.text = b.session ? formatMhz(b.session.requestedMhz) : (b.rateText || '10');
+  }
+}
+
+async function onRateDialogStrategyChange(event: Event): Promise<void> {
+  const el = event.target as HTMLSelectElement;
+  const ext = rateDialogExt.value;
+  const next = el.value as AcquisitionStrategy;
+  if (next !== 'low-latency' && next !== 'precision' && next !== 'high-speed' && next !== 'extreme') {
+    el.value = rateDialogStrategy.value;
+    return;
+  }
+  ext.strategy = next;
+  if (next === 'low-latency') {
+    const b = rateBoardExt.value;
+    ext.text = b?.session ? formatMhz(b.session.requestedMhz) : (b?.rateText || '10');
+  }
+  syncRateDialogSelection();
+  rateDialog.error = '';
+  await nextTick();
+  el.value = rateDialogStrategy.value;
+}
+
+function onRateDialogProfileChange(event: Event): void {
+  const el = event.target as HTMLSelectElement;
+  const id = Number(el.value);
+  if (!Number.isInteger(id) || id <= 0) return;
+  rateDialogExt.value.profileId = id;
+  syncRateDialogSelection();
+  rateDialog.error = '';
+}
+
+async function onRateDialogExperimentalAck(event: Event): Promise<void> {
+  const el = event.target as HTMLInputElement;
+  const b = rateBoard.value;
+  if (!b) return;
+  const checked = el.checked;
+  if (typeof wbRateApi.acknowledgeExperimental === 'function') {
+    wbRateApi.acknowledgeExperimental(b.id, rateDialogStrategy.value, checked);
+  } else {
+    (b as RateBoardExt).experimentalAck = checked;
+  }
+  await nextTick();
+  if (el.isConnected) el.checked = rateDialogExperimentalAck.value;
+}
 const lostReason = computed(() => {
   const key = lostDialog.errorKey || 'error.pingTimeout';
   try {
@@ -471,7 +747,7 @@ function stateLabel(boardId: string): string {
 }
 
 async function submitRate(): Promise<void> {
-  if (!rateCheck.value?.ok) return;
+  if (!rateCanConfirm.value) return;
   await applyRateChange(rateDialog.needsRecordingConfirm);
 }
 
@@ -500,6 +776,9 @@ async function doReconnectLost(): Promise<void> {
 .target-list li + li { margin-top: 5px; }
 .rec-line { display: block; color: var(--warn); font-size: var(--fs-xs); }
 .break { overflow-wrap: anywhere; }
+.exp-dialog-confirm { padding: 7px 9px; border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--border)); border-radius: var(--radius); background: color-mix(in srgb, var(--warn) 8%, var(--panel)); line-height: 1.45; }
+.exp-dialog-confirm .check { align-items: flex-start; }
+.exp-dialog-confirm .check input { margin-top: 2px; }
 .combo-choice-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .combo-choice-card { display: flex; flex-direction: column; align-items: stretch; gap: 4px; text-align: left; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-soft); color: var(--text); padding: 9px 10px; cursor: pointer; min-width: 0; }
 .combo-choice-card:hover { border-color: var(--accent); }

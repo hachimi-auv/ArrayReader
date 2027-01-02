@@ -50,16 +50,24 @@ test('dual boards: isolation, recording across selection, rate change with recor
   await expect(page.getByTestId('replay-exit')).toHaveCount(0);
   await page.getByTestId('tab-heatmap').click();
 
-  // Theme preview + cancel while acquiring.
+  // Theme preview + cancel while acquiring. Round 7: only the workbench scope previews graphite; the root
+  // keeps the committed lavender theme so the picker modal/backdrop stay stable. Old assertions on
+  // html[data-theme] during preview were superseded by this scope-based behaviour.
   await page.getByTestId('activity-settings').click();
   await expect(page.getByTestId('settings-dialog')).toBeVisible();
   await page.getByTestId('settings-open-theme').click();
+  await expect(page.getByTestId('theme-picker-dialog')).toBeVisible();
   await page.click('#theme-graphite');
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'graphite', { timeout: 5_000 });
+  await expect(page.getByTestId('workbench-theme-scope')).toHaveAttribute('data-theme', 'graphite', { timeout: 5_000 });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'lavender');
+  await expect(page.getByTestId('theme-picker-dialog')).toBeVisible();
+  await page.waitForTimeout(380);
   await screenshot(page, 'dual-03-theme-preview-graphite');
   await page.getByTestId('theme-cancel').click();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'lavender', { timeout: 5_000 });
-  await page.waitForTimeout(300);
+  await expect(page.getByTestId('theme-picker-dialog')).toHaveCount(0, { timeout: 5_000 });
+  await expect(page.getByTestId('workbench-theme-scope')).toHaveAttribute('data-theme', 'lavender', { timeout: 5_000 });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'lavender');
+  await page.waitForTimeout(380);
 
   // Language switch to English and back; session ids/frames unaffected.
   await page.getByTestId('activity-settings').click();

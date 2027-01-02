@@ -2,9 +2,10 @@ import { crc16 } from './crc';
 import {
   ACK_SIZE, FIXED_PAYLOAD, HEADER_SIZE, INFO_MAX_SIZE, INFO_FIXED_SIZE, MAGIC_0, MAGIC_1, MAJOR,
   T_ACK, T_DATA, T_GET_INFO, T_GET_STATUS, T_GET_TEMP, T_INFO, T_PING, T_START, T_START_DIR,
-  T_STATUS, T_STOP, T_TEMP, TYPE_NAMES
+  T_STATUS, T_STOP, T_TEMP, TYPE_NAMES, T_START_PROFILE, T_GET_PROFILE_STATUS
 } from './constants';
 import { packStartDirPayload, packStartPayload, ProtocolError, type Frame } from './types';
+import { packStartProfilePayload } from './profiles';
 
 /** Build a request or response frame; byte layout is struct '<2sBBHHII'. */
 export function encodeFrame(frame: Frame): Uint8Array {
@@ -201,6 +202,14 @@ export function buildGetStatus(seq: number): Frame {
 }
 export function buildGetTemp(seq: number): Frame {
   return { kind: T_GET_TEMP, sid: 0, seq: seq >>> 0, us: 0, payload: new Uint8Array(0) };
+}
+/** Build START_PROFILE 0x08 (sid=0, 12 B <IHBBI>). / 构造 START_PROFILE 请求。 */
+export function buildStartProfile(seq: number, boot: number, tableVersion: number, id: number, actualMhz: number): Frame {
+  return { kind: T_START_PROFILE, sid: 0, seq: seq >>> 0, us: 0, payload: packStartProfilePayload(boot, tableVersion, id, actualMhz) };
+}
+/** Build GET_PROFILE_STATUS 0x09 (sid=0, empty payload); response is 0x89. / 构造档状态查询。 */
+export function buildGetProfileStatus(seq: number): Frame {
+  return { kind: T_GET_PROFILE_STATUS, sid: 0, seq: seq >>> 0, us: 0, payload: new Uint8Array(0) };
 }
 export function buildAck(seq: number, sid: number, original: number, result: number, mhz = 0, us = 0): Frame {
   return { kind: T_ACK, sid, seq: seq >>> 0, us, payload: new Uint8Array([original & 0xff, result & 0xff, 0, 0, mhz & 0xff, (mhz >>> 8) & 0xff, (mhz >>> 16) & 0xff, (mhz >>> 24) & 0xff]) };

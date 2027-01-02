@@ -1,15 +1,16 @@
 import {
   ACK_SIZE, DIR_FWD, DIR_REV, INFO_FIXED_SIZE, MODE_B, MODE_F, MODE_P2, MODEL_SIM, ROLE_UART,
-  ROLE_USB, START_DIR_SIZE, START_SIZE, STATUS_SIZE, TEMP_DESC_SIZE, TEMP_ENTRY_SIZE,
+  ROLE_USB, START_DIR_SIZE, START_PROFILE_SIZE, START_SIZE, STATUS_SIZE, PROFILE_STATUS_SIZE, TEMP_DESC_SIZE, TEMP_ENTRY_SIZE,
   TEMP_HEAD_SIZE, TLV_BIDIR_COLS, TLV_BIDIR_LIMITS, TLV_BIDIR_META, TLV_BIDIR_ROWS, TLV_HARDWARE,
   TLV_MODE_TABLE, TLV_TEMP, TLV_VERSION, T_ACK, T_DATA, T_INFO, T_STATUS, T_TEMP, T_START,
-  T_START_DIR
+  T_START_DIR, T_PROFILE_STATUS
 } from './constants';
 import {
-  ProtocolError, type Ack, type BidirInfo, type Frame, type Info, type Status, type TempDesc,
+  ProtocolError, type Ack, type BidirInfo, type Frame, type Info, type ProfileStatus, type Status, type TempDesc,
   type TempPayload, type TempValue, type Tlv
 } from './types';
 import { decodeFrame, encodeFrame } from './frame';
+import { parseIdentityTlv, parseProfileTableTlv } from './profiles';
 
 const decoderFatal = new TextDecoder('utf-8', { fatal: true });
 
@@ -197,6 +198,10 @@ export function parseInfo(frame: Frame): Info {
     }
   }
   const uidHex = Array.from(uid).map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  // V1.1 TLVs: unknown tags are skipped by length; 0x22/0x23 are validated independently.
+  // V1.1 TLV：未知 tag 按长度跳过；0x22/0x23 独立校验，损坏档表不影响旧 tag3 能力。
+  const identityParsed = parseIdentityTlv(tlvs);
+  const profileTableParsed = parseProfileTableTlv(tlvs, role, maxAcqMhz, maxPortMhz);
   return {
     minor,
     role,
@@ -225,6 +230,12 @@ export function parseInfo(frame: Frame): Info {
     modeTable,
     modeTableProblem,
     modeTablePresent,
+    identity: identityParsed.identity,
+    identityPresent: identityParsed.present,
+    identityProblem: identityParsed.problem,
+    profileTable: profileTableParsed.table,
+    profileTablePresent: profileTableParsed.present,
+    profileTableProblem: profileTableParsed.problem,
     key: model + ':' + uidHex
   };
 }
@@ -267,6 +278,31 @@ export function parseStatusPayload(payload: Uint8Array): Status {
 export function parseStatus(frame: Frame): Status {
   if (frame.kind !== T_STATUS) throw new ProtocolError('not a STATUS frame');
   return parseStatusPayload(frame.payload);
+}
+
+/** Parse PROFILE_STATUS 0x89 payload (32 B, <IHBBIIIIII>). / 解析 0x89 载荷。 */
+export function parseProfileStatusPayload(payload: Uint8Array): ProfileStatus {
+  if (payload.length !== PROFILE_STATUS_SIZE) throw new ProtocolError('PROFILE_STATUS size');
+  const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+  return {
+    boot: view.getUint32(0, true),
+    tableVersion: view.getUint16(4, true),
+    id: payload[6]!,
+    n: payload[7]!,
+    actualMhz: view.getUint32(8, true),
+    matricesTotal: view.getUint32(12, true),
+    discardedGroups: view.getUint32(16, true),
+    invalidPoints: view.getUint32(20, true),
+    txHighWater: view.getUint32(24, true),
+    maxConvertUs: view.getUint32(28, true)
+  };
+}
+
+/** Parse PROFILE_STATUS 0x89; header sid is the current session sid (0 when idle) and is not rejected. */
+/** 解析 0x89；响应头 sid 为当前会话 sid（空闲为 0），不在此处拒绝。 */
+export function parseProfileStatus(frame: Frame): ProfileStatus {
+  if (frame.kind !== T_PROFILE_STATUS) throw new ProtocolError('not a PROFILE_STATUS frame');
+  return parseProfileStatusPayload(frame.payload);
 }
 
 /**
@@ -326,6 +362,19 @@ export function parseStartPayload(payload: Uint8Array): { boot: number; mode: nu
   if (payload.length !== START_SIZE) throw new ProtocolError('START size');
   const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
   return { boot: view.getUint32(0, true), mode: payload[4]!, single: payload[5] === 1, fmt: view.getUint16(6, true), mhz: view.getUint32(8, true) };
+}
+
+/** Parse START_PROFILE 0x08 payload (12 B, <IHBBI>). / 解析 START_PROFILE 载荷。 */
+export function parseStartProfilePayload(payload: Uint8Array): { boot: number; tableVersion: number; id: number; reserved: number; actualMhz: number } {
+  if (payload.length !== START_PROFILE_SIZE) throw new ProtocolError('START_PROFILE size');
+  const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+  return {
+    boot: view.getUint32(0, true),
+    tableVersion: view.getUint16(4, true),
+    id: payload[6]!,
+    reserved: payload[7]!,
+    actualMhz: view.getUint32(8, true)
+  };
 }
 
 export function parseStartDirPayload(payload: Uint8Array): { boot: number; mode: number; single: boolean; fmt: number; mhz: number; mapId: number; profileId: number; profileRev: number; direction: number } {

@@ -6,3 +6,4 @@ export * from './types';
 export * from './frame';
 export * from './messages';
 export * from './capability';
+export * from './profiles';

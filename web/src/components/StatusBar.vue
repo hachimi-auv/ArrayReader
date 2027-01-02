@@ -12,13 +12,23 @@
       <span v-if="recordingText" class="status-item rec mono" data-testid="status-recording">
         <span class="rec-dot"></span>{{ recordingText }}
       </span>
-      <span v-if="dropped > 0" class="status-item warn mono" data-testid="status-dropped">
+      <span v-if="dropped > 0" class="status-item warn mono status-drop" data-testid="status-dropped">
         <AppIcon name="warning" :size="12" /> {{ t('status.dropped', { n: dropped }) }}
       </span>
     </div>
     <div class="status-right">
       <span v-if="modeRateText" class="status-item mono hide-md">{{ modeRateText }}</span>
-      <span v-if="drawFpsText" class="status-item mono hide-md">{{ drawFpsText }}</span>
+      <span
+        v-if="flow"
+        class="status-item mono hide-md"
+        data-testid="status-flow"
+        :data-rx-fps="flow.rx"
+        :data-render-fps="flow.render"
+        :data-rec-fps="flow.rec"
+        :data-display-skipped="flow.skipped"
+        :data-data-dropped="flow.dropped"
+        :title="flow.title"
+      >{{ flow.text }}</span>
       <span v-if="tempText" class="status-item mono hide-sm" :title="t('health.temp')">{{ tempText }}</span>
       <span class="status-item mono hide-sm">{{ protocolText }}</span>
       <span v-if="firmwareText" class="status-item mono hide-md">{{ firmwareText }}</span>
@@ -31,7 +41,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import AppIcon from './AppIcon.vue';
 import { t } from '../i18n';
 import { APP_VERSION, healthBoardId, healthOpen, PROTOCOL_VERSION } from '../app/ui';
@@ -40,8 +50,96 @@ import {
 } from '../app/workbench';
 import { formatDuration, formatMhz } from '../core/util/format';
 
+type BoardExt = NonNullable<typeof activeBoard.value> & {
+  strategy?: 'precision' | 'low-latency' | 'high-speed' | 'extreme';
+  profileId?: number | null;
+  renderFps?: number;
+  displaySkipped?: number;
+  displayTargetHz?: number;
+  displayDetectedHz?: number;
+};
+type SessionExt = NonNullable<NonNullable<typeof activeBoard.value>['session']> & {
+  strategy?: 'precision' | 'low-latency' | 'high-speed' | 'extreme';
+  profileId?: number;
+  profileN?: number;
+  actualMhz?: number;
+  polarity?: 'bipolar' | 'unipolar';
+};
+const STRATEGY_LABEL_KEYS: Record<string, string> = {
+  precision: 'strategy.precision',
+  'low-latency': 'strategy.lowLatency',
+  'high-speed': 'strategy.highSpeed',
+  extreme: 'strategy.extreme'
+};
+function strategyLabel(strategy: string | undefined): string {
+  return t(STRATEGY_LABEL_KEYS[strategy ?? 'low-latency'] ?? 'strategy.lowLatency');
+}
+
 const board = computed(() => activeBoard.value);
 const isReplay = computed(() => targetMode.value === 'replay' && replay.active);
+
+// Recording FPS from the live recording counter (rolling window); separate from RX/render/data drops.
+// 录制 FPS 由录制帧计数滚动计算，与收包/渲染及数据丢帧分开。
+const recFps = ref(0);
+let recSample: { key: string; t: number; frames: number } = { key: '', t: 0, frames: 0 };
+watch(
+  () => {
+    const b = board.value;
+    void clockTick.value;
+    if (!b || !b.activeRecordingId) return null;
+    const meta = findRecordingMeta(b.activeRecordingId);
+    return [b.id, b.activeRecordingId, meta?.frameCount ?? 0] as const;
+  },
+  (val) => {
+    if (!val) {
+      recFps.value = 0;
+      recSample = { key: '', t: 0, frames: 0 };
+      return;
+    }
+    const [boardId, recId, frames] = val;
+    const key = boardId + '|' + recId;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (recSample.key !== key) {
+      recSample = { key, t: now, frames };
+      recFps.value = 0;
+      return;
+    }
+    const dt = (now - recSample.t) / 1000;
+    if (dt >= 0.2) {
+      const delta = Math.max(0, frames - recSample.frames);
+      recFps.value = delta / dt;
+      recSample = { key, t: now, frames };
+    }
+  },
+  { immediate: true }
+);
+
+const flow = computed(() => {
+  if (isReplay.value) return null;
+  const b = board.value as BoardExt | null;
+  if (!b || !b.info) return null;
+  if (b.state !== 'acquiring' && b.state !== 'single' && b.state !== 'idle') return null;
+  const rx = Number(b.effectiveFps) || 0;
+  const render = Number(b.renderFps) || 0;
+  const rec = b.activeRecordingId ? recFps.value : 0;
+  const skipped = Number(b.displaySkipped) || 0;
+  const dropped = b.droppedFrames ?? 0;
+  const rxText = rx.toFixed(1);
+  const renderText = render.toFixed(1);
+  const recText = rec.toFixed(1);
+  const target = Number(b.displayTargetHz) || 0;
+  const detected = Number(b.displayDetectedHz) || 0;
+  const titleParts = [t('status.displayTarget', { v: target }), t('status.displayDetected', { v: detected })];
+  return {
+    rx: rxText,
+    render: renderText,
+    rec: recText,
+    skipped,
+    dropped,
+    text: t('status.flow', { rx: rxText, render: renderText, rec: recText, skipped, dropped }),
+    title: titleParts.join(' · ')
+  };
+});
 const replayMeta = computed(() => isReplay.value ? replay.meta : null);
 
 const source = computed(() => {
@@ -114,23 +212,33 @@ const modeRateText = computed(() => {
     const s = replayMeta.value?.session;
     return s ? 'P2 · ' + replayMeta.value?.session.direction + ' · ' + formatMhz(s.requestedMhz) + ' Hz' : '';
   }
-  const b = board.value;
+  const b = board.value as BoardExt | null;
   if (!b || !b.info) return '';
-  const s = b.session ?? b.lastSession;
-  const mode = b.mode === 1 ? 'B' : b.mode === 2 ? 'P2' : b.mode === 3 ? 'F' : '—';
+  const s = (b.session ?? b.lastSession) as SessionExt | null;
+  const mode = b.mode === 1 ? 'B' : b.mode === 2 ? 'P2' : b.mode === 3 ? 'F' : b.mode === 4 ? 'U' : '—';
   const dir = b.direction === 2 ? 'REV' : 'FWD';
-  if (!s || (b.state !== 'acquiring' && b.state !== 'single')) return mode + ' · ' + dir;
+  const live = b.state === 'acquiring' || b.state === 'single';
+  const isProfileSession = Boolean(s && s.strategy && s.strategy !== 'low-latency' && s.profileId);
+  if (!s || !live) {
+    if (isProfileSession && s) {
+      return t('status.profileActual', {
+        strategy: strategyLabel(s.strategy), id: s.profileId, hz: formatMhz(s.actualMhz || s.requestedMhz),
+        n: s.profileN ?? 1, polarity: t(s.polarity === 'unipolar' ? 'profile.polarityUnipolar' : 'profile.polarityBipolar')
+      });
+    }
+    return mode + ' · ' + dir;
+  }
+  if (isProfileSession && s) {
+    const actual = b.effectiveFps > 0 ? b.effectiveFps.toFixed(1) : '—';
+    return t('status.strategyLine', {
+      strategy: strategyLabel(s.strategy), hz: formatMhz(s.actualMhz || s.requestedMhz), n: s.profileN ?? 1,
+      actual, polarity: t(s.polarity === 'unipolar' ? 'profile.polarityUnipolar' : 'profile.polarityBipolar'), sid: s.sid
+    });
+  }
   const req = formatMhz(s.requestedMhz);
   const ack = formatMhz(s.ackMhz);
   const actual = b.effectiveFps > 0 ? b.effectiveFps.toFixed(1) : '—';
   return mode + ' · ' + dir + ' · ' + t('status.requested', { v: req }) + ' · ' + t('status.ack', { v: ack }) + ' · ' + t('status.effective', { v: actual });
-});
-
-const drawFpsText = computed(() => {
-  if (isReplay.value) return '';
-  const b = board.value;
-  if (!b || (b.state !== 'acquiring' && b.state !== 'single')) return '';
-  return t('status.drawFps', { n: Math.round(b.drawFps || 0) });
 });
 
 const tempText = computed(() => {
@@ -192,7 +300,8 @@ function openHealth(): void {
   overflow: hidden;
   white-space: nowrap;
 }
-.status-right { flex: 0 0 auto; }
+.status-right { flex: 0 1 auto; min-width: 0; }
+.status-drop { flex: 0 0 auto; }
 .status-source {
   display: inline-flex;
   align-items: center;

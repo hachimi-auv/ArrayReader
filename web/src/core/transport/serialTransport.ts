@@ -83,6 +83,9 @@ export class SerialTransport implements Transport {
           while (!this.closing) {
             const { value, done } = await reader.read();
             if (done) break;
+            // Chunks are arbitrary byte slices: headers/CRCs/frames may span reads or share one read.
+            // They are forwarded unchanged to the runtime's single StreamParser, which reassembles frames.
+            // 每次 read 可能是任意字节切片：帧头/CRC/整帧可跨块或粘包；原样交给运行时唯一的 StreamParser 重组。
             if (value && value.byteLength > 0) this.onData?.(value.slice());
           }
         } catch (error) {

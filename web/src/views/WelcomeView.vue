@@ -81,7 +81,7 @@
             </ol>
             <div class="callout info small mt-12">
               <AppIcon name="info" :size="15" />
-              <span>{{ t('welcome.versionNote') }}</span>
+              <span>{{ t('welcome.versionNote') }} {{ t('welcome.v11Note') }}</span>
             </div>
           </section>
         </div>

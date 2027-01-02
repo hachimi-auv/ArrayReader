@@ -1,6 +1,6 @@
 // Central workbench store: boards, sensor bindings, recordings, replay, CSV sources and serial sessions.
 // 中央工作台状态：板卡、样片绑定、录制、回放、CSV 来源与串口会话。UI 组件只通过这里改变领域状态。
-import { computed, reactive, ref } from 'vue';
+import { computed, reactive, ref, toRaw, watch } from 'vue';
 import {
   log, openPage, settings, toast, APP_VERSION, DESKTOP_REF_VERSION, type PageId
 } from './ui';
@@ -12,13 +12,21 @@ import {
 import { SimTransport } from '../core/transport/simTransport';
 import { SerialTransport, type SerialPortLike } from '../core/transport/serialTransport';
 import { fakeSerialSnapshot, unplugFakeSerialPorts } from '../core/serial/fakeSerial';
-import { makeL1Sim, makeSim32, synthOhms, uidFromText, type SimBoard } from '../core/sim/simBoard';
+import { makeL1Legacy102Sim, makeL1Sim, makeL1V11Sim, makeSim32, synthOhms, uidFromText, type SimBoard } from '../core/sim/simBoard';
 import { requestPortForConnect, classifySerialRequestError } from '../core/serial/serialApi';
 import {
-  DIR_FWD, DIR_REV, MODEL_L1, MODEL_SIM, MODE_P2, evaluateRateCapability, evaluateRateRequest, getSupportedModes,
-  formatMhz, frameName, parseRateText, rateErrorReason, StreamParser, type CapabilityEvaluation, type ControlOptions, type Info,
-  type RateStatusCode, type Status
+  DIR_FWD, DIR_REV, MODEL_L1, MODEL_SIM, MODE_P2, MODE_U, PROFILE_FLAG_AGGREGATE,
+  canUseProfiles, classifyProfile, effectiveMaxMhz, evaluateRateCapability, evaluateRateRequest, getSupportedModes,
+  identityGate, isExperimentalProfile, isUnipolarProfile, profileEntries, profileModeName, profileTiming,
+  formatMhz, frameName, parseRateText, rateErrorReason, StreamParser, type AcquisitionStrategy, type CapabilityEvaluation,
+  type ControlOptions, type IdentityGate, type Info, type ProfileEntry, type ProfileStatus, type RateStatusCode, type Status
 } from '../core/protocol';
+import {
+  ensureBoardDisplayPipeline, getBoardDisplayPipeline, releaseBoardDisplayPipeline, clearBoardDisplayPipelines,
+  listBoardDisplayPipelines, normalizeDisplayRefreshSetting
+} from '../core/display';
+import { addFrameAnomalies, emptyAnomalies, finishAnomalies, protocolVersionOf, tallyFrameAnomalies } from '../core/recording';
+import { clearBoardPrefs, getBoardPref, loadBoardPrefs, setBoardPref, type BoardPrefRecord } from './boardPrefs';
 import {
   BUILTIN_SENSORS, BUILTIN_WIRING_PRESETS, mappingForCombo, parsePresetRecord, presetByName
 } from '../core/sensor/builtin';
@@ -85,6 +93,9 @@ export interface BoardState {
   roleOptions: number[];
   /** Interfaces attached to this board (simulator exposes both virtual ports; real serial merges USB1+USB2). */
   interfaces: BoardInterface[];
+  /** Set when a same-UID second interface was rejected for identity/boot/target/layout mismatch; suppresses affirmative identity display until a valid handshake or merge. */
+  /** 同 UID 第二接口身份/boot/目标/布局不一致被拒时记录；在有效握手/成功合并前抑制肯定身份结论。 */
+  interfaceConflict: { role: number; detail: string } | null;
   state: RuntimeConnectionState;
   info: Info | null;
   admissionOk: boolean;
@@ -95,6 +106,29 @@ export interface BoardState {
   mode: number;
   direction: number;
   single: boolean;
+  /** V1.1 acquisition strategy; legacy firmware and damaged/empty tables stay 'low-latency'. / V1.1 采集策略。 */
+  strategy: AcquisitionStrategy;
+  /** Selected precision/F/U profile id; null for legacy low-latency. / 当前档 ID（低延迟为 null）。 */
+  profileId: number | null;
+  /** Announced profile entries usable on this board (empty unless canUseProfiles). / 当前可用公告档表。 */
+  profileEntries: ProfileEntry[];
+  /** Latest read-only PROFILE_STATUS 0x89 snapshot. / 最近 0x89 档位诊断快照。 */
+  profileStatus: ProfileStatus | null;
+  /** Why the latest 0x89 snapshot was rejected as inconsistent (null when none). / 最近 0x89 被拒为不一致的原因。 */
+  profileStatusProblem: string | null;
+  /** True when the accepted 0x89 snapshot describes another owner's session (read-only diagnostic only). / 接受的 0x89 属于他机会话时为真（仅只读诊断）。 */
+  profileStatusRemote: boolean;
+  /** Explicit user acknowledgement for experimental F/U profiles. / 是否已主动确认实验档。 */
+  experimentalAck: boolean;
+  /** Actual display draw rate reported by the rAF pipeline. / 实际显示绘制帧率。 */
+  renderFps: number;
+  /** Frames received but not drawn (display-only skip; separate from data loss). / 显示跳过（与通信丢帧分开）。 */
+  displaySkipped: number;
+  /** Effective display cap Hz (min(setting, detected)). / 有效显示上限 Hz。 */
+  displayTargetHz: number;
+  /** Estimated / detected display refresh Hz. / 检测到的屏幕刷新率。 */
+  displayDetectedHz: number;
+  analysisError?: string;
   binding: Binding | null;
   fixedInstall: boolean;
   /** Explicit board-only resistance acquisition (no sample coordinates/pressure/subset). */
@@ -151,6 +185,8 @@ export interface RateDialogState {
   error: string;
   needsRecordingConfirm: boolean;
   stopping: boolean;
+  strategy: AcquisitionStrategy;
+  profileId: number | null;
 }
 
 export interface SerialDialogState {
@@ -322,7 +358,7 @@ export const serialDialog = reactive<SerialDialogState>({ open: false, busy: fal
 export const stopAllDialog = reactive({
   open: false, scope: 'all' as 'all' | 'sim', targets: [] as StopTarget[], notice: ''
 });
-export const rateDialog = reactive<RateDialogState>({ open: false, boardId: '', text: '', error: '', needsRecordingConfirm: false, stopping: false });
+export const rateDialog = reactive<RateDialogState>({ open: false, boardId: '', text: '', error: '', needsRecordingConfirm: false, stopping: false, strategy: 'low-latency', profileId: null });
 export const recordStopDialog = reactive<RecordStopDialogState>({ open: false, draftId: '', boardId: '' });
 export const saveRecordDialog = reactive<SaveRecordDialogState>({ open: false, draftId: '', name: '', notes: '' });
 export const discardDialog = reactive<DiscardDialogState>({ open: false, draftId: '', isSavedRecord: false });
@@ -418,6 +454,19 @@ export interface FixedHardwareIdentity {
   firmwareVersion: string | null;
   rows: number;
   cols: number;
+  /** Round 8: V1.1 identity/boot snapshot; present only when the INFO carried 0x22/0x23 clues. */
+  /** 第 8 轮：V1.1 身份/boot 快照；仅当 INFO 含 0x22/0x23 线索时填写。 */
+  boot?: number;
+  target?: number | null;
+  layoutId?: number | null;
+  observed?: number | null;
+  identityStatus?: number | null;
+  identityPresent?: boolean;
+  /** Round 8 rework: nominal identity evidence snapshot; optional so older stored records stay compatible. */
+  /** 第 8 轮返修：标称身份证据快照；可选以兼容旧存档。 */
+  flashKiB?: number | null;
+  devId?: number | null;
+  revId?: number | null;
 }
 
 export interface FixedRecipeV2 {
@@ -473,6 +522,8 @@ interface RecordingBuffer {
   lastRuntimeFrameIndex: number | null;
   recordingFrameCount: number;
   startedMonoMs: number;
+  /** Runtime invalid-frame counter when recording began (for anomaly delta). / 录制起点的无效帧计数基线。 */
+  startInvalidFrames: number;
   error: string | null;
   stopping: boolean;
 }
@@ -650,7 +701,7 @@ function removeLegacyFixedRecord(identityKey: string): boolean {
 }
 
 function hardwareIdentityOf(info: Info): FixedHardwareIdentity {
-  return {
+  const base: FixedHardwareIdentity = {
     model: info.model,
     uidHex: info.uidHex.toUpperCase(),
     hardwareVersion: info.hardwareVersion,
@@ -658,11 +709,47 @@ function hardwareIdentityOf(info: Info): FixedHardwareIdentity {
     rows: info.rows,
     cols: info.cols
   };
+  if (info.identityPresent || info.profileTablePresent) {
+    return {
+      ...base,
+      boot: info.boot,
+      target: info.identity?.target ?? null,
+      layoutId: info.identity?.layoutId ?? null,
+      observed: info.identity?.observed ?? null,
+      identityStatus: info.identity?.status ?? null,
+      identityPresent: info.identityPresent,
+      flashKiB: info.identity?.flashKiB ?? null,
+      devId: info.identity?.devId ?? null,
+      revId: info.identity?.revId ?? null
+    };
+  }
+  return base;
+}
+
+function evidenceFieldMatches(a: number | null | undefined, b: number | null | undefined): boolean {
+  if (a === null || a === undefined || b === null || b === undefined) return true;
+  return a === b;
 }
 
 function hardwareIdentityMatches(a: FixedHardwareIdentity, b: FixedHardwareIdentity): boolean {
-  return a.model === b.model && a.uidHex.toUpperCase() === b.uidHex.toUpperCase() && a.rows === b.rows && a.cols === b.cols
+  const legacyMatch = a.model === b.model && a.uidHex.toUpperCase() === b.uidHex.toUpperCase() && a.rows === b.rows && a.cols === b.cols
     && (a.hardwareVersion ?? null) === (b.hardwareVersion ?? null) && (a.firmwareVersion ?? null) === (b.firmwareVersion ?? null);
+  if (!legacyMatch) return false;
+  // Old firmware keeps its exact previous matching; any V1.1 clue additionally requires target/layout/boot agreement.
+  // 旧固件保持原有匹配；出现 V1.1 线索时额外要求 target/layout/boot 一致（端口档表可以不同）。
+  if (!a.identityPresent && !b.identityPresent) return true;
+  return a.identityPresent === b.identityPresent
+    && (a.boot ?? 0) === (b.boot ?? 0)
+    && (a.target ?? null) === (b.target ?? null)
+    && (a.layoutId ?? null) === (b.layoutId ?? null)
+    && (a.observed ?? null) === (b.observed ?? null)
+    && (a.identityStatus ?? null) === (b.identityStatus ?? null)
+    // Rework 01: also compare Flash/DEV_ID/REV_ID when both records carry the evidence; records saved
+    // before these fields existed stay compatible (missing on either side is skipped, never guessed).
+    // 返修 01：双方都带证据时额外比较 Flash/DEV_ID/REV_ID；旧存档缺字段则跳过，不推断。
+    && evidenceFieldMatches(a.flashKiB, b.flashKiB)
+    && evidenceFieldMatches(a.devId, b.devId)
+    && evidenceFieldMatches(a.revId, b.revId);
 }
 
 function boardHardwareIdentity(board: BoardState): FixedHardwareIdentity | null {
@@ -701,7 +788,7 @@ function randomHex(n = 8): string {
 }
 
 function modeName(mode: number): string {
-  return mode === 1 ? 'B' : mode === 2 ? 'P2' : mode === 3 ? 'F' : String(mode);
+  return mode === 1 ? 'B' : mode === 2 ? 'P2' : mode === 3 ? 'F' : mode === 4 ? 'U' : String(mode);
 }
 
 function modelLabel(model: number): string {
@@ -880,6 +967,7 @@ export function boardSnapshotFromRuntime(board: BoardState): BoardSnapshot {
   const info = board.info;
   const model = info?.model ?? 0;
   const source = board.sourceKind;
+  const identity = info?.identity ?? null;
   return {
     key: board.id,
     label: board.label,
@@ -896,7 +984,16 @@ export function boardSnapshotFromRuntime(board: BoardState): BoardSnapshot {
     hardwareVersion: info?.hardwareVersion ?? undefined,
     boot: info?.boot,
     temperatureSourceKinds: info?.tempSources.map((s) => s.kind),
-    temperatureSourceLabels: info?.tempSources.map((s) => t('health.sourceKind.' + s.kind))
+    temperatureSourceLabels: info?.tempSources.map((s) => t('health.sourceKind.' + s.kind)),
+    // V1.1 identity/protocol snapshot (optional fields only; legacy archives stay unchanged). / V1.1 身份/协议快照（仅可选字段，旧档案不变）。
+    target: identity ? identity.target : undefined,
+    observed: identity ? identity.observed : undefined,
+    identityStatus: identity ? identity.status : undefined,
+    layoutId: identity ? identity.layoutId : undefined,
+    devId: identity ? identity.devId : undefined,
+    revId: identity ? identity.revId : undefined,
+    flashKiB: identity ? identity.flashKiB : undefined,
+    protocolVersion: protocolVersionOf(info)
   };
 }
 
@@ -910,26 +1007,111 @@ export function sessionSnapshotFromRuntime(board: BoardState, session: RuntimeSe
     ackMhz: session.ackMhz,
     startedUtc: isoFromEpochUs(session.startedEpochUs),
     startedEpochUs: session.startedEpochUs,
-    single: session.single
+    single: session.single,
+    profileId: session.profileId,
+    profileN: session.profileN,
+    profileFlags: session.profileFlags,
+    strategy: session.strategy,
+    polarity: session.polarity,
+    spanUs: session.spanUs,
+    integNs: session.integNs,
+    actualMhz: session.actualMhz,
+    tableVersion: session.tableVersion
   };
+}
+
+/** Structural session fields needed to verify that a 0x89 snapshot describes the same session. */
+/** 用于核验 0x89 快照与所描述会话一致的会话字段。 */
+interface ProfileStatusSessionShape {
+  boot?: number;
+  strategy?: string | null;
+  profileId?: number | null;
+  profileN?: number | null;
+  actualMhz?: number | null;
+  ackMhz?: number | null;
+  single?: boolean;
+  tableVersion?: number | null;
+}
+
+/**
+ * Attach a 0x89 snapshot to recording/CSV metadata only when it describes the same session.
+ * Idle/stopped or foreign snapshots (e.g. after auto-refresh post-STOP) are omitted instead of being
+ * silently paired with a precision/F/U session; counters from another shape never reach archives/CSV.
+ * 仅当 0x89 快照描述同一会话时才写入录制/CSV 元数据；空闲/停止或他机快照（如 STOP 后自动刷新）
+ * 直接省略，绝不与精度/F/U 会话静默拼接，计数也不会进入归档/CSV。
+ */
+function profileStatusMatchingSession(
+  profileStatus: ProfileStatus | null | undefined,
+  session: ProfileStatusSessionShape | null | undefined
+): ProfileStatus | null {
+  if (!profileStatus || !session) return null;
+  if (session.boot !== undefined && profileStatus.boot !== session.boot) return null;
+  const tableVersion = session.tableVersion ?? 0;
+  if (tableVersion > 0 && profileStatus.tableVersion !== tableVersion) return null;
+  const strategy = session.strategy ?? 'low-latency';
+  const profileId = session.profileId ?? 0;
+  if (strategy !== 'low-latency' && profileId !== 0) {
+    return profileStatus.id === profileId && profileStatus.n === (session.profileN ?? 0) && profileStatus.actualMhz === (session.actualMhz ?? 0)
+      ? profileStatus : null;
+  }
+  if (session.single === true) {
+    return profileStatus.id === 0 && profileStatus.n === 1 && profileStatus.actualMhz === 0 ? profileStatus : null;
+  }
+  return profileStatus.id === 0 && profileStatus.n === 1 && profileStatus.actualMhz === (session.ackMhz ?? 0) ? profileStatus : null;
+}
+
+/**
+ * Resolve the local 0x89 snapshot for recording/CSV metadata: remote-owner diagnostics never qualify, and
+ * the snapshot must describe the same session shape (id/N/mHz/boot/table version).
+ * 解析用于录制/CSV 元数据的本机 0x89 快照：远端只读诊断绝不采用，且必须与所描述会话形状一致。
+ */
+function sessionProfileStatus(
+  runtime: ReturnType<typeof findRuntime> | null | undefined,
+  board: BoardState,
+  session: ProfileStatusSessionShape | null | undefined
+): ProfileStatus | null {
+  const runtimeSnapshot = runtime?.profileStatus ?? null;
+  const boardSnapshot = board.profileStatus ?? null;
+  const candidate = runtimeSnapshot ?? boardSnapshot;
+  const remote = runtimeSnapshot ? runtime?.profileStatusRemote === true : board.profileStatusRemote === true;
+  if (remote) return null;
+  return profileStatusMatchingSession(candidate, session);
 }
 
 function boardShortLabel(board: BoardState): string {
   const info = board.info;
+  const targetTag = identityTargetTag(info);
   if (board.sourceKind === 'sim') {
     if (info?.model === MODEL_SIM || board.kind === 'sim32') return 'SIM32';
-    if (info?.model === MODEL_L1 || board.kind === 'l1') return 'SIM-L1';
+    if (info?.model === MODEL_L1 || board.kind === 'l1') return targetTag || 'SIM-L1';
     return 'SIM';
   }
-  if (info?.model === MODEL_L1) return 'L1';
+  if (info?.model === MODEL_L1) return targetTag || 'L1';
   return 'DEV';
+}
+
+/**
+ * H750/H743 tag from the compiled target in INFO 0x22 (distinguishes "running H750 build" from "hardware proven");
+ * never guessed from COM/port names/preferences. Unverified/conflict still show the compiled target while details
+ * carry observed/status and recommendation is withheld.
+ * 取自 INFO 0x22 的编译目标（区分“运行 H750 版”与“实装已证实”），绝不按 COM/端口/偏好猜测；
+ * 未验证/冲突仍显示编译目标，但详情给出观测/状态且不给推荐。
+ */
+function identityTargetTag(info: Info | null): string {
+  const id = info?.identity ?? null;
+  if (!info?.identityPresent || info.identityProblem !== '' || !id) return '';
+  if (id.format !== 1) return '';
+  if (id.target === 1) return 'H750';
+  if (id.target === 2) return 'H743';
+  return '';
 }
 
 function updateBoardIdentity(board: BoardState): void {
   const info = board.info;
   if (info) {
     const short = info.uidShort || '????';
-    board.label = modelLabel(info.model) + ' #' + short;
+    const tag = identityTargetTag(info);
+    board.label = modelLabel(info.model) + (tag ? ' ' + tag : '') + ' #' + short;
     board.shortLabel = boardShortLabel(board);
     board.trustedIdentity = isTrustedUidHex(info.uidHex);
     board.physicalKey = board.trustedIdentity ? physicalIdentityKey(info.model, info.uidHex) : '';
@@ -970,28 +1152,52 @@ export function syncBoard(board: BoardState): void {
     }
   }
   refreshBoardInterfaces(board);
+  // Reconcile strategy/profile/rate preferences whenever INFO, boot, role or the announced table changes.
+  // INFO、boot、角色或公告档表变化时按当前信息重新校验并恢复偏好；不推断型号/目标。
+  applyBoardStrategyPreferences(board);
   board.admissionOk = rt.admissionOk;
   board.admissionStatus = rt.admissionStatus;
   board.remoteBusy = rt.remoteBusy;
   board.lastError = rt.lastError;
   board.statusSnapshot = rt.statusSnapshot;
+  board.profileStatus = rt.profileStatus ?? null;
+  board.profileStatusProblem = rt.profileStatusProblem ?? null;
+  board.profileStatusRemote = rt.profileStatusRemote === true;
   board.session = rt.activeSession;
   board.lastSession = rt.lastSession;
   board.latestFrame = rt.latest;
-  if (!board.viewPaused) {
-    board.displayFrame = rt.latest;
-  } else if (!rt.latest) {
-    board.displayFrame = null;
-  }
-  if (rt.state !== 'acquiring' && rt.state !== 'single') {
-    board.viewPaused = false;
-    if (rt.latest) board.displayFrame = rt.latest;
+  const display = getBoardDisplayPipeline<StoredFrame>(board.id);
+  if (display) {
+    // The rAF display pipeline owns displayFrame/renderFps/displaySkipped/viewEpoch via its draw sink;
+    // syncBoard only updates low-frequency statistics and never overwrites the last drawn frame.
+    // 显示帧与渲染统计由 rAF 管线 sink 维护；syncBoard 仅低频更新统计，不覆盖最后绘制的帧。
+    if (rt.state !== 'acquiring' && rt.state !== 'single') {
+      if (board.viewPaused) {
+        board.viewPaused = false;
+        display.setPaused(false);
+      }
+    }
+  } else {
+    if (!board.viewPaused) {
+      board.displayFrame = rt.latest;
+    } else if (!rt.latest) {
+      board.displayFrame = null;
+    }
+    if (rt.state !== 'acquiring' && rt.state !== 'single') {
+      board.viewPaused = false;
+      if (rt.latest) board.displayFrame = rt.latest;
+    }
   }
   const metrics: RuntimeMetrics = rt.getMetrics();
   board.framesReceived = metrics.framesReceived;
   board.droppedFrames = metrics.droppedFrames;
   board.effectiveFps = metrics.effectiveFps;
   board.drawFps = metrics.drawFps;
+  if (!display) {
+    board.renderFps = metrics.drawFps;
+    board.displayTargetHz = 0;
+    board.displayDetectedHz = 0;
+  }
   board.badCrc = metrics.badCrc;
   board.badHeader = metrics.badHeader;
   board.lateDuplicates = metrics.lateDuplicates;
@@ -1003,8 +1209,10 @@ export function syncBoard(board: BoardState): void {
   } else {
     updateBoardIdentity(board);
   }
+  const previousRow = board.selectedRow;
+  const previousCol = board.selectedCol;
   ensureSelection(board);
-  board.viewEpoch++;
+  if (!display || previousRow !== board.selectedRow || previousCol !== board.selectedCol) board.viewEpoch++;
 }
 
 function ensureSelection(board: BoardState): void {
@@ -1150,6 +1358,8 @@ export async function initialize(): Promise<void> {
   try {
     // Load fixed/reconnect records only after all storage keys are initialised.
     loadFixedStores();
+    installBoardPrefsWatcher();
+    installDisplaySettingsWatcher();
     const [savedSensors, savedPresets, savedRecordings] = await Promise.all([
       listSensorRecords(), listWiringPresets(), listRecordings()
     ]);
@@ -1204,6 +1414,48 @@ export async function initialize(): Promise<void> {
       boards, selectedBoardId, activeBoard, runtimes, recordings, localSensors, localPresets, replay, exportTask,
       serialTraffic, serialAttempts, serialPorts, fixedBindings, lastConfirmedBindings, fixedReviewReasons, fixedStoreState,
       onboardingDialog, comboChoiceDialog, reconnectDialog, serialControlSwitch, csvSourcePerf,
+      rateDialog, lostDialog, stopAllDialog, recordStopDialog, saveRecordDialog, discardDialog, removeSimDialog,
+      get dialogs() {
+        return {
+          onboarding: onboardingDialog.open,
+          reconnect: reconnectDialog.open,
+          serialSwitch: serialControlSwitch.open,
+          serial: serialDialog.open,
+          lost: lostDialog.open,
+          rate: rateDialog.open,
+          stopAll: stopAllDialog.open,
+          recordStop: recordStopDialog.open,
+          saveRecord: saveRecordDialog.open,
+          discard: discardDialog.open,
+          removeSim: removeSimDialog.open
+        };
+      },
+      boardPrefsSnapshot: () => loadBoardPrefs(),
+      displayStats: (boardId: string) => getBoardDisplayPipeline<StoredFrame>(boardId)?.getStats() ?? null,
+      simulateLinkLoss: (boardId?: string) => {
+        const board = boardId ? findBoard(boardId) : activeBoard.value;
+        const rt = board ? findRuntime(board.id) : undefined;
+        if (!board || !rt || rt.sourceKind !== 'sim') return false;
+        const transport = rt.transport as unknown as { close?: () => Promise<void> };
+        if (typeof transport.close !== 'function') return false;
+        void transport.close().catch(() => undefined);
+        return true;
+      },
+      workbench: {
+        addSimBoard,
+        selectBoardStrategy,
+        selectBoardProfile,
+        acknowledgeExperimental,
+        refreshProfileStatus,
+        openRateDialog,
+        applyRateChange,
+        strategyOptionsForBoard,
+        profileSummaryForBoard,
+        identityStartBlock,
+        firmwareReadOnlyForBoard,
+        clearBoardPrefs: () => clearBoardPrefs(),
+        loadBoardPrefs
+      },
       serialPortsSnapshot: () => Array.from(serialPorts.entries()).map(([boardId, m]) => ({ boardId, roles: Array.from(m.keys()).sort((a, b) => a - b) })),
       serialFake: fakeSerialSnapshot,
       unplugSerial: (role?: number, mode?: string) => unplugFakeSerialPorts(role, mode),
@@ -1256,6 +1508,7 @@ function createBoardState(partial: Partial<BoardState> & Pick<BoardState, 'id' |
     role: partial.role ?? 1,
     roleOptions: partial.roleOptions ?? [1],
     interfaces: [],
+    interfaceConflict: null,
     state: 'disconnected',
     info: null,
     admissionOk: false,
@@ -1266,6 +1519,17 @@ function createBoardState(partial: Partial<BoardState> & Pick<BoardState, 'id' |
     mode: partial.mode ?? MODE_P2,
     direction: partial.direction ?? DIR_FWD,
     single: partial.single ?? false,
+    strategy: partial.strategy ?? 'low-latency',
+    profileId: partial.profileId ?? null,
+    profileEntries: [],
+    profileStatus: null,
+    profileStatusProblem: null,
+    profileStatusRemote: false,
+    experimentalAck: false,
+    renderFps: 0,
+    displaySkipped: 0,
+    displayTargetHz: 0,
+    displayDetectedHz: 0,
     binding: null,
     fixedInstall: false,
     rawMode: partial.rawMode ?? false,
@@ -1295,13 +1559,26 @@ function createBoardState(partial: Partial<BoardState> & Pick<BoardState, 'id' |
 }
 
 function attachCallbacks(board: BoardState, transport: SimTransport | SerialTransport, roleOptions: number[]): BoardRuntime {
+  // One rAF display pipeline per board: every received frame is published at full rate; the draw sink
+  // updates only display fields at the actual display cadence (recording/parse stay full-rate).
+  // 每板一条 rAF 显示管线：全速率收帧，仅在实际绘制节拍更新显示字段；记录与解析保持全速率。
+  ensureBoardDisplayPipeline<StoredFrame>(board.id, {
+    setting: displayRefreshSetting(),
+    onDraw: (event) => {
+      board.displayFrame = event.frame;
+      board.renderFps = event.renderFps;
+      board.displaySkipped = event.displaySkipped;
+      board.displayTargetHz = event.targetHz;
+      board.displayDetectedHz = event.detectedHz;
+      board.viewEpoch++;
+    }
+  });
   const runtime = new BoardRuntime({
     id: board.id,
     sourceKind: board.sourceKind,
     transport,
     roleOptions,
     label: board.baseName,
-    drawFpsProvider: () => settings.drawFps,
     callbacks: {
       onState: () => syncBoard(board),
       onUiUpdate: () => syncBoard(board),
@@ -1324,12 +1601,15 @@ function selectBoardInternal(board: BoardState, openHeatmap = false): void {
 }
 
 async function afterConnected(board: BoardState, announce = true): Promise<void> {
+  // A fresh handshake/merge proves the current board identity again; clear any earlier port-conflict suppression.
+  // 新的有效握手/重连会重新证明当前板身份；清除此前的双口冲突抑制。
+  board.interfaceConflict = null;
   syncBoard(board);
   if (board.state === 'rejected') {
     const err = board.lastError;
     const msg = errorTextOf(err, 'error.modeUnsupported');
     log('warn', board.label + ': ' + msg);
-    toast('warn', msg, 6000);
+    toast('warn', msg, 6000, board.id);
   } else if (board.state === 'idle') {
     if (announce) log('info', t('sidebar.connected') + ': ' + board.label + ' · ' + (board.info?.firmwareVersion ? t('status.fwVersion', { v: board.info.firmwareVersion }) : t('status.fwUnknown')));
     handleConnectionMapping(board);
@@ -1455,17 +1735,17 @@ function handleConnectionMapping(board: BoardState): void {
       rememberLast(board, board.binding);
       const label = board.binding.shortCode ? board.binding.shortCode + ' · ' + board.binding.sensorName : board.binding.sensorName;
       log('info', board.label + ' · ' + t('fixed.restored', { name: label, board: board.label }) + ' · ' + t('fixed.noAutoStart'));
-      toast('ok', t('fixed.restored', { name: label, board: board.label }), 3800);
+      toast('ok', t('fixed.restored', { name: label, board: board.label }), 3800, board.id);
       return;
     }
     fixedReviewReasons[key] = check.reasonKey;
-    openReconnectDialog(board, 'review', check.reasonKey, null, true);
+    if (selectedBoardId.value === board.id) openReconnectDialog(board, 'review', check.reasonKey, null, true);
     log('warn', board.label + ' · fixed install needs review: ' + check.reasonKey);
     return;
   }
   if (key && key in legacyFixedRecords) {
     fixedReviewReasons[key] = 'fixed.review.legacy';
-    openReconnectDialog(board, 'review', 'fixed.review.legacy', null, true);
+    if (selectedBoardId.value === board.id) openReconnectDialog(board, 'review', 'fixed.review.legacy', null, true);
     log('warn', board.label + ' · legacy fixed record requires review (not auto-applied)');
     return;
   }
@@ -1477,7 +1757,7 @@ function handleConnectionMapping(board: BoardState): void {
       const hwOk = Boolean(last.hardware && hwNow && hardwareIdentityMatches(last.hardware, hwNow));
       if (!hwOk) {
         fixedReviewReasons[key] = 'fixed.review.hardware';
-        openReconnectDialog(board, 'review', 'fixed.review.hardware', null, false);
+        if (selectedBoardId.value === board.id) openReconnectDialog(board, 'review', 'fixed.review.hardware', null, false);
         log('warn', board.label + ' · last confirmed binding needs review: device identity changed or not recorded');
         return;
       }
@@ -1486,21 +1766,21 @@ function handleConnectionMapping(board: BoardState): void {
       const val = validateBindingAgainstLibrary(last.binding, record ?? null, board.info.rows, board.info.cols, { board: ctx ?? undefined });
       const fp = last.binding.mappingFingerprint ?? bindingFingerprint(last.binding);
       if (val.ok && last.bindingFingerprint === fp) {
-        openReconnectDialog(board, 'choice', '', last.binding, false);
+        if (selectedBoardId.value === board.id) openReconnectDialog(board, 'choice', '', last.binding, false);
         return;
       }
       fixedReviewReasons[key] = reviewReasonKey(val.code);
-      openReconnectDialog(board, 'review', reviewReasonKey(val.code), null, false);
+      if (selectedBoardId.value === board.id) openReconnectDialog(board, 'review', reviewReasonKey(val.code), null, false);
       log('warn', board.label + ' · last confirmed binding needs review: ' + (val.code ?? 'fingerprint'));
       return;
     }
   }
   if (fixedStoreState.invalidJson || fixedStoreState.readError) {
-    openReconnectDialog(board, 'review', 'fixed.review.storage', null, true);
+    if (selectedBoardId.value === board.id) openReconnectDialog(board, 'review', 'fixed.review.storage', null, true);
     return;
   }
   if (board.rawMode) return;
-  openOnboarding(board.id, '', 'first_use');
+  if (selectedBoardId.value === board.id) openOnboarding(board.id, '', 'first_use');
 }
 
 export function closeReconnectDialog(): void {
@@ -1533,7 +1813,7 @@ export function reconnectKeep(): boolean {
   delete fixedReviewReasons[board.identityKey];
   rememberLast(board, binding);
   log('info', board.label + ' · ' + t('reconnect.kept', { name: binding.sensorName }));
-  toast('ok', t('reconnect.kept', { name: binding.sensorName }), 3400);
+  toast('ok', t('reconnect.kept', { name: binding.sensorName }), 3400, board.id);
   return true;
 }
 
@@ -1733,7 +2013,7 @@ export function applyRawMode(boardId: string): boolean {
   board.viewEpoch++;
   const msg = t('raw.applied', { rows: board.info.rows, cols: board.info.cols, points: board.info.rows * board.info.cols });
   log('info', board.label + ' · ' + msg);
-  toast('ok', msg, 3600);
+  toast('ok', msg, 3600, board.id);
   return true;
 }
 
@@ -1795,14 +2075,71 @@ function simUidSuffix(kind: 'l1' | 'sim32', ephemeral = false): string {
   return freeCandidates.find(persistedFixed) ?? freeCandidates.find(persisted) ?? freeCandidates[0]!;
 }
 
-export async function addSimBoard(kind: 'l1' | 'sim32', options: { silent?: boolean; rateText?: string; start?: boolean; ephemeral?: boolean } = {}): Promise<BoardState | null> {
-  const suffix = simUidSuffix(kind, options.ephemeral === true);
+export type SimVariant = 'legacy' | 'legacy102' | 'h743' | 'h750' | 'h743-exp' | 'h750-exp' | 'unverified' | 'conflict';
+
+const SIM_VARIANT_PREFIX: Record<'h743' | 'h750' | 'h743-exp' | 'h750-exp' | 'unverified' | 'conflict', string> = {
+  h743: 'L1-H743-',
+  h750: 'L1-H750-',
+  'h743-exp': 'L1-H743X-',
+  'h750-exp': 'L1-H750X-',
+  unverified: 'L1-UNV-',
+  conflict: 'L1-CONFL-'
+};
+
+/**
+ * Stable per-variant simulator identity pool so preferences/fixed records restore after reload.
+ * 变体模拟器使用按变体隔离的稳定 UID 池，重载后同变体得到同一 UID，偏好/固定绑定可确定恢复。
+ */
+function simVariantUidSuffix(variant: SimVariant, ephemeral = false): string {
+  const basePrefix = variant === 'legacy' || variant === 'legacy102' ? 'L1-LEGACY-' : SIM_VARIANT_PREFIX[variant];
+  const prefix = ephemeral ? 'DEMO-' + basePrefix : basePrefix;
+  const active = new Set<string>();
+  for (const b of boards) {
+    if (b.sourceKind === 'sim' && b.kind === 'l1' && b.info?.uidHex) active.add(b.info.uidHex.toUpperCase());
+  }
+  for (let i = 0; i < 26; i++) {
+    const suffix = prefix + String.fromCharCode(65 + i);
+    if (!active.has(uidHexFromText(suffix))) return suffix;
+  }
+  for (let n = 27; n <= 99; n++) {
+    const suffix = prefix + n;
+    if (!active.has(uidHexFromText(suffix))) return suffix;
+  }
+  return prefix + randomHex(4).toUpperCase();
+}
+
+/** Mapping of simulator variants to the real protocol models (never inferred from names/ports). */
+/** 模拟变体到真实协议模型的映射（不按名称/端口猜测）。 */
+function makeVariantSimBoard(variant: SimVariant, suffix: string, uid: Uint8Array): SimBoard {
+  switch (variant) {
+    case 'h743':
+      return makeL1V11Sim({ uid, name: suffix, target: 2, observed: 2, identityStatus: 1, flashKiB: 2048, experimental: false });
+    case 'h750':
+      return makeL1V11Sim({ uid, name: suffix, target: 1, observed: 1, identityStatus: 1, flashKiB: 128, experimental: false });
+    case 'h743-exp':
+      return makeL1V11Sim({ uid, name: suffix, target: 2, observed: 2, identityStatus: 1, flashKiB: 2048, experimental: true });
+    case 'h750-exp':
+      return makeL1V11Sim({ uid, name: suffix, target: 1, observed: 1, identityStatus: 1, flashKiB: 128, experimental: true });
+    case 'unverified':
+      return makeL1V11Sim({ uid, name: suffix, target: 2, observed: 0, identityStatus: 0, flashKiB: 0, experimental: false });
+    case 'conflict':
+      return makeL1V11Sim({ uid, name: suffix, target: 2, observed: 1, identityStatus: 2, flashKiB: 128, experimental: false });
+    case 'legacy':
+    case 'legacy102':
+    default:
+      return makeL1Legacy102Sim({ uid, name: suffix });
+  }
+}
+
+export async function addSimBoard(kind: 'l1' | 'sim32', options: { variant?: SimVariant; silent?: boolean; rateText?: string; start?: boolean; ephemeral?: boolean } = {}): Promise<BoardState | null> {
+  const variant = kind === 'l1' ? options.variant : undefined;
+  const suffix = variant ? simVariantUidSuffix(variant, options.ephemeral === true) : simUidSuffix(kind, options.ephemeral === true);
   const uid = uidFromText(suffix);
   let simBoard: SimBoard;
   let id = 'sim-' + kind + '-' + (boards.filter((b) => b.sourceKind === 'sim').length + 1) + '-' + randomHex(3);
   while (boards.some((b) => b.id === id)) id = 'sim-' + kind + '-' + randomHex(4);
   if (kind === 'l1') {
-    simBoard = makeL1Sim({ uid, name: suffix });
+    simBoard = variant ? makeVariantSimBoard(variant, suffix, uid) : makeL1Sim({ uid, name: suffix });
   } else {
     simBoard = makeSim32({ uid, name: suffix });
   }
@@ -1832,7 +2169,9 @@ export async function addSimBoard(kind: 'l1' | 'sim32', options: { silent?: bool
     log('error', t('error.title') + ': ' + errorTextOf(result.error));
     toast('error', errorTextOf(result.error));
   }
-  openPage('heatmap');
+  // Old async add finishing after the user switched boards must not steal navigation.
+  // 旧异步添加在用户切换板卡后结束，不得抢占页面导航。
+  if (selectedBoardId.value === live.id) openPage('heatmap');
   if (options.start) {
     await startAcquisition(live.id, { silent: true });
   }
@@ -1931,6 +2270,9 @@ async function releaseCandidateBoard(live: BoardState, runtime: BoardRuntime, pr
   await runtime.disconnect().catch(() => undefined);
   runtimes.delete(live.id);
   serialPorts.delete(live.id);
+  releaseBoardDisplayPipeline(live.id);
+  appliedBoardInfoSignatures.delete(live.id);
+  lastPersistedRateSignatures.delete(live.id);
   const idx = boards.findIndex((b) => b.id === live.id);
   if (idx >= 0) boards.splice(idx, 1);
   if (selectedBoardId.value === live.id) {
@@ -2012,12 +2354,21 @@ export async function connectRealDevice(): Promise<void> {
     const existingHw = boardHardwareIdentity(existing);
     const candHw = hardwareIdentityOf(info);
     if (live.state !== 'idle') {
+      // Same-UID second port whose handshake was rejected for identity/layout evidence is also a dual-port conflict
+      // for the existing board: suppress its affirmative identity display until a later valid handshake/merge.
+      // 同 UID 第二口若因身份/布局证据被拒，对既有板同样记为双口冲突：在后续有效握手/合并前不显示肯定身份结论。
+      const candidateIdentityRejected = ['identity_unverified', 'identity_conflict', 'invalid_identity', 'layout_unsupported'].includes(live.admissionStatus)
+        || ['identity_unverified', 'identity_conflict', 'invalid_identity', 'layout_unsupported'].includes(live.lastError?.code ?? '');
+      if (candidateIdentityRejected) {
+        existing.interfaceConflict = { role: info.role, detail: 'candidate ' + (live.lastError?.code ?? live.admissionStatus) };
+      }
       const err = live.lastError ? errorTextOf(live.lastError) : t('serial.identityMismatch', { reason: 'admission rejected' });
       rejectSerialCandidate('info', t('serial.secondRejected', { board: existing.label, reason: err }));
       await releaseCandidateBoard(live, runtime, previousSelected);
       return;
     }
     if (existing.sourceKind !== 'serial') {
+      existing.interfaceConflict = { role: info.role, detail: 'serial/sim source mismatch' };
       rejectSerialCandidate('conflict', t('serial.simConflict', { board: existing.label, role: serialRoleName(info.role), uid: info.uidHex }));
       await releaseCandidateBoard(live, runtime, previousSelected);
       return;
@@ -2026,7 +2377,14 @@ export async function connectRealDevice(): Promise<void> {
       const diff = 'hw=' + String(existingHw?.hardwareVersion) + '/' + String(candHw.hardwareVersion)
         + ' fw=' + String(existingHw?.firmwareVersion) + '/' + String(candHw.firmwareVersion)
         + ' geom=' + (existingHw ? existingHw.rows + 'x' + existingHw.cols : '?') + '/' + candHw.rows + 'x' + candHw.cols;
+      const v11Diff = (existingHw?.identityPresent || candHw.identityPresent)
+        ? ' target=' + String(existingHw?.target ?? null) + '/' + String(candHw.target ?? null)
+          + ' layout=' + String(existingHw?.layoutId ?? null) + '/' + String(candHw.layoutId ?? null)
+          + ' boot=' + String(existingHw?.boot ?? null) + '/' + String(candHw.boot ?? null)
+        : '';
+      existing.interfaceConflict = { role: info.role, detail: (diff + v11Diff).trim() };
       rejectSerialCandidate('conflict', t('serial.identityConflict', { board: existing.label, uid: info.uidHex, detail: diff }), diff);
+      if (v11Diff) log('warn', 'V1.1 merge conflict:' + v11Diff);
       await releaseCandidateBoard(live, runtime, previousSelected);
       return;
     }
@@ -2039,11 +2397,15 @@ export async function connectRealDevice(): Promise<void> {
     // Merge: keep the existing controller/session untouched, store the new interface port, release the temporary runtime (no STOP).
     existingPorts.set(info.role, port);
     serialPorts.set(existing.id, existingPorts);
+    existing.interfaceConflict = null;
     existing.roleOptions = Array.from(existingPorts.keys()).sort((a, b) => a - b);
     refreshBoardInterfaces(existing);
     patchSerialAttempt(attempt, existing.id, info.role, 'temp');
     await runtime.disconnect().catch(() => undefined);
     runtimes.delete(live.id);
+    releaseBoardDisplayPipeline(live.id);
+    appliedBoardInfoSignatures.delete(live.id);
+    lastPersistedRateSignatures.delete(live.id);
     const ci = boards.findIndex((b) => b.id === live.id);
     if (ci >= 0) boards.splice(ci, 1);
     serialDialog.open = false;
@@ -2055,14 +2417,21 @@ export async function connectRealDevice(): Promise<void> {
     syncBoard(existing);
     const msg = t('serial.merged', { board: existing.label, role: serialRoleName(info.role), uid: info.uidHex });
     log('info', msg + ' · ' + t('serial.mergedKeepControl', { role: serialRoleName(existing.role) }));
-    toast('info', msg, 4000);
+    toast('info', msg, 4000, existing.id);
     openPage('heatmap');
     return;
   }
-  if (live.info) live.rateText = defaultRateFor(live.info, live.info.role);
+  if (live.info) {
+    // Legacy firmware keeps its historical default rate; V1.1 boards keep the rate resolved from the current INFO/prefs.
+    // 旧固件保持历史默认速率；V1.1 板保留按当前 INFO/偏好解析出的速率（不覆盖精度档实际 mHz）。
+    if (!(live.info.identityPresent || live.info.profileTablePresent)) {
+      suspendPrefs(() => { live.rateText = defaultRateFor(live.info!, live.info!.role); });
+    }
+    applyBoardStrategyPreferences(live, true);
+  }
   await afterConnected(live, true);
   serialDialog.open = false;
-  openPage('heatmap');
+  if (selectedBoardId.value === live.id) openPage('heatmap');
   if (live.state === 'rejected') {
     // Keep read-only diagnostics; explain why no control is offered.
     serialDialog.open = false;
@@ -2121,8 +2490,12 @@ export function togglePauseView(boardId?: string): void {
   if (!board) return;
   if (board.state !== 'acquiring' && board.state !== 'single') return;
   board.viewPaused = !board.viewPaused;
+  const display = getBoardDisplayPipeline<StoredFrame>(board.id);
+  if (display) display.setPaused(board.viewPaused);
   const rt = findRuntime(board.id);
-  if (!board.viewPaused && rt?.latest) board.displayFrame = rt.latest;
+  // With a display pipeline, resuming draws only the latest pending frame in the next rAF; no manual frame copy.
+  // 启用显示管线时，恢复后由下一次 rAF 只绘制最新待绘帧，不手动拷贝旧帧。
+  if (!display && !board.viewPaused && rt?.latest) board.displayFrame = rt.latest;
   const key = board.viewPaused ? 'sidebar.paused' : 'sidebar.resume';
   log('info', t(key) + ' · ' + board.label + (board.viewPaused ? '' : ''));
   board.viewEpoch++;
@@ -2148,12 +2521,13 @@ export async function setBoardRole(boardId: string, role: number): Promise<boole
   }
   board.role = role;
   if (board.info) {
-    board.rateText = defaultRateFor(board.info, role);
+    suspendPrefs(() => { board.rateText = defaultRateFor(board.info!, role); });
   }
   board.single = false;
   board.viewPaused = false;
   refreshBoardInterfaces(board);
   await afterConnected(board, true);
+  applyBoardStrategyPreferences(board, true);
   log('info', t('sim.roleSwitch') + ' → ' + (role === 1 ? t('sidebar.portUsb1') : t('sidebar.portUsb2')) + ' · ' + board.label);
   return true;
 }
@@ -2250,16 +2624,18 @@ export async function confirmSerialControlSwitch(): Promise<boolean> {
   }
   board.role = targetRole;
   board.roleOptions = Array.from(ports.keys()).sort((a, b) => a - b);
-  board.rateText = defaultRateFor(board.info, targetRole);
+  board.interfaceConflict = null;
+  suspendPrefs(() => { board.rateText = defaultRateFor(board.info!, targetRole); });
   board.single = false;
   board.viewPaused = false;
   refreshBoardInterfaces(board);
   syncBoard(board);
+  applyBoardStrategyPreferences(board, true);
   serialControlSwitch.busy = false;
   serialControlSwitch.open = false;
   const msg = t('serial.switched', { board: board.label, from: oldLabel, to: targetLabel });
   log('info', msg + ' · ' + t('fixed.noAutoStart'));
-  toast('ok', msg, 3600);
+  toast('ok', msg, 3600, board.id);
   // Do not run the fixed/reconnect prompt on an explicit control switch, and never auto-START.
   return true;
 }
@@ -2269,6 +2645,637 @@ function defaultRateFor(info: Info, role: number): string {
   if (info.model === MODEL_L1) return info.maxPortMhz <= 10000 || role === 2 ? '10' : '123.456';
   return '10';
 }
+
+// ---------------------------------------------------------------------------
+// V1.1 acquisition strategy, profile selection, identity gate and per-board preferences
+// V1.1 采集策略、档位选择、身份门禁与按板偏好（偏好不推断型号/目标，按当前 INFO 校验）
+// ---------------------------------------------------------------------------
+
+export interface StrategyOption {
+  strategy: AcquisitionStrategy;
+  available: boolean;
+  reasonKey?: string;
+}
+
+export interface FirmwareReadOnlyInfo {
+  target: number | null;
+  observed: number | null;
+  status: number | null;
+  layoutId: number | null;
+  flashKiB: number | null;
+  devId: number | null;
+  revId: number | null;
+  boot: number | null;
+  firmwareVersion: string | null;
+  /** True only when board.info belongs to a live runtime with an established handshake (not stale/pre-handshake INFO). */
+  /** 仅当 board.info 属于当前 live runtime 且握手已建立（非陈旧/握手中 INFO）时为 true。 */
+  handshakeValid: boolean;
+  /** Current board identity evidence only; never means a firmware package is available. */
+  /** 仅表示当前板身份证据一致，绝不表示固件包可用。 */
+  identityConsistent: boolean;
+  /** True when a same-UID second interface was rejected for identity/boot/target/layout mismatch. */
+  /** 同 UID 第二接口身份/boot/目标/布局不一致被拒时为 true。 */
+  interfaceConflict: boolean;
+  interfaceConflictRole: number | null;
+  /** Identity gate code; 'ok' only means current identity evidence agrees. */
+  /** 身份门禁码；'ok' 仅表示当前身份证据一致。 */
+  gateCode: IdentityGate['code'] | null;
+  /** The web never reads or verifies candidate firmware packages; always 'not_verified'. */
+  /** 网页不读取/核验候选固件包；恒为 'not_verified'。 */
+  packageStatus: 'not_verified';
+  /** 'identity_consistent' only when handshake is valid, no interface conflict and identity evidence agrees; never package approval. */
+  /** 仅当握手有效、无双口冲突且身份证据一致时为 identity_consistent；绝不代表固件包获批。 */
+  recommendation: 'identity_consistent' | 'verify_on_desktop';
+}
+export interface ProfileSummary {
+  strategy: AcquisitionStrategy;
+  entry: ProfileEntry | null;
+  profileId: number | null;
+  n: number;
+  mode: number;
+  modeName: string;
+  actualMhz: number;
+  spanUs: number;
+  integNs: number;
+  periodMs: number;
+  spanMs: number;
+  averageLagMs: number;
+  firstFrameWaitMs: number;
+  unipolar: boolean;
+  experimental: boolean;
+  aggregation: boolean;
+  experimentalRequired: boolean;
+  experimentalAck: boolean;
+  single: boolean;
+  available: boolean;
+  reasonKey?: string;
+  rateText: string;
+}
+
+const ALL_STRATEGIES: AcquisitionStrategy[] = ['precision', 'low-latency', 'high-speed', 'extreme'];
+const appliedBoardInfoSignatures = new Map<string, string>();
+const lastPersistedRateSignatures = new Map<string, string>();
+/** Monotonic per-board 0x89 refresh sequence; a stale async response may only apply when it is still the latest. */
+/** 每板 0x89 刷新序号；旧异步应答仅在仍为最新且握手未变时才能写入。 */
+const profileRefreshSeq = new Map<string, number>();
+let applyingBoardPrefs = false;
+let boardPrefsWatchInstalled = false;
+let displaySettingsWatchInstalled = false;
+
+function experimentalProfilesEnabled(): boolean {
+  return (settings as unknown as { experimentalProfiles?: boolean }).experimentalProfiles === true;
+}
+
+function displayRefreshSetting(): 'auto' | number {
+  const value = (settings as unknown as { displayRefresh?: unknown }).displayRefresh;
+  return normalizeDisplayRefreshSetting(value);
+}
+
+/** Push display-refresh setting changes to every existing board pipeline immediately. */
+/** 显示刷新率设置变化时立即推送到所有已有板卡管线。 */
+function installDisplaySettingsWatcher(): void {
+  if (displaySettingsWatchInstalled) return;
+  displaySettingsWatchInstalled = true;
+  watch(
+    () => (settings as unknown as { displayRefresh?: unknown }).displayRefresh,
+    (value) => {
+      const setting = normalizeDisplayRefreshSetting(value);
+      for (const pipeline of listBoardDisplayPipelines().values()) pipeline.setSetting(setting);
+    },
+    { flush: 'sync' }
+  );
+}
+
+function toastKey(key: string, ms = 5200): void {
+  toast('warn', t(key as Parameters<typeof t>[0]), ms);
+}
+
+/** Run a state mutation that must not be mistaken for an explicit user preference edit. */
+/** 执行不应被误当作显式偏好修改的内部状态变更。 */
+function suspendPrefs<T>(fn: () => T): T {
+  const previous = applyingBoardPrefs;
+  applyingBoardPrefs = true;
+  try {
+    return fn();
+  } finally {
+    applyingBoardPrefs = previous;
+  }
+}
+
+function identityErrorKeyForGate(gate: IdentityGate): string | null {
+  switch (gate.code) {
+    case 'legacy':
+    case 'ok':
+      return null;
+    case 'unverified':
+      return 'error.identityUnverified';
+    case 'conflict':
+      return 'error.identityConflict';
+    case 'layout_unsupported':
+      return 'error.layoutUnsupported';
+    case 'invalid':
+    default:
+      return 'error.invalidIdentity';
+  }
+}
+
+/** Identity-only start block (unverified/conflict/invalid/layout) for start-block-reason. */
+/** 仅身份门禁的启采拦截原因；未验证/冲突/非法/布局不受支持时返回错误 key。 */
+export function identityStartBlock(board: BoardState): { key: string; params?: Record<string, string | number> } | null {
+  if (!board.info) return { key: 'error.noDevice' };
+  const key = identityErrorKeyForGate(identityGate(board.info));
+  return key ? { key } : null;
+}
+
+/**
+ * True only when the board's current INFO belongs to a live runtime and an established handshake.
+ * Excludes handshaking/disconnected/error/session_lost so stale INFO can never yield an affirmative identity hint.
+ * 仅当当前 board.info 属于 live runtime 且握手已建立时为 true；排除握手中/断开/错误/失联，避免陈旧 INFO 继续显示肯定结论。
+ */
+/** Compare INFO objects across Vue reactive proxies and raw runtime state. / 跨 Vue 响应式代理与原始 runtime 状态比较 INFO 对象。 */
+function sameInfoRef(a: Info | null | undefined, b: Info | null | undefined): boolean {
+  if (!a || !b) return false;
+  return a === b || toRaw(a) === toRaw(b);
+}
+
+export function boardHandshakeValid(board: BoardState | null | undefined): boolean {
+  if (!board?.info) return false;
+  const rt = findRuntime(board.id);
+  if (!rt || !sameInfoRef(rt.info, board.info)) return false;
+  return rt.state === 'idle' || rt.state === 'rejected' || rt.state === 'acquiring' || rt.state === 'single'
+    || rt.state === 'starting' || rt.state === 'stopping';
+}
+
+export interface FirmwareReadOnlyContext {
+  handshakeValid?: boolean;
+  interfaceConflict?: { role: number; detail: string } | null;
+}
+
+/**
+ * Pure read-only identity summary for INFO. It only reports whether the current board's INFO identity evidence
+ * agrees; it never evaluates or recommends a firmware package (packageStatus is always 'not_verified').
+ * 基于 INFO 的纯只读身份摘要：只表示当前板 INFO 身份证据是否一致，绝不评估或推荐固件包（packageStatus 恒为 not_verified）。
+ */
+export function firmwareReadOnlyForInfo(info: Info | null | undefined, context: FirmwareReadOnlyContext = {}): FirmwareReadOnlyInfo {
+  const handshakeValid = context.handshakeValid !== false && Boolean(info);
+  const conflict = context.interfaceConflict ?? null;
+  const id = info?.identity ?? null;
+  const gate = handshakeValid && info ? identityGate(info) : null;
+  const consistent = Boolean(handshakeValid && info && !conflict && gate && gate.code === 'ok');
+  const gateCode: IdentityGate['code'] | null = !handshakeValid ? null : conflict ? 'conflict' : gate?.code ?? null;
+  return {
+    target: handshakeValid && id ? id.target : null,
+    observed: handshakeValid && id ? id.observed : null,
+    status: handshakeValid && id ? id.status : null,
+    layoutId: handshakeValid && id ? id.layoutId : null,
+    flashKiB: handshakeValid && id ? id.flashKiB : null,
+    devId: handshakeValid && id ? id.devId : null,
+    revId: handshakeValid && id ? id.revId : null,
+    boot: handshakeValid && info ? info.boot : null,
+    firmwareVersion: handshakeValid && info ? info.firmwareVersion ?? null : null,
+    handshakeValid,
+    identityConsistent: consistent,
+    interfaceConflict: Boolean(handshakeValid && conflict),
+    interfaceConflictRole: handshakeValid && conflict ? conflict.role : null,
+    gateCode,
+    packageStatus: 'not_verified',
+    recommendation: consistent ? 'identity_consistent' : 'verify_on_desktop'
+  };
+}
+
+/**
+ * Read-only firmware identity summary for the current board, bound to its live handshake and port-conflict state.
+ * Web never installs, downloads, erases or flashes firmware and never approves a firmware package.
+ * 当前板的只读身份摘要，绑定 live 握手与双口冲突状态；网页不下载/安装/擦除/烧录固件，也绝不批准固件包。
+ */
+export function firmwareReadOnlyForBoard(board: BoardState | null | undefined): FirmwareReadOnlyInfo {
+  const handshakeValid = boardHandshakeValid(board);
+  return firmwareReadOnlyForInfo(handshakeValid ? board!.info : null, {
+    handshakeValid,
+    interfaceConflict: board?.interfaceConflict ?? null
+  });
+}
+function precisionEntriesOf(entries: ProfileEntry[]): ProfileEntry[] {
+  return entries.filter((entry) => entry.mode === MODE_P2);
+}
+
+/** Default precision profile: id 4 (100 Hz × 5) when announced, else the lowest-rate precision entry. */
+/** 默认精度档：公告了档 4 则用 100 Hz × 5，否则用最低回报率的精度档（UART 即 id1 10 Hz × 32）。 */
+function defaultPrecisionEntry(entries: ProfileEntry[]): ProfileEntry | null {
+  const precision = precisionEntriesOf(entries);
+  if (precision.length === 0) return null;
+  return precision.find((entry) => entry.id === 4) ?? precision.slice().sort((a, b) => a.actualMhz - b.actualMhz || a.id - b.id)[0] ?? null;
+}
+
+function strategyEntryFor(entries: ProfileEntry[], strategy: AcquisitionStrategy): ProfileEntry | null {
+  if (strategy === 'precision') return defaultPrecisionEntry(entries);
+  if (strategy === 'high-speed') return entries.find((entry) => entry.mode === 3) ?? null;
+  if (strategy === 'extreme') return entries.find((entry) => entry.mode === 4) ?? null;
+  return null;
+}
+
+function lowLatencyRateValid(info: Info, text: string): boolean {
+  const parsed = parseRateText(text);
+  if (!parsed.ok || parsed.mhz === null || parsed.mhz <= 0) return false;
+  const max = info.model === MODEL_L1 ? effectiveMaxMhz(info) : Math.min(info.maxAcqMhz, info.maxPortMhz);
+  return max > 0 && parsed.mhz <= max;
+}
+
+/**
+ * Reason key when profiles cannot be used. Only a corrupt/contradictory table is "invalid"; a legal empty
+ * table is "not announced"; a missing table or unmet prerequisites are "unavailable" (never mislabelled damaged).
+ * 档位不可用时的原因键：仅损坏/矛盾的档表称“损坏/非法”；合法空表称“未公告”；缺表或前置条件不满足称“不可用”，绝不误称损坏。
+ */
+export function profileTableFailureKey(info: Info): string {
+  if (!info.profileTablePresent) return 'error.profileUnavailable';
+  if (!info.profileTable || info.profileTableProblem !== '') return 'error.profileTableInvalid';
+  if (profileEntries(info).length === 0) return 'error.profileNotAnnounced';
+  return 'error.profileUnavailable';
+}
+
+/** Why a strategy cannot be chosen/started on this board under the current INFO and settings; null = available. */
+/** 当前 INFO 与设置下策略不可用的原因；null 表示可用。 */
+function strategyUnavailableReason(board: BoardState, strategy: AcquisitionStrategy): string | null {
+  const info = board.info;
+  if (!info) return 'error.noDevice';
+  const gate = identityGate(info);
+  const gateKey = identityErrorKeyForGate(gate);
+  if (!gate.canStart) return gateKey ?? 'error.invalidIdentity';
+  if (strategy === 'low-latency') {
+    const modes = getSupportedModes(info, board.direction);
+    if (!modes.includes(MODE_P2)) return 'error.modeUnsupported';
+    return null;
+  }
+  if (!canUseProfiles(info)) {
+    return profileTableFailureKey(info);
+  }
+  const entries = profileEntries(info);
+  if (entries.length === 0) return 'error.profileUnavailable';
+  if (strategy === 'precision') return strategyEntryFor(entries, 'precision') ? null : 'error.profileNotAnnounced';
+  if (!experimentalProfilesEnabled()) return 'error.experimentalRequired';
+  return strategyEntryFor(entries, strategy) ? null : 'error.profileNotAnnounced';
+}
+
+/** Strategy availability in display order: precision, low-latency, high-speed, extreme. */
+/** 策略可用性（顺序：精度优先、低延迟、高速、极速）。 */
+export function strategyOptionsForBoard(board: BoardState | null | undefined): StrategyOption[] {
+  if (!board || !board.info) return ALL_STRATEGIES.map((strategy) => ({ strategy, available: false, reasonKey: 'error.noDevice' }));
+  return ALL_STRATEGIES.map((strategy) => {
+    const reasonKey = strategyUnavailableReason(board, strategy);
+    return reasonKey ? { strategy, available: false, reasonKey } : { strategy, available: true };
+  });
+}
+
+/** Current strategy/profile summary for hints, diagnostics and rate dialogs. */
+/** 当前策略/档位摘要，用于提示、诊断与换档对话框。 */
+export function profileSummaryForBoard(board: BoardState): ProfileSummary {
+  const strategy = board.strategy;
+  const baseReason = strategyUnavailableReason(board, strategy);
+  const experimentalAck = board.experimentalAck;
+  if (strategy === 'low-latency') {
+    const parsed = parseRateText(board.rateText);
+    const mhz = parsed.ok && parsed.mhz !== null ? parsed.mhz : 0;
+    return {
+      strategy, entry: null, profileId: null, n: 1, mode: board.mode, modeName: profileModeName(board.mode),
+      actualMhz: mhz, spanUs: 1920, integNs: 51000,
+      periodMs: mhz > 0 ? 1_000_000 / mhz : 0, spanMs: 1.92, averageLagMs: 0, firstFrameWaitMs: 1.92,
+      unipolar: false, experimental: false, aggregation: false, experimentalRequired: false,
+      experimentalAck, single: board.single, available: baseReason === null,
+      reasonKey: baseReason ?? undefined, rateText: board.rateText
+    };
+  }
+  const entries = board.profileEntries;
+  let entry: ProfileEntry | null = board.profileId !== null ? entries.find((e) => e.id === board.profileId) ?? null : null;
+  if (!entry) entry = strategyEntryFor(entries, strategy);
+  if (!entry) {
+    return {
+      strategy, entry: null, profileId: board.profileId, n: 0, mode: 0, modeName: '', actualMhz: 0, spanUs: 0, integNs: 0,
+      periodMs: 0, spanMs: 0, averageLagMs: 0, firstFrameWaitMs: 0, unipolar: false, experimental: false, aggregation: false,
+      experimentalRequired: strategy !== 'precision', experimentalAck, single: board.single, available: false,
+      reasonKey: baseReason ?? 'error.profileUnavailable', rateText: board.rateText
+    };
+  }
+  const timing = profileTiming(entry);
+  const experimental = isExperimentalProfile(entry);
+  const unipolar = isUnipolarProfile(entry);
+  let reason = baseReason;
+  if (!reason && experimental && (!experimentalProfilesEnabled() || !experimentalAck)) reason = 'error.experimentalRequired';
+  return {
+    strategy, entry, profileId: entry.id, n: entry.n, mode: entry.mode, modeName: profileModeName(entry.mode),
+    actualMhz: entry.actualMhz, spanUs: entry.spanUs, integNs: entry.integNs,
+    periodMs: timing.periodMs, spanMs: timing.spanMs, averageLagMs: timing.averageLagMs, firstFrameWaitMs: timing.firstFrameWaitMs,
+    unipolar, experimental, aggregation: (entry.flags & PROFILE_FLAG_AGGREGATE) !== 0,
+    experimentalRequired: experimental, experimentalAck, single: board.single,
+    available: reason === null, reasonKey: reason ?? undefined, rateText: formatMhz(entry.actualMhz)
+  };
+}
+
+function boardInfoSignature(info: Info): string {
+  const gate = identityGate(info);
+  const entries = profileEntries(info).map((e) => [e.id, e.mode, e.n, e.flags, e.actualMhz, e.spanUs, e.integNs].join(':')).join(',');
+  const identity = info.identity
+    ? [info.identity.format, info.identity.target, info.identity.observed, info.identity.status, info.identity.layoutId, info.identity.flashKiB, info.identity.devId, info.identity.revId].join(':') + ':' + info.identityProblem
+    : 'none';
+  return [
+    info.key, info.boot, info.role, info.uidHex, info.firmwareVersion ?? '',
+    info.identityPresent ? identity : 'no-id', gate.code,
+    info.profileTablePresent ? String(info.profileTable?.version ?? 'x') + ':' + info.profileTableProblem : 'no-table',
+    entries
+  ].join('|');
+}
+
+/**
+ * Reconcile the board's strategy/profile/rate with its explicit stored preference and the current INFO.
+ * Called on connect/reconnect/info changes; never writes preferences and never infers target/model from history.
+ * 按当前 INFO 重新校验并恢复显式偏好（不写偏好、不用历史推断 target/model）；公告变化时安全回退。
+ */
+function applyBoardStrategyPreferences(board: BoardState, force = false): void {
+  const info = board.info;
+  if (!info) return;
+  const signature = boardInfoSignature(info);
+  if (!force && appliedBoardInfoSignatures.get(board.id) === signature) return;
+  appliedBoardInfoSignatures.set(board.id, signature);
+  const gate = identityGate(info);
+  const usable = canUseProfiles(info);
+  const entries = usable ? profileEntries(info) : [];
+  const role = info.role || board.role;
+  const pref = getBoardPref(info, role);
+  suspendPrefs(() => {
+    board.profileEntries = entries;
+    board.experimentalAck = pref ? pref.experimentalAck : board.experimentalAck;
+    if (!usable) {
+      board.strategy = 'low-latency';
+      board.profileId = null;
+      const modes = getSupportedModes(info, board.direction);
+      const prefValid = pref && pref.strategy === 'low-latency' && lowLatencyRateValid(info, pref.rateText);
+      if (prefValid) board.rateText = pref!.rateText;
+      else if (!lowLatencyRateValid(info, board.rateText)) board.rateText = defaultRateFor(info, role);
+      if (pref && pref.strategy === 'low-latency' && modes.includes(pref.mode)) board.mode = pref.mode;
+      else if (!modes.includes(board.mode)) board.mode = MODE_P2;
+      if (!gate.canStart) board.single = false;
+    } else {
+      let strategy: AcquisitionStrategy = 'low-latency';
+      let entry: ProfileEntry | null = null;
+      let preferredMode: number | null = null;
+      if (pref) {
+        if (pref.strategy === 'low-latency') {
+          strategy = 'low-latency';
+          preferredMode = pref.mode;
+        } else if (pref.strategy === 'precision') {
+          const preferred = pref.profileId !== null ? entries.find((e) => e.id === pref.profileId && e.mode === MODE_P2) : undefined;
+          entry = preferred ?? defaultPrecisionEntry(entries);
+          strategy = entry ? 'precision' : 'low-latency';
+        } else if (experimentalProfilesEnabled()) {
+          const preferred = strategyEntryFor(entries, pref.strategy);
+          if (preferred) {
+            strategy = pref.strategy;
+            entry = preferred;
+          } else {
+            entry = defaultPrecisionEntry(entries);
+            strategy = entry ? 'precision' : 'low-latency';
+          }
+        } else {
+          entry = defaultPrecisionEntry(entries);
+          strategy = entry ? 'precision' : 'low-latency';
+        }
+      } else {
+        entry = defaultPrecisionEntry(entries);
+        strategy = entry ? 'precision' : 'low-latency';
+      }
+      if (strategy === 'low-latency') {
+        board.strategy = 'low-latency';
+        board.profileId = null;
+        const modes = getSupportedModes(info, board.direction);
+        if (preferredMode !== null && modes.includes(preferredMode)) board.mode = preferredMode;
+        else if (!modes.includes(board.mode)) board.mode = MODE_P2;
+        const prefValid = pref && pref.strategy === 'low-latency' && lowLatencyRateValid(info, pref.rateText);
+        const currentValid = lowLatencyRateValid(info, board.rateText);
+        if (prefValid) board.rateText = pref!.rateText;
+        else if (!currentValid) board.rateText = defaultRateFor(info, role);
+      } else {
+        board.strategy = strategy;
+        board.profileId = entry!.id;
+        board.mode = entry!.mode;
+        board.rateText = formatMhz(entry!.actualMhz);
+        board.single = false;
+      }
+    }
+    lastPersistedRateSignatures.set(board.id, board.rateText + '|' + board.mode);
+  });
+}
+
+function persistBoardPreference(board: BoardState): boolean {
+  const info = board.info;
+  if (!info) return false;
+  const record: BoardPrefRecord = {
+    strategy: board.strategy,
+    profileId: board.profileId,
+    mode: board.mode,
+    rateText: board.rateText,
+    experimentalAck: board.experimentalAck
+  };
+  const ok = setBoardPref(info, info.role || board.role, record);
+  lastPersistedRateSignatures.set(board.id, board.rateText + '|' + board.mode);
+  return ok;
+}
+
+/** Persist explicit low-latency rate/mode edits (v-model on rate-input/mode-select) once the rate is valid. */
+/** 低延迟速率/模式显式编辑（rate-input/mode-select 的 v-model）在速率合法时写入按板偏好。 */
+function installBoardPrefsWatcher(): void {
+  if (boardPrefsWatchInstalled) return;
+  boardPrefsWatchInstalled = true;
+  watch(
+    () => boards.map((b) => b.rateText + '|' + b.mode + '|' + b.strategy + '|' + (b.profileId ?? '') + '|' + (b.experimentalAck ? '1' : '0')),
+    () => {
+      if (applyingBoardPrefs) return;
+      for (const board of boards) {
+        const info = board.info;
+        if (!info) continue;
+        if (board.strategy !== 'low-latency') continue;
+        if (board.state === 'handshaking' || board.state === 'disconnected' || board.state === 'starting' || board.state === 'stopping') continue;
+        const signature = board.rateText + '|' + board.mode;
+        if (lastPersistedRateSignatures.get(board.id) === signature) continue;
+        if (!lowLatencyRateValid(info, board.rateText)) continue;
+        persistBoardPreference(board);
+      }
+    },
+    { flush: 'sync' }
+  );
+}
+
+/**
+ * Choose an acquisition strategy for an idle board. While running, use the adjust-rate dialog (STOP → START).
+ * 空闲时切换采集策略；运行中必须走调整帧率对话框（STOP→START）。失败保持 board 不变并提示原因。
+ */
+export async function selectBoardStrategy(boardId: string, strategy: AcquisitionStrategy): Promise<boolean> {
+  const board = findBoard(boardId);
+  if (!board || !board.info) return false;
+  if (!ALL_STRATEGIES.includes(strategy)) return false;
+  if (board.state === 'acquiring' || board.state === 'single' || board.state === 'starting' || board.state === 'stopping') {
+    toastKey('error.strategyWhileAcquiring');
+    return false;
+  }
+  const reason = strategyUnavailableReason(board, strategy);
+  if (reason) {
+    toastKey(reason);
+    return false;
+  }
+  const info = board.info;
+  const entries = board.profileEntries;
+  if (strategy === 'low-latency') {
+    const pref = getBoardPref(info, info.role || board.role);
+    const modes = getSupportedModes(info, board.direction);
+    suspendPrefs(() => {
+      board.strategy = 'low-latency';
+      board.profileId = null;
+      if (!modes.includes(board.mode)) {
+        board.mode = pref && pref.strategy === 'low-latency' && modes.includes(pref.mode) ? pref.mode : MODE_P2;
+      }
+      const prefValid = pref && pref.strategy === 'low-latency' && lowLatencyRateValid(info, pref.rateText);
+      const currentValid = lowLatencyRateValid(info, board.rateText);
+      if (prefValid) board.rateText = pref!.rateText;
+      else if (!currentValid) board.rateText = defaultRateFor(info, info.role || board.role);
+    });
+  } else if (strategy === 'precision') {
+    const pref = getBoardPref(info, info.role || board.role);
+    const current = board.profileId !== null ? entries.find((e) => e.id === board.profileId && e.mode === MODE_P2) : undefined;
+    const preferred = pref && pref.strategy === 'precision' && pref.profileId !== null
+      ? entries.find((e) => e.id === pref.profileId && e.mode === MODE_P2) : undefined;
+    const entry = current ?? preferred ?? defaultPrecisionEntry(entries);
+    if (!entry) {
+      toastKey('error.profileNotAnnounced');
+      return false;
+    }
+    suspendPrefs(() => {
+      board.strategy = 'precision';
+      board.profileId = entry.id;
+      board.mode = entry.mode;
+      board.rateText = formatMhz(entry.actualMhz);
+      board.single = false;
+    });
+  } else {
+    const entry = strategyEntryFor(entries, strategy);
+    if (!entry || !experimentalProfilesEnabled()) {
+      toastKey(!experimentalProfilesEnabled() ? 'error.experimentalRequired' : 'error.profileNotAnnounced');
+      return false;
+    }
+    suspendPrefs(() => {
+      board.strategy = strategy;
+      board.profileId = entry.id;
+      board.mode = entry.mode;
+      board.rateText = formatMhz(entry.actualMhz);
+      board.single = false;
+    });
+  }
+  persistBoardPreference(board);
+  return true;
+}
+
+/** Choose one announced precision profile (mode 2) on an idle board; invalid ids are ignored. */
+/** 空闲时选择精度档（mode 2）；非法/未公告档位静默忽略。 */
+export function selectBoardProfile(boardId: string, profileId: number): void {
+  const board = findBoard(boardId);
+  if (!board || !board.info) return;
+  if (board.state === 'acquiring' || board.state === 'single' || board.state === 'starting' || board.state === 'stopping') {
+    toastKey('error.strategyWhileAcquiring');
+    return;
+  }
+  if (!canUseProfiles(board.info)) {
+    toastKey(profileTableFailureKey(board.info));
+    return;
+  }
+  const entry = board.profileEntries.find((e) => e.id === profileId && e.mode === MODE_P2);
+  if (!entry) {
+    toastKey('error.profileNotAnnounced');
+    return;
+  }
+  suspendPrefs(() => {
+    board.strategy = 'precision';
+    board.profileId = entry.id;
+    board.mode = entry.mode;
+    board.rateText = formatMhz(entry.actualMhz);
+    board.single = false;
+  });
+  persistBoardPreference(board);
+}
+
+/**
+ * Record the user's explicit experimental-profile acknowledgement. Passing acknowledged=false (checkbox cleared)
+ * removes the acknowledgement and blocks starting F/U until re-confirmed.
+ * 记录用户对实验档的显式确认；取消勾选（false）会撤销确认并阻止启动 F/U，直到重新确认。
+ */
+export function acknowledgeExperimental(boardId: string, strategy: AcquisitionStrategy, acknowledged = true): void {
+  const board = findBoard(boardId);
+  if (!board || !board.info) return;
+  if (strategy !== 'high-speed' && strategy !== 'extreme') return;
+  suspendPrefs(() => {
+    if (!acknowledged) {
+      board.experimentalAck = false;
+      return;
+    }
+    board.experimentalAck = true;
+    if (board.strategy !== strategy && board.state === 'idle' && experimentalProfilesEnabled()) {
+      const reason = strategyUnavailableReason(board, strategy);
+      const entry = reason ? null : strategyEntryFor(board.profileEntries, strategy);
+      if (entry) {
+        board.strategy = strategy;
+        board.profileId = entry.id;
+        board.mode = entry.mode;
+        board.rateText = formatMhz(entry.actualMhz);
+        board.single = false;
+      }
+    }
+  });
+  persistBoardPreference(board);
+}
+
+/** Read-only 0x09 → 0x89 refresh; never starts/resumes acquisition and never renews the heartbeat lease. */
+/** 只读 0x09→0x89 诊断刷新；不启动/恢复采集，不续租心跳。 */
+export async function refreshProfileStatus(boardId?: string): Promise<void> {
+  const target = boardId ? findBoard(boardId) : activeBoard.value;
+  const list = target ? [target] : boards.slice();
+  for (const board of list) {
+    const runtime = findRuntime(board.id);
+    const infoAtStart = board.info;
+    // Bind the async read to the current live runtime + established handshake at start; stale INFO never refreshes.
+    // 将异步读取绑定到开始时的 live runtime 与已建立握手；陈旧 INFO 不触发刷新。
+    if (!runtime || !infoAtStart || !sameInfoRef(runtime.info, infoAtStart) || !boardHandshakeValid(board) || !runtime.canUseProfiles) continue;
+    const sidAtStart = runtime.activeSession?.sid ?? 0;
+    const seq = (profileRefreshSeq.get(board.id) ?? 0) + 1;
+    profileRefreshSeq.set(board.id, seq);
+    try {
+      // Drop the previous snapshot before the read so diagnostics/tests only observe a fresh 0x89 answer.
+      // 读取前清空旧快照，确保诊断/测试只看到新的 0x89 应答，而非陈旧值。
+      board.profileStatus = null;
+      board.profileStatusProblem = null;
+      board.profileStatusRemote = false;
+      runtime.profileStatus = null;
+      runtime.profileStatusProblem = null;
+      runtime.profileStatusRemote = false;
+      const result = await runtime.requestProfileStatus();
+      // Stale async guard: an old task that finishes after disconnect/reconnect/port switch/re-handshake (or after
+      // a newer refresh for the same board) must never overwrite the current handshake's diagnostics.
+      // 旧异步任务保护：断开/重连/切控制口/重新握手（或同板更新一次刷新）后才结束的旧任务，不得覆盖当前握手的诊断。
+      if (findRuntime(board.id) !== runtime || !sameInfoRef(board.info, infoAtStart) || !sameInfoRef(runtime.info, infoAtStart)
+        || (runtime.activeSession?.sid ?? 0) !== sidAtStart || profileRefreshSeq.get(board.id) !== seq) continue;
+      if (result.ok && result.status) {
+        board.profileStatus = result.status;
+        board.profileStatusProblem = runtime.profileStatusProblem;
+        board.profileStatusRemote = Boolean(runtime.profileStatusRemote);
+      } else {
+        // An inconsistent 0x89 is rejected wholesale: keep the snapshot empty and surface the reason for
+        // diagnostics only. It must never be written into recordings/archives/CSV or alter session fields.
+        // 不一致的 0x89 整条拒收：快照保持为空，仅在诊断区显示原因；绝不写入录制/归档/CSV 或改变会话字段。
+        board.profileStatus = runtime.profileStatus;
+        board.profileStatusProblem = runtime.profileStatusProblem;
+        board.profileStatusRemote = Boolean(runtime.profileStatusRemote);
+      }
+    } catch {
+      // Diagnostics must never disturb acquisition or recording. / 诊断不得干扰采集与录制。
+    }
+  }
+}
+
 
 function sameMappingConfig(a: FrozenMapping | Binding | null, b: FrozenMapping | Binding | null): boolean {
   if (!a && !b) return true;
@@ -2354,6 +3361,17 @@ function sessionConfigMismatch(board: BoardState): string {
   return '';
 }
 
+function polarityText(entry: ProfileEntry): string {
+  return isUnipolarProfile(entry) ? t('profile.polarityUnipolar') : t('profile.polarityBipolar');
+}
+
+function failStart(board: BoardState, silent: boolean, code: string, key: string, params?: Record<string, string | number>): RuntimeStartResult {
+  const err: RuntimeErrorInfo = { code, key, params };
+  if (!silent) toast('warn', errorTextOf(err), 5600);
+  log('warn', board.label + ': ' + errorTextOf(err));
+  return { ok: false, error: err };
+}
+
 export async function startAcquisition(boardId?: string, options: { single?: boolean; silent?: boolean } = {}): Promise<RuntimeStartResult> {
   const board = findBoard(boardId ?? selectedBoardId.value);
   if (!board) return { ok: false, error: { code: 'no_board', key: 'error.noBoard' } };
@@ -2363,6 +3381,12 @@ export async function startAcquisition(boardId?: string, options: { single?: boo
     const err: RuntimeErrorInfo = { code: 'bad_state', key: board.state === 'session_lost' ? 'error.ackBadSession' : 'error.unsupportedCommand' };
     if (!options.silent) toast('warn', errorTextOf(err));
     return { ok: false, error: err };
+  }
+  // Identity gate: unverified/conflict/invalid/layout boards can never start, while diagnostics and STOP remain available.
+  // 身份门禁：未验证/冲突/非法/布局不受支持的板卡禁止启采；诊断与 STOP 仍可用。
+  const identityBlock = identityStartBlock(board);
+  if (identityBlock) {
+    return failStart(board, options.silent === true, 'identity_gate', identityBlock.key, identityBlock.params);
   }
   const setupErr = mappingStartError(board);
   if (setupErr) {
@@ -2374,7 +3398,11 @@ export async function startAcquisition(boardId?: string, options: { single?: boo
   }
   const single = options.single ?? board.single;
   let mhz = 0;
+  let strategy: AcquisitionStrategy = 'low-latency';
+  let profile: ProfileEntry | null = null;
+  let tableVersion: number | undefined;
   if (single) {
+    // Single read always uses the legacy START single path; never fakes aggregated N. / 单次始终旧 START single，不伪装聚合 N。
     const check = validateBoardRate(board, board.rateText, true);
     if (!check.ok) {
       const err: RuntimeErrorInfo = { code: check.errorKey ?? 'rate_invalid', key: check.errorKey ?? 'error.rateInvalid', params: check.errorParams };
@@ -2383,6 +3411,31 @@ export async function startAcquisition(boardId?: string, options: { single?: boo
       return { ok: false, error: err };
     }
     mhz = 0;
+    strategy = 'low-latency';
+  } else if (board.strategy !== 'low-latency') {
+    // Profile strategies use START_PROFILE 0x08 only; every field is re-checked against the current INFO.
+    // 精度/高速/极速仅走 START_PROFILE 0x08，并按当前 INFO 重新校验身份、公告、实验确认与有效上限。
+    const info = board.info;
+    if (!info) return failStart(board, options.silent === true, 'no_device', 'error.noDevice');
+    const reason = strategyUnavailableReason(board, board.strategy);
+    if (reason) return failStart(board, options.silent === true, 'profile_unavailable', reason);
+    if (!canUseProfiles(info) || !info.profileTable) {
+      return failStart(board, options.silent === true, 'profile_unavailable', profileTableFailureKey(info));
+    }
+    profile = board.profileEntries.find((entry) => entry.id === board.profileId) ?? null;
+    if (!profile) return failStart(board, options.silent === true, 'profile_unavailable', 'error.profileUnavailable');
+    let classified = '';
+    try { classified = classifyProfile(profile); } catch { classified = ''; }
+    if (classified !== board.strategy) return failStart(board, options.silent === true, 'profile_unavailable', 'error.profileUnavailable');
+    if (isExperimentalProfile(profile) && (!board.experimentalAck || !experimentalProfilesEnabled())) {
+      return failStart(board, options.silent === true, 'experimental_required', 'error.experimentalRequired');
+    }
+    if (profile.actualMhz > effectiveMaxMhz(info)) {
+      return failStart(board, options.silent === true, 'rate_over_limit', 'error.rateOutOfRange', { req: formatMhz(profile.actualMhz), max: formatMhz(effectiveMaxMhz(info)) });
+    }
+    strategy = board.strategy;
+    mhz = profile.actualMhz;
+    tableVersion = info.profileTable.version;
   } else {
     const check = validateBoardRate(board, board.rateText, false);
     if (!check.ok || check.mhz === null) {
@@ -2395,7 +3448,14 @@ export async function startAcquisition(boardId?: string, options: { single?: boo
   }
   const mapping = board.binding ? (deepClone(board.binding) as FrozenMapping) : null;
   board.viewPaused = false;
-  const result = await runtime.start({ mode: board.mode, direction: board.direction, requestedMhz: mhz, single, mapping });
+  const display = getBoardDisplayPipeline<StoredFrame>(board.id);
+  if (display) display.setPaused(false);
+  const result = profile
+    ? await runtime.start({
+        mode: profile.mode, direction: board.direction, requestedMhz: profile.actualMhz, single: false, mapping,
+        strategy, profileId: profile.id, tableVersion, experimentalAck: board.experimentalAck
+      })
+    : await runtime.start({ mode: board.mode, direction: board.direction, requestedMhz: mhz, single, mapping, strategy: 'low-latency' });
   syncBoard(board);
   if (!result.ok) {
     const err = result.error ?? { code: 'start_failed', key: 'error.startTimeout' };
@@ -2403,25 +3463,52 @@ export async function startAcquisition(boardId?: string, options: { single?: boo
     log('error', board.label + ': ' + errorTextOf(err));
     return result;
   }
-  if (!single) board.rateText = formatMhz(mhz);
-  log('info', board.label + ' · ' + t('sidebar.start') + ' · ' + t('sidebar.mode') + ' ' + modeName(board.mode) + ' · ' + directionNameOf(board.direction) + ' · ' + (single ? t('sidebar.single') : formatMhz(mhz) + ' Hz') + ' · sid=' + result.sid + (result.ackMhz !== undefined ? ' · ACK=' + formatMhz(result.ackMhz) + ' Hz' : ''));
-  if (!options.silent) toast('ok', t('sidebar.acquiring') + ' · ' + board.label + ' · sid ' + result.sid, 2600);
+  if (profile) {
+    const actualMhz = result.actualMhz ?? result.ackMhz ?? profile.actualMhz;
+    const n = result.profileN ?? profile.n;
+    const profileId = result.profileId ?? profile.id;
+    suspendPrefs(() => {
+      board.strategy = strategy;
+      board.profileId = profileId;
+      board.mode = profile.mode;
+      board.rateText = formatMhz(actualMhz);
+      board.single = false;
+    });
+    persistBoardPreference(board);
+    const params: Record<string, string | number> = {
+      id: profileId, mode: profileModeName(profile.mode), n, mhz: formatMhz(actualMhz), polarity: polarityText(profile), sid: result.sid ?? '—'
+    };
+    log('info', board.label + ' · ' + t('sidebar.start') + ' · ' + t('profile.startLog', params));
+    if (!options.silent) toast('ok', t('sidebar.acquiring') + ' · ' + board.label + ' · ' + t('profile.startToast', params), 3200, board.id);
+  } else {
+    if (!single) suspendPrefs(() => { board.rateText = formatMhz(mhz); });
+    if (board.info && (board.info.identityPresent || board.info.profileTablePresent)) persistBoardPreference(board);
+    // Legacy low-latency log/toast text is kept unchanged for backwards compatibility. / 旧低延迟日志/toast 文案保持不变。
+    log('info', board.label + ' · ' + t('sidebar.start') + ' · ' + t('sidebar.mode') + ' ' + modeName(board.mode) + ' · ' + directionNameOf(board.direction) + ' · ' + (single ? t('sidebar.single') : formatMhz(mhz) + ' Hz') + ' · sid=' + result.sid + (result.ackMhz !== undefined ? ' · ACK=' + formatMhz(result.ackMhz) + ' Hz' : ''));
+    if (!options.silent) toast('ok', t('sidebar.acquiring') + ' · ' + board.label + ' · sid ' + result.sid, 2600, board.id);
+  }
+  if (board.info?.profileTablePresent) void refreshProfileStatus(board.id);
   return result;
 }
-
 export async function stopBoard(boardId?: string, options: { silent?: boolean; finalizeRecording?: boolean } = {}): Promise<RuntimeStopResult> {
   const board = findBoard(boardId ?? selectedBoardId.value);
   if (!board) return { ok: true };
   const runtime = findRuntime(board.id);
   if (!runtime) return { ok: true };
+  // Capture the latest 0x89 snapshot before STOP clears runtime.profileStatus. / STOP 清空运行时快照前先取最近 0x89。
+  const profileBeforeStop = runtime.profileStatus ?? board.profileStatus ?? null;
   const result = await runtime.stop();
   if (board.activeRecordingId) {
-    await stopRecording(board.id, { silent: true, reason: 'board_stop' });
+    await stopRecording(board.id, { silent: true, reason: 'board_stop', profileStatus: profileBeforeStop });
   }
   syncBoard(board);
   if (result.ok) {
     board.viewPaused = false;
+    const display = getBoardDisplayPipeline<StoredFrame>(board.id);
+    display?.setPaused(false);
+    display?.discardPending();
     log('info', board.label + ' · ' + t('controls.stopBoard') + ' · sid ' + (runtime.lastSession?.sid ?? '—'));
+    if (board.info?.profileTablePresent) void refreshProfileStatus(board.id);
   } else if (result.error) {
     const msg = errorTextOf(result.error);
     if (!options.silent) toast('error', msg, 6000);
@@ -2483,9 +3570,16 @@ export async function confirmStopAll(): Promise<void> {
     const board = findBoard(target.boardId);
     const rt = findRuntime(target.boardId);
     if (!board || !rt) continue;
+    const profileBeforeStop = rt.profileStatus ?? board.profileStatus ?? null;
     const res = await rt.stop();
-    if (board.activeRecordingId) await stopRecording(board.id, { silent: true, reason: 'stop_all' });
+    if (board.activeRecordingId) await stopRecording(board.id, { silent: true, reason: 'stop_all', profileStatus: profileBeforeStop });
     syncBoard(board);
+    if (res.ok) {
+      const display = getBoardDisplayPipeline<StoredFrame>(board.id);
+      display?.setPaused(false);
+      display?.discardPending();
+      if (board.info?.profileTablePresent) void refreshProfileStatus(board.id);
+    }
     log(res.ok ? 'info' : 'error', board.label + ' · ' + t('controls.stopAll') + (res.ok ? ' · OK' : ' · ' + errorTextOf(res.error)));
     if (res.ok) stopped++;
   }
@@ -2501,12 +3595,16 @@ export function openRateDialog(boardId?: string): void {
   }
   rateDialog.open = true;
   rateDialog.boardId = board.id;
-  rateDialog.text = formatMhz(board.session.requestedMhz);
+  // The dialog edits a pending strategy/profile choice; board fields only commit after STOP→ACK→START succeeds.
+  // 对话框编辑待确认的策略/档位；只有 STOP→ACK→START 成功后才提交到 board。
+  rateDialog.strategy = board.strategy;
+  rateDialog.profileId = board.profileId;
+  const summary = profileSummaryForBoard(board);
+  rateDialog.text = formatMhz(board.session.requestedMhz || summary.actualMhz);
   rateDialog.error = '';
   rateDialog.needsRecordingConfirm = Boolean(board.activeRecordingId);
   rateDialog.stopping = false;
 }
-
 export function closeRateDialog(): void {
   if (rateDialog.stopping) return;
   rateDialog.open = false;
@@ -2516,12 +3614,66 @@ export async function applyRateChange(confirmRecording = false): Promise<boolean
   const board = findBoard(rateDialog.boardId);
   const runtime = findRuntime(rateDialog.boardId);
   if (!board || !runtime) return false;
-  const check = validateBoardRate({ ...board, single: false }, rateDialog.text, false);
-  if (!check.ok || check.mhz === null) {
-    rateDialog.error = t(check.errorKey ?? 'error.rateInvalid', check.errorParams);
-    return false;
+  const dialogStrategy: AcquisitionStrategy = ALL_STRATEGIES.includes(rateDialog.strategy) ? rateDialog.strategy : board.strategy;
+  let targetProfile: ProfileEntry | null = null;
+  let tableVersion: number | undefined;
+  let mhz = 0;
+  // Switching away from a profile strategy back to low-latency always validates and starts with legacy P2.
+  // 从精度/实验档切回低延迟时，一律按旧 P2 校验与启动（旧 START 不支持 F/U 模式）。
+  const lowLatencyMode = board.strategy === 'low-latency' ? board.mode : MODE_P2;
+  if (dialogStrategy === 'low-latency') {
+    // Low-latency keeps the legacy START path with free-form rate text.
+    // 低延迟保持旧 START 与自由速率输入。
+    const check = validateBoardRate({ ...board, mode: lowLatencyMode, single: false }, rateDialog.text, false);
+    if (!check.ok || check.mhz === null) {
+      rateDialog.error = t(check.errorKey ?? 'error.rateInvalid', check.errorParams);
+      return false;
+    }
+    mhz = check.mhz;
+  } else {
+    const info = board.info;
+    if (!info) {
+      rateDialog.error = t('error.noDevice');
+      return false;
+    }
+    const identityBlock = identityStartBlock(board);
+    if (identityBlock) {
+      rateDialog.error = t(identityBlock.key as Parameters<typeof t>[0], identityBlock.params);
+      return false;
+    }
+    const reason = strategyUnavailableReason(board, dialogStrategy);
+    if (reason) {
+      rateDialog.error = t(reason as Parameters<typeof t>[0]);
+      return false;
+    }
+    if (!canUseProfiles(info) || !info.profileTable) {
+      rateDialog.error = t(profileTableFailureKey(info) as Parameters<typeof t>[0]);
+      return false;
+    }
+    const entries = board.profileEntries;
+    const wantedId = rateDialog.profileId ?? (board.strategy === dialogStrategy ? board.profileId : null);
+    targetProfile = wantedId !== null ? entries.find((entry) => entry.id === wantedId) ?? null : strategyEntryFor(entries, dialogStrategy);
+    if (!targetProfile) {
+      rateDialog.error = t('error.profileUnavailable');
+      return false;
+    }
+    let classified = '';
+    try { classified = classifyProfile(targetProfile); } catch { classified = ''; }
+    if (classified !== dialogStrategy) {
+      rateDialog.error = t('error.profileUnavailable');
+      return false;
+    }
+    if (isExperimentalProfile(targetProfile) && (!board.experimentalAck || !experimentalProfilesEnabled())) {
+      rateDialog.error = t('error.experimentalRequired');
+      return false;
+    }
+    if (targetProfile.actualMhz > effectiveMaxMhz(info)) {
+      rateDialog.error = t('error.rateOutOfRange', { req: formatMhz(targetProfile.actualMhz), max: formatMhz(effectiveMaxMhz(info)) });
+      return false;
+    }
+    mhz = targetProfile.actualMhz;
+    tableVersion = info.profileTable.version;
   }
-  const mhz = check.mhz;
   if (board.activeRecordingId && !confirmRecording) {
     rateDialog.needsRecordingConfirm = true;
     rateDialog.error = '';
@@ -2542,9 +3694,12 @@ export async function applyRateChange(confirmRecording = false): Promise<boolean
   const token = runtime.generationToken;
   const boot = board.info?.boot ?? 0;
   const mapping = board.binding ? (deepClone(board.binding) as FrozenMapping) : null;
+  const profileBeforeStop = runtime.profileStatus ?? board.profileStatus ?? null;
   try {
     if (board.activeRecordingId) {
-      await stopRecording(board.id, { silent: true, reason: 'rate_change' });
+      // Running change segments the recording first; the draft is kept and a new recording is never auto-started.
+      // 运行中换档先结束当前录制分段（保留草稿，不自动开始新录制）。
+      await stopRecording(board.id, { silent: true, reason: 'rate_change', profileStatus: profileBeforeStop });
       syncBoard(board);
     }
     const stopped = await runtime.stop();
@@ -2557,23 +3712,57 @@ export async function applyRateChange(confirmRecording = false): Promise<boolean
       rateDialog.error = t('error.ackBadSession');
       return false;
     }
-    const started = await runtime.start({ mode: board.mode, direction: board.direction, requestedMhz: mhz, single: false, mapping });
+    // Only after an acknowledged idle STOP do we send the new START / START_PROFILE; any failure leaves the board idle.
+    // 仅在 STOP 确认空闲后才发送新的 START / START_PROFILE；任何失败都保持空闲、不自动重试。
+    const started = targetProfile
+      ? await runtime.start({
+          mode: targetProfile.mode, direction: board.direction, requestedMhz: targetProfile.actualMhz, single: false, mapping,
+          strategy: dialogStrategy, profileId: targetProfile.id, tableVersion, experimentalAck: board.experimentalAck
+        })
+      : await runtime.start({ mode: lowLatencyMode, direction: board.direction, requestedMhz: mhz, single: false, mapping, strategy: 'low-latency' });
     syncBoard(board);
     if (!started.ok) {
       rateDialog.error = errorTextOf(started.error, 'error.startTimeout');
       log('error', board.label + ': ' + rateDialog.error);
       return false;
     }
-    board.rateText = formatMhz(mhz);
-    log('info', board.label + ' · ' + t('sidebar.rateApply') + ' · ' + t('sidebar.rate') + ' ' + formatMhz(mhz) + ' Hz · sid ' + started.sid + ' · ACK ' + formatMhz(started.ackMhz ?? 0) + ' Hz');
-    rateDialog.open = false;
-    toast('ok', t('sidebar.rate') + ' ' + formatMhz(mhz) + ' Hz · sid ' + started.sid, 2800);
+    if (targetProfile) {
+      const actualMhz = started.actualMhz ?? started.ackMhz ?? targetProfile.actualMhz;
+      const n = started.profileN ?? targetProfile.n;
+      const profileId = started.profileId ?? targetProfile.id;
+      suspendPrefs(() => {
+        board.strategy = dialogStrategy;
+        board.profileId = profileId;
+        board.mode = targetProfile!.mode;
+        board.rateText = formatMhz(actualMhz);
+        board.single = false;
+      });
+      persistBoardPreference(board);
+      const params: Record<string, string | number> = {
+        id: profileId, mode: profileModeName(targetProfile.mode), n, mhz: formatMhz(actualMhz), polarity: polarityText(targetProfile), sid: started.sid ?? '—'
+      };
+      log('info', board.label + ' · ' + t('profile.rateApplied') + ' · ' + t('profile.startLog', params));
+      rateDialog.open = false;
+      toast('ok', t('sidebar.rate') + ' ' + formatMhz(actualMhz) + ' Hz · ' + t('profile.startToast', params), 3000, board.id);
+    } else {
+      suspendPrefs(() => {
+        board.strategy = 'low-latency';
+        board.profileId = null;
+        board.mode = lowLatencyMode;
+        board.rateText = formatMhz(mhz);
+        board.single = false;
+      });
+      persistBoardPreference(board);
+      log('info', board.label + ' · ' + t('sidebar.rateApply') + ' · ' + t('sidebar.rate') + ' ' + formatMhz(mhz) + ' Hz · sid ' + started.sid + ' · ACK ' + formatMhz(started.ackMhz ?? 0) + ' Hz');
+      rateDialog.open = false;
+      toast('ok', t('sidebar.rate') + ' ' + formatMhz(mhz) + ' Hz · sid ' + started.sid, 2800, board.id);
+    }
+    if (board.info?.profileTablePresent) void refreshProfileStatus(board.id);
     return true;
   } finally {
     rateDialog.stopping = false;
   }
 }
-
 export async function reconnectBoard(boardId: string): Promise<boolean> {
   const board = findBoard(boardId);
   const runtime = findRuntime(boardId);
@@ -2607,15 +3796,16 @@ export async function reconnectBoard(boardId: string): Promise<boolean> {
       patchSerialAttempt(attemptInfo.attempt, board.id, info.role, 'reconnect');
       board.role = info.role;
       if (!board.roleOptions.includes(info.role)) board.roleOptions = [...board.roleOptions, info.role].sort((a, b) => a - b);
-      board.rateText = defaultRateFor(info, info.role);
+      suspendPrefs(() => { board.rateText = defaultRateFor(info, info.role); });
       board.single = false;
       board.viewPaused = false;
     }
     refreshBoardInterfaces(board);
     syncBoard(board);
+    applyBoardStrategyPreferences(board, true);
     await afterConnected(board, false);
     log('info', board.label + ' · ' + t('sidebar.reconnect') + ' · ' + (board.info?.firmwareVersion ? t('status.fwVersion', { v: board.info.firmwareVersion }) : t('status.fwUnknown')));
-    toast('ok', t('sidebar.reconnect') + ' · ' + board.label, 2600);
+    toast('ok', t('sidebar.reconnect') + ' · ' + board.label, 2600, board.id);
     return true;
   }
   const result = await runtime.connect();
@@ -2626,9 +3816,10 @@ export async function reconnectBoard(boardId: string): Promise<boolean> {
     log('error', errorTextOf(result.error));
     return false;
   }
+  applyBoardStrategyPreferences(board, true);
   await afterConnected(board, false);
   log('info', board.label + ' · ' + t('sidebar.reconnect') + ' · ' + (board.info?.firmwareVersion ? t('status.fwVersion', { v: board.info.firmwareVersion }) : t('status.fwUnknown')));
-  toast('ok', t('sidebar.reconnect') + ' · ' + board.label, 2600);
+  toast('ok', t('sidebar.reconnect') + ' · ' + board.label, 2600, board.id);
   return true;
 }
 
@@ -2669,6 +3860,9 @@ async function removeBoardInternal(boardId: string, isSim: boolean): Promise<voi
   await runtime.disconnect().catch(() => undefined);
   runtimes.delete(board.id);
   serialPorts.delete(board.id);
+  releaseBoardDisplayPipeline(board.id);
+  appliedBoardInfoSignatures.delete(board.id);
+  lastPersistedRateSignatures.delete(board.id);
   if (serialControlSwitch.boardId === board.id) {
     serialControlSwitch.open = false;
     serialControlSwitch.busy = false;
@@ -2720,6 +3914,10 @@ export function openLostDialogForBoard(boardId: string): void {
 // Live recording ingestion
 // ---------------------------------------------------------------------------
 export function handleLiveFrame(board: BoardState, frame: StoredFrame, _meta: { gapBefore: number; session: RuntimeSessionInfo }): void {
+  // Display path runs at full receive rate; the rAF pipeline keeps only the latest pending frame for drawing.
+  // 显示路径按全速率收帧；rAF 管线仅保留最新待绘帧，不阻塞记录与解析。
+  const display = getBoardDisplayPipeline<StoredFrame>(board.id);
+  if (display) display.publish(frame, { receivedAtMs: performance.now() });
   const recId = board.activeRecordingId;
   if (!recId) return;
   const buf = recordingBuffers.get(recId);
@@ -2755,6 +3953,10 @@ export function handleLiveFrame(board: BoardState, frame: StoredFrame, _meta: { 
   meta.estimatedBytes = meta.frameCount * (meta.dataLength + 16 + 2 + 112);
   meta.firstFrameIndex = meta.firstFrameIndex ?? frame.index;
   meta.lastFrameIndex = frame.index;
+  // Data-quality anomalies are counted on every stored frame (never affected by display skipping). / 异常按每个已存帧全量统计，不受显示跳过影响。
+  const anomalies = (meta.anomalies ??= emptyAnomalies());
+  addFrameAnomalies(anomalies, stored.codes);
+  anomalies.droppedFrames = meta.droppedFrames;
   scheduleRecordingFlush(buf);
 }
 
@@ -2822,6 +4024,9 @@ async function failActiveRecording(buf: RecordingBuffer, message: string): Promi
   stopClockIfIdle();
   buf.meta.status = 'draft';
   buf.meta.endedAt = new Date().toISOString();
+  buf.meta.anomalies = finishAnomalies(buf.meta.anomalies ?? emptyAnomalies(), {
+    endReason: 'write_failure', droppedFrames: buf.meta.droppedFrames
+  });
   buf.meta.importWarnings = [...(buf.meta.importWarnings ?? []), 'Write failure: ' + message];
   try {
     await putRecordingMeta(plain(buf.meta));
@@ -2888,16 +4093,7 @@ export async function startRecording(boardId?: string): Promise<boolean> {
   const sensorShort = mapping ? String((mapping as { shortCode?: string }).shortCode ?? '') : '';
   const sensorLabel = mapping ? sensorShort || mapping.sensorName : t('sidebar.unbound');
   const boardSnap: BoardSnapshot = boardSnapshotFromRuntime(board);
-  const sessionSnap: SessionSnapshot = {
-    sid: active.sid,
-    mode: active.mode,
-    direction: active.direction === DIR_REV ? 'REV' : 'FWD',
-    requestedMhz: active.requestedMhz,
-    ackMhz: active.ackMhz,
-    startedUtc: isoFromEpochUs(active.startedEpochUs),
-    startedEpochUs: active.startedEpochUs,
-    single: false
-  };
+  const sessionSnap: SessionSnapshot = sessionSnapshotFromRuntime(board, active)!;
   const defaultCols = 5 + (mapping ? mapping.sensorRows * mapping.sensorCols : info.rows * info.cols);
   const meta: RecordingMeta = {
     id: metaId,
@@ -2927,7 +4123,9 @@ export async function startRecording(boardId?: string): Promise<boolean> {
     defaultColumns: defaultCols,
     dataLength: info.dataLen,
     firstFrameIndex: undefined,
-    lastFrameIndex: undefined
+    lastFrameIndex: undefined,
+    anomalies: emptyAnomalies(),
+    profileStatus: sessionProfileStatus(runtime, board, active)
   };
   try {
     await putRecordingMeta(plain(meta));
@@ -2955,6 +4153,7 @@ export async function startRecording(boardId?: string): Promise<boolean> {
     lastRuntimeFrameIndex: null,
     recordingFrameCount: 0,
     startedMonoMs: performance.now(),
+    startInvalidFrames: runtime.getMetrics().invalidFrames,
     error: null,
     stopping: false
   };
@@ -2963,7 +4162,7 @@ export async function startRecording(boardId?: string): Promise<boolean> {
   board.lastRecordingDraftId = null;
   recordingClockStart();
   log('info', board.label + ' · ' + t('record.started') + ' · ' + meta.name + ' · ' + meta.defaultColumns + ' 列');
-  toast('ok', t('record.started'), 2800);
+  toast('ok', t('record.started'), 2800, board.id);
   // Browser storage is not the target disk; surface low quota early.
   void getStorageEstimate().then((est) => {
     if (est && est.quota && est.usage !== undefined) {
@@ -2978,7 +4177,7 @@ export async function startRecording(boardId?: string): Promise<boolean> {
   return true;
 }
 
-export async function stopRecording(boardId?: string, options: { silent?: boolean; reason?: string } = {}): Promise<RecordingMeta | null> {
+export async function stopRecording(boardId?: string, options: { silent?: boolean; reason?: string; profileStatus?: ProfileStatus | null } = {}): Promise<RecordingMeta | null> {
   const board = findBoard(boardId ?? selectedBoardId.value);
   if (!board) return null;
   const recId = board.activeRecordingId;
@@ -3006,6 +4205,24 @@ export async function stopRecording(boardId?: string, options: { silent?: boolea
   meta.endedAt = new Date().toISOString();
   meta.frameCount = buf.recordingFrameCount;
   meta.estimatedBytes = meta.frameCount * (meta.dataLength + 16 + 2 + 112);
+  // Finalize anomalies and the 0x89 snapshot on the draft; capture the pre-STOP snapshot via options when available.
+  // 结束草稿时固化异常计数与 0x89 快照；STOP 前快照经 options 传入。
+  const latestRuntime = findRuntime(board.id);
+  const sessionForProfile = latestRuntime?.activeSession ?? latestRuntime?.lastSession ?? board.session ?? board.lastSession ?? meta.session ?? null;
+  const fallbackProfileStatus = sessionProfileStatus(latestRuntime, board, sessionForProfile);
+  const profileStatus = options.profileStatus !== undefined
+    ? profileStatusMatchingSession(options.profileStatus, sessionForProfile)
+    : (fallbackProfileStatus ?? profileStatusMatchingSession(meta.profileStatus ?? null, sessionForProfile));
+  meta.profileStatus = profileStatus;
+  const latestMetrics = latestRuntime?.getMetrics();
+  const invalidDelta = Math.max(0, (latestMetrics?.invalidFrames ?? 0) - buf.startInvalidFrames);
+  meta.anomalies = finishAnomalies(meta.anomalies ?? emptyAnomalies(), {
+    endReason: options.reason || 'user_stop',
+    fault: board.statusSnapshot?.fault ?? null,
+    droppedFrames: meta.droppedFrames,
+    invalidFrames: invalidDelta,
+    profileStatus
+  });
   try {
     await putRecordingMeta(plain(meta));
   } catch (error) {
@@ -3034,19 +4251,25 @@ function timestampForFile(date?: Date): string {
 }
 
 function handleSessionLost(board: BoardState, error: RuntimeErrorInfo): void {
-  if (board.activeRecordingId) {
-    void stopRecording(board.id, { silent: true, reason: 'session_lost' });
-  }
-  syncBoard(board);
-  const msg = errorTextOf(error);
-  toast('error', msg, 7000);
-  log('error', board.label + ': ' + msg + (error.detail ? ' (' + error.detail + ')' : ''));
-  lostDialog.open = true;
-  lostDialog.boardId = board.id;
-  lostDialog.label = board.label;
-  lostDialog.errorKey = error.key;
-  lostDialog.errorParams = error.params ?? {};
-  lostDialog.detail = (error.detail ?? '') + (error.code ? ' · ' + error.code : '');
+  // Finalise the active recording into a draft BEFORE opening the lost dialog, so any observer that sees the
+  // dialog also sees the completed draft (no race between the alert and the async IndexedDB flush).
+  // 先把活动录制落盘为草稿，再打开失联对话框，确保看到告警时草稿已结束（避免告警与异步刷盘竞态）。
+  const finalize = async (): Promise<void> => {
+    if (board.activeRecordingId) {
+      await stopRecording(board.id, { silent: true, reason: 'session_lost', profileStatus: board.profileStatus ?? null }).catch(() => null);
+    }
+    syncBoard(board);
+    const msg = errorTextOf(error);
+    toast('error', msg, 7000);
+    log('error', board.label + ': ' + msg + (error.detail ? ' (' + error.detail + ')' : ''));
+    lostDialog.open = true;
+    lostDialog.boardId = board.id;
+    lostDialog.label = board.label;
+    lostDialog.errorKey = error.key;
+    lostDialog.errorParams = error.params ?? {};
+    lostDialog.detail = (error.detail ?? '') + (error.code ? ' · ' + error.code : '');
+  };
+  void finalize();
 }
 
 // ---------------------------------------------------------------------------
@@ -3507,6 +4730,8 @@ export function buildCurrentCsvSourceForTarget(options: { target?: 'board' | 're
       recordId: meta.id,
       sourceKindLabel: meta.readOnly ? 'readonly_demo' : 'historical_replay',
       direction,
+      anomalies: meta.anomalies ?? null,
+      profileStatus: meta.profileStatus ?? null,
       capturedUtc: new Date().toISOString()
     });
     const content = 'frame';
@@ -3567,6 +4792,19 @@ export function buildCurrentCsvSourceForTarget(options: { target?: 'board' | 're
     recordId: board.id,
     sourceKindLabel: board.sourceKind === 'sim' ? 'simulated_current_frame' : 'device_current_frame',
     direction: nsnapshot.direction,
+    // Current-frame metadata carries this frame's R16 anomalies plus data-loss counters (never display skips).
+    // 当前帧元数据携带本帧 R16 异常与数据侧丢帧计数（不包含显示跳过）。
+    anomalies: {
+      ...emptyAnomalies(),
+      ...tallyFrameAnomalies(frame.codes),
+      droppedFrames: board.droppedFrames,
+      invalidFrames: board.invalidFrames,
+      endReason: 'current_frame'
+    },
+    // Only pair the 0x89 snapshot with metadata when it describes the session being exported; after STOP the
+    // auto-refreshed idle snapshot is omitted rather than silently contradicting the last precision/F/U session.
+    // 仅当 0x89 快照与所导出会话一致时写入元数据；STOP 后自动刷新的空闲快照会省略，不与最近精度/F/U 会话静默矛盾。
+    profileStatus: sessionProfileStatus(runtime, board, session),
     capturedUtc: new Date().toISOString()
   });
   const columns = 5 + (mapping ? mapping.sensorRows * mapping.sensorCols : board.info.rows * board.info.cols);
@@ -3788,7 +5026,7 @@ export function toggleFixedInstall(boardId: string): boolean {
     if (key in legacyFixedRecords) removeLegacyFixedRecord(key);
     board.fixedInstall = false;
     log('info', t('sidebar.fixed') + ' · OFF · ' + board.label);
-    toast('info', t('sidebar.fixed') + ' · OFF', 2400);
+    toast('info', t('sidebar.fixed') + ' · OFF', 2400, board.id);
     return false;
   }
   if (!board.trustedIdentity || !key) {
@@ -3840,7 +5078,7 @@ export function toggleFixedInstall(boardId: string): boolean {
   board.fixedInstall = true;
   rememberLast(board, board.binding);
   log('info', t('sidebar.fixed') + ' · ON · ' + board.label + ' → ' + board.binding.sensorName);
-  toast('ok', t('sidebar.fixed') + ' · ON', 2600);
+  toast('ok', t('sidebar.fixed') + ' · ON', 2600, board.id);
   return true;
 }
 
@@ -4219,7 +5457,7 @@ export function applySensorToBoard(boardId: string, sensorId: string, options: A
   const reviewSuffix = built.binding.compatLevel === 'review' ? ' · ' + t('combo.reviewAcknowledged') : '';
   const msg = t('sensors.applied', { name: record.device.name, board: board.label }) + reviewSuffix;
   log('info', msg + (deferred ? ' · ' + t('sensors.applyWhileAcquiring') : ''));
-  toast('ok', msg + (deferred ? ' · ' + t('wiring.pendingBinding') : ''), 3400);
+  toast('ok', msg + (deferred ? ' · ' + t('wiring.pendingBinding') : ''), 3400, board.id);
   return { ok: true, deferred, comboId: built.binding.comboId };
 }
 
@@ -4954,6 +6192,9 @@ export function releasingAllForDispose(): void {
   }
   runtimes.clear();
   recordingBuffers.clear();
+  clearBoardDisplayPipelines();
+  appliedBoardInfoSignatures.clear();
+  lastPersistedRateSignatures.clear();
 }
 
 export async function fetchHealthStatus(boardId: string): Promise<void> {

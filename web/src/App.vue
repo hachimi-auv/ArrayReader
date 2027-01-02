@@ -7,6 +7,15 @@
       '--output-height': settings.outputHeight + 'px'
     }"
   >
+    <!-- Only this workbench wrapper previews a candidate theme. Modals, the theme picker, its backdrop
+         and other app-level overlays stay outside the scope on the committed root theme. -->
+    <div
+      class="workbench-theme-scope"
+      data-testid="workbench-theme-scope"
+      :data-theme="workbenchThemeId"
+      :data-theme-kind="workbenchThemeKind"
+      :style="workbenchThemeStyle"
+    >
     <TopMenu />
 
     <!-- App-level banners: offline, new version, install. / 应用级横幅：离线、新版本、安装。 -->
@@ -94,6 +103,7 @@
         <StatusBar />
       </div>
     </div>
+    </div>
 
     <ToastHost />
     <ThemePicker />
@@ -111,7 +121,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, watch, type Component } from 'vue';
 import { t } from './i18n';
-import { applyInitialPreferences, baseModalOpenCount, closeTab, openPage, paletteOpen, settings, settingsOpen, shortcutsOpen, capabilitiesOpen, aboutOpen, toggleInspector, toggleOutput, toggleSidebar, tabs, activeTab, activeTabId, activateTab, tabLabel, viewport, updateViewport, themePicker, cancelThemePicker, log } from './app/ui';
+import { applyInitialPreferences, baseModalOpenCount, closeTab, openPage, paletteOpen, settings, settingsOpen, shortcutsOpen, capabilitiesOpen, aboutOpen, toggleInspector, toggleOutput, toggleSidebar, tabs, activeTab, activeTabId, activateTab, tabLabel, viewport, updateViewport, themePicker, cancelThemePicker, getLastNavigationSource, log } from './app/ui';
+import { getTheme, themeCssVars, themeColorScheme } from './app/themes';
+import { shouldAutoCloseDrawer } from './app/navigation';
 import { initialize, isBusyForReload, ready, boards, exportTask, serialDialog, stopAllDialog, rateDialog, recordStopDialog, saveRecordDialog, discardDialog, removeSimDialog, lostDialog, onboardingDialog, comboChoiceDialog, reconnectDialog, serialControlSwitch, sensorImportPreview } from './app/workbench';
 import { initPwa, pwaState, applyUpdate, dismissUpdate, promptInstall, dismissInstall } from './app/pwa';
 import TopMenu from './components/TopMenu.vue';
@@ -156,6 +168,12 @@ const PAGE_ICONS: Record<PageId, string> = {
 };
 
 const activePage = computed<PageId>(() => activeTab.value?.page ?? 'welcome');
+const workbenchThemeId = computed(() => themePicker.shown);
+const workbenchThemeKind = computed(() => getTheme(workbenchThemeId.value).kind);
+const workbenchThemeStyle = computed<Record<string, string>>(() => ({
+  ...themeCssVars(workbenchThemeId.value),
+  colorScheme: themeColorScheme(workbenchThemeId.value)
+}));
 const currentView = computed<Component>(() => VIEWS[activePage.value] ?? WelcomeView);
 const busyForUpdate = computed(() => isBusyForReload());
 const showOffline = computed(() => !pwaState.online);
@@ -219,12 +237,13 @@ function scheduleShortcut(event: KeyboardEvent, action: () => void): void {
 function onGlobalKeydown(event: KeyboardEvent): void {
   if (event.defaultPrevented) return;
   if (event.key === 'Escape') {
-    if (anyOverlayOpen()) return;
+    // The theme picker is a custom modal (not BaseModal): handle it even if focus left the dialog.
     if (themePicker.open) {
       event.preventDefault();
       void cancelThemePicker();
       return;
     }
+    if (anyOverlayOpen()) return;
     if (viewport.narrow && settings.sidebarOpen) {
       event.preventDefault();
       toggleSidebar(false);
@@ -289,7 +308,9 @@ function applyDocumentLanguage(): void {
 
 watch(() => settings.locale, () => applyDocumentLanguage());
 watch(activePage, () => {
-  if (viewport.narrow && settings.sidebarOpen) toggleSidebar(false);
+  // Icon-rail navigation leaves the sidebar open/closed state untouched (desktop and narrow drawer);
+  // tabs, shortcuts, palette, sidebar items and workbench actions still yield the narrow drawer.
+  if (shouldAutoCloseDrawer(viewport.narrow, settings.sidebarOpen, getLastNavigationSource())) toggleSidebar(false);
 });
 
 onMounted(async () => {
@@ -314,6 +335,15 @@ onBeforeUnmount(() => {
 <style scoped>
 .app-shell {
   height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+}
+.workbench-theme-scope {
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -363,7 +393,10 @@ onBeforeUnmount(() => {
 .tab-close { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; flex: 0 0 auto; margin-right: 4px; border: none; border-radius: 4px; background: transparent; color: var(--weak); }
 .tab-close:hover { background: var(--hover-bg); color: var(--text); }
 .tabbar-actions { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; padding: 0 5px; border-left: 1px solid var(--border-soft); }
-.sidebar-backdrop { position: fixed; inset: var(--topbar-h) 0 var(--status-h) 0; background: rgba(0, 0, 0, 0.3); z-index: 44; }
+.sidebar-backdrop { position: fixed; inset: var(--topbar-h) 0 var(--status-h) var(--activity-w); background: rgba(0, 0, 0, 0.3); z-index: 44; }
+@media (max-width: 700px) {
+  .sidebar-backdrop { left: 46px; }
+}
 .boot-splash { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--weak); }
 .boot-splash strong { font-size: var(--fs-lg); letter-spacing: -0.01em; color: var(--text); }
 @media (max-width: 800px) {

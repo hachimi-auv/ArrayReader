@@ -5,6 +5,10 @@ export type SourceKind = 'sim' | 'serial' | 'replay' | 'demo';
 export type Direction = 'FWD' | 'REV';
 export type AcquisitionMode = 'P2' | 'B' | 'F';
 export type QualityKind = 'ok' | 'reserved' | 'saturated' | 'overrange' | 'invalid' | 'unconnected';
+/** V1.1 acquisition strategy label shared with runtime/UI. / V1.1 采集策略名称。 */
+export type AcquisitionStrategyName = 'precision' | 'low-latency' | 'high-speed' | 'extreme';
+/** V1.1 signal polarity. / V1.1 信号极性。 */
+export type PolarityName = 'bipolar' | 'unipolar';
 
 /** Frozen frame stored in IndexedDB and memory replay. / 冻结保存的数据帧。 */
 export interface StoredFrame {
@@ -97,6 +101,21 @@ export interface BoardSnapshot {
   boot?: number;
   temperatureSourceKinds?: number[];
   temperatureSourceLabels?: string[];
+  // --- V1.1 optional identity/protocol fields (old archives omit them; null = unknown) ---
+  // --- V1.1 可选身份/协议字段（旧档案缺省；null=未知，不推断型号/布局） ---
+  /** Compiled target: 0 unknown, 1 STM32H750VBT6 (H750VB), 2 STM32H743VIT6 (H743VI). */
+  target?: number | null;
+  /** Read-only hardware observation classification: 0 unknown, 1 H750VB, 2 H743VI. */
+  observed?: number | null;
+  /** Identity status: 0 unverified, 1 consistent, 2 conflict. */
+  identityStatus?: number | null;
+  /** Layout id: 1 = layout01 (2026-12-31 1.0.2 wiring); 0/absent = unknown. */
+  layoutId?: number | null;
+  devId?: number | null;
+  revId?: number | null;
+  flashKiB?: number | null;
+  /** Protocol/feature revision label, e.g. '1.1' when identity/profile TLVs are present, '1.0' for legacy. */
+  protocolVersion?: string | null;
 }
 
 export interface SessionSnapshot {
@@ -109,6 +128,66 @@ export interface SessionSnapshot {
   startedUtc: string;
   startedEpochUs: number;
   single: boolean;
+  // --- V1.1 optional acquisition-profile fields (old archives omit them) ---
+  // --- V1.1 可选采集档位字段（旧档案缺省） ---
+  /** Acquisition profile id 1..9; 0 = legacy START path; null/absent = not recorded. */
+  profileId?: number | null;
+  /** Independent matrices aggregated per reported frame (legacy = 1). */
+  profileN?: number | null;
+  /** Profile flags: bit0 unipolar, bit1 experimental, bit2 on-board aggregate. */
+  profileFlags?: number | null;
+  strategy?: AcquisitionStrategyName | string | null;
+  polarity?: PolarityName | string | null;
+  /** Acquisition span in microseconds (first scan start to last scan complete). */
+  spanUs?: number | null;
+  /** Effective integration time in nanoseconds. */
+  integNs?: number | null;
+  /** Actual reported rate in milli-Hz (ACK/table value, truncated integer mHz). */
+  actualMhz?: number | null;
+  /** Profile table version carried by START_PROFILE. */
+  tableVersion?: number | null;
+}
+
+/**
+ * V1.1 anomaly counters stored with a recording. Point-quality counts come from stored R16 codes;
+ * droppedFrames/invalidFrames are DATA loss, kept separate from render/display skipping.
+ * V1.1 异常计数：点质量计数来自已保存 R16 码；droppedFrames/invalidFrames 为数据丢失，与显示跳过分开。
+ */
+export interface RecordingAnomalies {
+  saturated: number;
+  overrange: number;
+  invalid: number;
+  reserved: number;
+  droppedFrames: number;
+  invalidFrames: number;
+  discardedGroups?: number;
+  matricesTotal?: number;
+  invalidPoints?: number;
+  fault?: number | null;
+  endReason?: string;
+}
+
+/**
+ * Snapshot of GET_PROFILE_STATUS 0x89 (32-byte payload) plus optional capture context.
+ * 0x89 档位状态快照（32 B 载荷）及可选采集上下文。
+ */
+export interface ProfileStatusSnapshot {
+  boot: number;
+  tableVersion: number;
+  /** Current profile id; 0 = legacy path or idle. */
+  id: number;
+  /** Current aggregation N; 0 = idle, 1 = legacy. */
+  n: number;
+  actualMhz: number;
+  matricesTotal: number;
+  discardedGroups: number;
+  invalidPoints: number;
+  txHighWater: number;
+  maxConvertUs: number;
+  /** Response header sid at query time (0 = idle/fault). */
+  sid?: number;
+  capturedUtc?: string;
+  capturedEpochUs?: number;
 }
 
 /** Recording metadata persisted in IndexedDB. Frames live under blobId. */
@@ -151,6 +230,10 @@ export interface RecordingMeta {
   /** Optional original session-frame range for display diagnostics. */
   firstFrameIndex?: number;
   lastFrameIndex?: number;
+  /** V1.1 anomaly counters (optional; old archives omit them). / V1.1 异常计数（可选）。 */
+  anomalies?: RecordingAnomalies;
+  /** V1.1 GET_PROFILE_STATUS 0x89 snapshot (optional; old archives omit it). / 0x89 档位状态快照。 */
+  profileStatus?: ProfileStatusSnapshot | null;
 }
 
 export interface CsvSourceSelection {
@@ -167,6 +250,8 @@ export interface CsvSourceSelection {
   readOnly?: boolean;
   temps?: TempEventRecord[];
   duration?: number;
+  anomalies?: RecordingAnomalies | null;
+  profileStatus?: ProfileStatusSnapshot | null;
 }
 
 export interface TempSourceState {

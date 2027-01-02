@@ -2,12 +2,17 @@
 // 将浏览器录制元数据/帧/温度转换为桌面兼容录制归档，并适配 CSV 核心；导入桌面记录也走此路径。
 import {
   archiveToZip, createRecordingCsvSource, packDataFrame, codesToPayload, RecordingError,
+  anomaliesFromDict, anomaliesToDict, boardV11FromDict, boardV11ToDict, identityDocFromBoard,
+  profileStatusFromDict, profileStatusToDict, sessionV11FromDict, sessionV11ToDict,
   type RecordingArchive, type RecordingIndexEntry, type RecordingTempEvent
 } from '../recording';
 import {
   createCurrentFrameSource, type CsvSource, type CsvTempEntry
 } from './source';
-import type { BoardSnapshot, FrozenMapping, RecordingMeta, SessionSnapshot, StoredFrame, TempEventRecord } from '../../app/domain';
+import type {
+  BoardSnapshot, FrozenMapping, ProfileStatusSnapshot, RecordingAnomalies, RecordingMeta,
+  SessionSnapshot, StoredFrame, TempEventRecord
+} from '../../app/domain';
 import type { SensorDevice, SensorRevision } from '../sensor';
 import { mappingOfWiringDocument, parseWiringPresetDocument } from '../sensor';
 
@@ -195,6 +200,7 @@ function RevVersion(v: number | null | undefined): string {
 function infoFromMeta(meta: RecordingMeta): Dict {
   const board = meta.board;
   const role = board.role ?? 1;
+  const identity = identityDocFromBoard(board);
   return {
     minor: board.protocolMinor,
     role,
@@ -217,7 +223,9 @@ function infoFromMeta(meta: RecordingMeta): Dict {
     bidir: null,
     bidir_problem: '',
     tlvs_hex: [],
-    data_len: 2 * board.rows * board.cols
+    data_len: 2 * board.rows * board.cols,
+    // V1.1 identity document (only when recorded; old web archives omit the key).
+    ...(identity ? { identity } : {})
   };
 }
 
@@ -230,9 +238,13 @@ export function buildWebManifest(meta: RecordingMeta): Dict {
   const calibration = calibrationFromFrozen(meta.mapping, direction);
   const source = meta.simulated ? 'sim' : 'serial';
   const info = infoFromMeta(meta);
+  const boardV11 = boardV11ToDict(board);
+  const sessionV11 = sessionV11ToDict(session, board);
+  const anomalies = anomaliesToDict(meta.anomalies);
+  const profileStatus = profileStatusToDict(meta.profileStatus);
   const counts = {
     frames: meta.frameCount,
-    gaps: 0,
+    gaps: meta.anomalies?.droppedFrames ?? meta.droppedFrames ?? 0,
     duplicates: 0,
     stale: 0,
     bad_crc: 0,
@@ -240,31 +252,38 @@ export function buildWebManifest(meta: RecordingMeta): Dict {
     index_rows: meta.frameCount,
     data_frames: meta.frameCount
   };
-  return {
+  const boardDoc: Dict = {
+    key: source + ':' + (board.model === 65281 ? 'sim32' : board.model === 1 ? 'l1' : 'board') + ':' + board.key,
+    board_id: board.modelLabel,
+    model: board.model,
+    source,
+    alias: board.label,
+    uid_hex: '',
+    direction,
+    ...(board.firmwareVersion !== undefined && board.firmwareVersion !== null ? { app_version: board.firmwareVersion } : {}),
+    ...(board.hardwareVersion !== undefined && board.hardwareVersion !== null ? { hw_revision: board.hardwareVersion, revision: board.hardwareVersion } : {}),
+    ...boardV11,
+  };
+  const sessionDoc: Dict = {
+    started_utc: session.startedUtc,
+    mhz_req: session.requestedMhz,
+    mhz_ack: session.ackMhz,
+    mode: session.mode,
+    direction,
+    direction_code: session.direction,
+    source,
+    sid: session.sid,
+    ...(board.boot !== undefined && board.boot !== null ? { boot: board.boot } : {}),
+    ...sessionV11,
+  };
+  const manifest: Dict = {
     schema: 'arrayreader.recording/1',
     status: 'complete',
     created_utc: meta.createdAt,
     ended_utc: meta.endedAt ?? meta.createdAt,
     app_version: '1.0.0',
-    board: {
-      key: source + ':' + (board.model === 65281 ? 'sim32' : board.model === 1 ? 'l1' : 'board') + ':' + board.key,
-      board_id: board.modelLabel,
-      model: board.model,
-      source,
-      alias: board.label,
-      uid_hex: '',
-      direction
-    },
-    session: {
-      started_utc: session.startedUtc,
-      mhz_req: session.requestedMhz,
-      mhz_ack: session.ackMhz,
-      mode: session.mode,
-      direction,
-      direction_code: session.direction,
-      source,
-      sid: session.sid
-    },
+    board: boardDoc,
+    session: sessionDoc,
     info_by_role: { [String(board.role ?? 1)]: info },
     calibration,
     wiring: null,
@@ -274,6 +293,12 @@ export function buildWebManifest(meta: RecordingMeta): Dict {
     files: { frames: 'frames.bin', index: 'index.jsonl', temps: 'temps.jsonl' },
     recovery: { in_progress: false, recoverable_prefix: true }
   };
+  if (anomalies) {
+    manifest.anomalies = anomalies;
+    if (anomalies.end_reason !== undefined) manifest.end_reason = anomalies.end_reason;
+  }
+  if (profileStatus) manifest.profile_status = profileStatus;
+  return manifest;
 }
 
 function archiveTempsFromEvents(temps: TempEventRecord[], originEpochUs: number | null): RecordingTempEvent[] {
@@ -378,6 +403,10 @@ export interface CurrentFrameSourceArgs {
   sourceKindLabel?: string;
   direction?: string;
   capturedUtc?: string;
+  /** Optional V1.1 anomaly counters for the frozen snapshot. / 可选 V1.1 异常计数。 */
+  anomalies?: RecordingAnomalies | null;
+  /** Optional V1.1 0x89 profile-status snapshot for the frozen snapshot. / 可选 0x89 档位状态快照。 */
+  profileStatus?: ProfileStatusSnapshot | null;
 }
 
 /** Frozen current-frame source: deep copies codes and injects mapping + recording-time calibration. */
@@ -394,7 +423,10 @@ export function buildCurrentFrameCsvSource(args: CurrentFrameSourceArgs): CsvSou
     source,
     alias: b.label,
     uid_hex: '',
-    direction
+    direction,
+    ...(b.firmwareVersion !== undefined && b.firmwareVersion !== null ? { app_version: b.firmwareVersion } : {}),
+    ...(b.hardwareVersion !== undefined && b.hardwareVersion !== null ? { hw_revision: b.hardwareVersion, revision: b.hardwareVersion } : {}),
+    ...boardV11ToDict(b)
   };
   const session: Dict = args.session
     ? {
@@ -405,7 +437,9 @@ export function buildCurrentFrameCsvSource(args: CurrentFrameSourceArgs): CsvSou
       direction,
       direction_code: args.session.direction,
       source,
-      sid: args.session.sid
+      sid: args.session.sid,
+      ...(b.boot !== undefined && b.boot !== null ? { boot: b.boot } : {}),
+      ...sessionV11ToDict(args.session, b)
     }
     : { direction, direction_code: direction === 'REV' ? 2 : 1, source };
   return createCurrentFrameSource({
@@ -425,7 +459,9 @@ export function buildCurrentFrameCsvSource(args: CurrentFrameSourceArgs): CsvSou
     name: args.name,
     recordId: args.recordId ?? '',
     capturedUtc: args.capturedUtc ?? new Date().toISOString(),
-    sourceKindLabel: args.sourceKindLabel ?? 'current_frame'
+    sourceKindLabel: args.sourceKindLabel ?? 'current_frame',
+    anomalies: anomaliesToDict(args.anomalies) ?? null,
+    profileStatus: profileStatusToDict(args.profileStatus) ?? null
   });
 }
 
@@ -522,6 +558,15 @@ export function importArchiveToLocal(archive: RecordingArchive, name?: string, s
   const src = String(boardRaw['source'] ?? sessionRaw['source'] ?? '').toLowerCase();
   const simulated = src === 'sim' || Number(boardRaw['model'] ?? info?.['model'] ?? 0) === 0xff01;
   const model = Number(boardRaw['model'] ?? info?.['model'] ?? 0) || 0;
+  // V1.1 metadata (optional; old desktop/web archives have none of these keys).
+  // V1.1 元数据（可选；旧桌面/网页档案没有这些键）。
+  const boardV11 = boardV11FromDict(boardRaw, info);
+  if (boardV11.protocolVersion === undefined && typeof sessionRaw['strategy'] === 'string' && sessionRaw['strategy'] !== '') {
+    boardV11.protocolVersion = '1.1';
+  }
+  const sessionV11 = sessionV11FromDict(sessionRaw, boardRaw);
+  const anomalies = anomaliesFromDict(manifest['anomalies']);
+  const profileStatus = profileStatusFromDict(manifest['profile_status']);
   const board: BoardSnapshot = {
     key: 'imported:' + id,
     label: String(boardRaw['alias'] ?? boardRaw['board_id'] ?? 'Imported recording'),
@@ -537,18 +582,20 @@ export function importArchiveToLocal(archive: RecordingArchive, name?: string, s
     firmwareVersion: info?.['app_version'] === null || info?.['app_version'] === undefined ? undefined : String(info['app_version']),
     hardwareVersion: info?.['hw_revision'] === null || info?.['hw_revision'] === undefined ? undefined : String(info['hw_revision']),
     boot: Number(info?.['boot'] ?? 0) || undefined,
-    temperatureSourceKinds: Array.isArray(info?.['temp_sources']) ? (info!['temp_sources'] as Array<{ kind?: number }>).map((x) => Number(x.kind ?? 0)) : undefined
+    temperatureSourceKinds: Array.isArray(info?.['temp_sources']) ? (info!['temp_sources'] as Array<{ kind?: number }>).map((x) => Number(x.kind ?? 0)) : undefined,
+    ...boardV11
   };
   const startedUtc = String(sessionRaw['started_utc'] ?? manifest['created_utc'] ?? now.toISOString());
   const session: SessionSnapshot = {
     sid: Number(sessionRaw['sid'] ?? 0) || 0,
-    mode: Number(sessionRaw['mode'] ?? 2) || 2,
+    mode: Number(sessionRaw['mode'] ?? sessionRaw['acquisition_profile_mode'] ?? 2) || 2,
     direction: dir === 2 ? 'REV' : 'FWD',
     requestedMhz: Number(sessionRaw['mhz_req'] ?? 0) || 0,
     ackMhz: Number(sessionRaw['mhz_ack'] ?? 0) || 0,
     startedUtc,
     startedEpochUs: first.hostEpochUs - first.hostRelUs,
-    single: false
+    single: false,
+    ...sessionV11
   };
   const tempSources: RecordingMeta['tempSources'] = Array.isArray(info?.['temp_sources'])
     ? (info!['temp_sources'] as Array<{ source_id?: number; kind?: number; period_ms?: number }>).map((d) => ({ sourceId: Number(d.source_id ?? 0), kind: Number(d.kind ?? 0), periodMs: Number(d.period_ms ?? 1000) }))
@@ -595,7 +642,7 @@ export function importArchiveToLocal(archive: RecordingArchive, name?: string, s
     mapping,
     tempSources,
     frameCount: frames.length,
-    droppedFrames: 0,
+    droppedFrames: anomalies?.droppedFrames ?? 0,
     durationSeconds: Number((last.hostRelUs - first.hostRelUs) / 1e6),
     firstHostRelUs: first.hostRelUs,
     lastHostRelUs: last.hostRelUs,
@@ -609,7 +656,9 @@ export function importArchiveToLocal(archive: RecordingArchive, name?: string, s
     archiveSource: 'arrayreader.recording/1',
     desktopManifest: JSON.parse(JSON.stringify(manifest)) as Dict,
     firstFrameIndex: first.index,
-    lastFrameIndex: last.index
+    lastFrameIndex: last.index,
+    ...(anomalies ? { anomalies } : {}),
+    ...(profileStatus ? { profileStatus } : {})
   };
   return { meta, frames, temps };
 }
