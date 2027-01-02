@@ -224,7 +224,7 @@ web/
 
 ## 测试与运行时证据
 
-测试与夹具全部在 `web/` 内自包含，不需要外部证据目录或真实设备。夹具为合成数据，位于 [tests/fixtures/](tests/fixtures/)（含共享 `vectors_1.1.0` 向量副本：82 用例 / 140 个 bin 帧，`vectors.json` SHA-256 `22220d8a863eb29ba145870de2626a820e3b4e2fd86b7681cb2cf609be728cb9`）；单元/互通测试位于 [tests/unit/](tests/unit/)；浏览器测试位于 [tests/e2e/](tests/e2e/)；性能基准位于 `tests/perf/` 与 `scripts/bench-r8.mjs`。精确用例数量以 `npm test` 与 `npm run test:e2e` 的实际输出为准，本文档不固定总数。**第 08 轮 W 交付的可复跑证据**（独立纯 Node 与网页协议双回放、单元、全量 E2E、干净副本、60 s 离屏基准、截图、旧证据审计）汇总在 [第 08 轮 W 验收报告](../../08_验证/待复验/双固件与高速采集01/W/README.md)；其中性能与自动化结论均按“自动化 / 离屏 / 实屏 / 实板”分别标注，不把离屏结果表述为实屏或实板结果。；第 08 轮 W 返修 01 的可复跑证据（原探针红→绿、十组 cases、82/140 逐文件校验、身份/档表/0x89/录制与 CSV、E2E 与双语截图、未测项）汇总在 [W_返修01](../../08_验证/待复验/双固件与高速采集01/W_返修01/README.md)。`tests/fixtures/protocol/rework01-cases.json` 为十组验收 INFO 帧的原样副本（SHA-256 `9f84bad0ce7cecd0c007b9aa3b7b538c954df0004862f87d4f63ba8a6f4663ba`），不替代公共向量。
+测试与夹具全部在 `web/` 内自包含，不需要外部证据目录或真实设备。夹具为合成数据，位于 [tests/fixtures/](tests/fixtures/)（含共享 `vectors_1.1.0` 向量副本：82 用例 / 140 个 bin 帧，`vectors.json` SHA-256 `22220d8a863eb29ba145870de2626a820e3b4e2fd86b7681cb2cf609be728cb9`）；单元/互通测试位于 [tests/unit/](tests/unit/)；浏览器测试位于 [tests/e2e/](tests/e2e/)；性能基准位于 `tests/perf/` 与 `scripts/bench-r8.mjs`。精确用例数量以 `npm test` 与 `npm run test:e2e` 的实际输出为准，本文档不固定总数。**第 08 轮 W 交付的可复跑证据**（独立纯 Node 与网页协议双回放、单元、全量 E2E、干净副本、60 s 离屏基准、截图、旧证据审计）与 W 返修 01 的复跑证据（原探针红→绿、十组 cases、82/140 逐文件校验、身份/档表/0x89/录制与 CSV、E2E 与双语截图、未测项）保存在维护者本地归档 `08_验证/待复验/双固件与高速采集01/W/` 与 `W_返修01/`，不属于公开仓库；其中性能与自动化结论均按“自动化 / 离屏 / 实屏 / 实板”分别标注，不把离屏结果表述为实屏或实板结果。`tests/fixtures/protocol/rework01-cases.json` 为十组验收 INFO 帧的原样副本（SHA-256 `9f84bad0ce7cecd0c007b9aa3b7b538c954df0004862f87d4f63ba8a6f4663ba`），不替代公共向量。
 
 ```bash
 cd web
