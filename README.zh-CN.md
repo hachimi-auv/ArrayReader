@@ -14,7 +14,7 @@
 
 ## 在线使用
 
-[打开 ArrayReader 网页版](https://hachimi-auv.github.io/ArrayReader/)——在电脑浏览器中使用模拟板或 Web Serial 连接本地读出板的工作台，无需安装桌面版或注册账号：可选择模拟板或连接本地读出板、查看热图、复用传感器档案、保存记录并下载 CSV。
+[打开 ArrayReader 网页版](https://hachimi-auv.github.io/ArrayReader/)——在电脑浏览器中使用模拟板或 Web Serial 连接本地读出板的工作台，无需安装桌面版或注册账号：可选择模拟板或连接本地读出板、查看热图、复用传感器档案、保存记录并下载 CSV。当前网页版还包含 V1.1 双固件/高速采集界面（H750VB/H743VI、精度档与默认关闭的实验 F/U 档）和**只读**固件身份面板；网页从不安装或烧录固件，固件包兼容性须在桌面端核验。
 
 - 建议使用 Windows 桌面版 Chrome 或 Edge。连接真实板卡需要安全上下文（HTTPS 站点或 localhost）下的 Web Serial；首次连接时请在浏览器提示中手动选择串口。浏览器不支持 Web Serial 时，仍可使用模拟板、档案、回放和 CSV 导出。
 - 实验数据、传感器档案与记录默认保存在本机浏览器；网页版不需要账号，没有遥测或后端，也不会上传您的数据。清除站点数据或更换浏览器/设备不会带走本地内容；需要保留的内容请及时导出。
@@ -28,7 +28,7 @@
 - [原理图（SCH）](SCH/README.zh-CN.md)——五张图页：MCU、PHY、激励前端、读出前端与电源。
 - [PCB](PCB/README.zh-CN.md)——PCB 源码与完整工程入口。
 
-**固件注意：**已发布的 1.0.1 固件候选对应旧布线，与这些硬件设计文件**不兼容**，不要烧录到本板。`layout01-1.0.2` 适配仅是一份未发布的本地候选，只有离线证据，尚未实板验证。当前引脚映射见[硬件说明](hardware/L1/V1-mini/README.zh-CN.md)。
+**固件注意：**历史 1.0.1 固件候选对应旧布线，与这些硬件设计文件**不兼容**，不要烧录到本板。[fw-L1-V1-mini-v1.1.0 预发布](https://github.com/hachimi-auv/ArrayReader/releases/tag/fw-L1-V1-mini-v1.1.0) 是面向 layout01 布线的**离线验证候选（未实板）**（H750VB / H743VI）；它不是自动更新源，桌面端和网页端仍不开放固件写入。当前引脚与 SWD 注意见[硬件说明](hardware/L1/V1-mini/README.zh-CN.md)及 Release 的 `FLASH_GUIDE`。
 
 ## 下载
 
@@ -38,7 +38,8 @@
 |---|---|---:|
 | [ArrayReader-1.3.4-win-x64-setup.exe](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.3.4/ArrayReader-1.3.4-win-x64-setup.exe) | Windows x64 安装包（简体中文 / English 向导）；多数用户建议选这个 | 54,917,065 |
 | [ArrayReader-1.3.4-win-x64.zip](https://github.com/hachimi-auv/ArrayReader/releases/download/host-v1.3.4/ArrayReader-1.3.4-win-x64.zip) | Windows x64 便携包。请完整解压，保持 `_internal` 与 `ArrayReader.exe` 同级 | 78,201,228 |
-| [fw-L1-V1-mini-v1.0.1 发布](https://github.com/hachimi-auv/ArrayReader/releases/tag/fw-L1-V1-mini-v1.0.1) | L1 V1-mini 固件 1.0.1 候选：`firmware.bin`（56,128 字节）与 `firmware.hex`（157,963 字节） | — |
+| [fw-L1-V1-mini-v1.1.0 发布](https://github.com/hachimi-auv/ArrayReader/releases/tag/fw-L1-V1-mini-v1.1.0) | L1 V1-mini **1.1.0 双目标候选**（layout01）：H750VB / H743VI normal 构建（BIN/HEX + manifest + 构建记录 + 指南）。预发布；未实板；无生产签名、目录或在线更新 | — |
+| [fw-L1-V1-mini-v1.0.1 发布](https://github.com/hachimi-auv/ArrayReader/releases/tag/fw-L1-V1-mini-v1.0.1) | 历史 L1 V1-mini 固件 1.0.1 候选（旧布线）：`firmware.bin`（56,128 字节）与 `firmware.hex`（157,963 字节）；**不能用于 layout01 硬件** | — |
 
 本页附安装器与便携 ZIP，变更摘要见下。已签名的 Stable 软件更新清单发布在 `distribution/software/stable.json`，是在线更新提供项的权威列表；使用软件专用生产公钥 `arrayreader-software-prod-2026`（指纹 `3f581758f7f82609d3f980142b88027c575a237ed2fce0eaf83e4ba941327cb4`）验签。当前清单为序号 6，签发 2027-01-01T04:03:12Z，有效期至 2027-06-30T04:03:12Z，登记 1.3.4 安装器与便携 ZIP；1.3.4 已通过已签名清单开放在线更新。
 
@@ -49,6 +50,10 @@
 - 包内 `ArrayReader.exe`：`f4815e136941be43ce542c79fddf25057fee04013e8d5de4fdf97210d4760f0b`
 
 这些包没有代码签名，Windows 可能显示 SmartScreen 提示，请先核对 SHA-256 再运行。安装器已由 Inno Setup 6.7.3 编译，但未在干净机器上实际安装、升级或卸载；候选包实机验收仍待完成。若不想用安装器，可用便携包。
+
+### 固件 1.1.0 候选（预发布，未实板）
+
+在双固件与分发离线验收完成后，仓库现已发布面向 **L1 V1-mini / layout01** 的 [`fw-L1-V1-mini-v1.1.0` 预发布](https://github.com/hachimi-auv/ArrayReader/releases/tag/fw-L1-V1-mini-v1.1.0)：H750VB（`STM32H750VBT6`，128 KiB）与 H743VI（`STM32H743VIT6`，2048 KiB），应用 1.1.0 / 协议 1.1，normal 构建。附件包含分目标 BIN/HEX、manifest、构建记录、双语维护者 `FLASH_GUIDE` 与 `FW-SHA256SUMS.txt`。它只是离线验证候选：**未实板、未生产签名、不是自动更新源**；不包含生产密钥、信任库、已签名目录或 `.arfw` 更新包。桌面 1.3.4 与网页端仍不开放固件写入。历史 1.0.1 候选仅对应旧布线，不能烧到 layout01 硬件。
 
 ## 1.3.4 的变更
 
@@ -84,7 +89,7 @@
 
 ## 当前硬件与兼容性
 
-L1 V1-mini 为 12 × 12 读出板：12 根行线、12 根列线、24 个端口，仅正向行发列收，读出方案为 `ctia_adc`。[硬件设计文件](hardware/L1/V1-mini/README.zh-CN.md)为设计验证版布线；本树中的 1.0.1 固件候选（`build_id dual01-1.0.1`，协议 1.1）对应旧布线，与它**不兼容**。本仓库尚无针对该公开布线的实板验证固件。SIM 板（model 0xFF01）是虚拟板，只用于模拟和回放。其他板型或修订版默认未登记，不能控制。经签名的外部板卡支持包是扩展输入，不等于新增正式支持的硬件；必须匹配设备报告的板型身份、协议、映射、固件范围和上位机范围，且不会开启真实硬件写入。
+L1 V1-mini 为 12 × 12 读出板：12 根行线、12 根列线、24 个端口，仅正向行发列收，读出方案为 `ctia_adc`。[硬件设计文件](hardware/L1/V1-mini/README.zh-CN.md)为设计验证版布线。历史 1.0.1 固件候选（`build_id dual01-1.0.1`，协议 1.1）对应旧布线，与它**不兼容**。1.1.0 双目标预发布（H750VB/H743VI，layout01）是针对该布线的离线验证、**未实板**候选；本仓库尚无针对该公开布线的实板验证固件。SIM 板（model 0xFF01）是虚拟板，只用于模拟和回放。其他板型或修订版默认未登记，不能控制。经签名的外部板卡支持包是扩展输入，不等于新增正式支持的硬件；必须匹配设备报告的板型身份、协议、映射、固件范围和上位机范围，且不会开启真实硬件写入。
 
 表格、规则和事实来源见[板卡兼容表](docs/board-compatibility.zh-CN.md)。
 
@@ -95,13 +100,14 @@ L1 V1-mini 为 12 × 12 读出板：12 根行线、12 根列线、24 个端口�
 - **更新与交互修正01（1.3.4）**：A_返修04 最终回归 15 步全部通过、16 项 checks 全 true（取消 14 项含 4 项真实 PowerShell + 无安装 C# 替身；原交接 12、屏障 14、窗口 7、确认 13、核心 10、旧更新 UI 10、状态栏 7、后台 12、repair05 5、侧栏 25、case10 20 轮、主验收 03/04/05）；真实安装器启动次数为 0；最终回归运行于版本号升至 1.3.4 之前，升版未改功能代码/测试哈希。升版后重跑安装器相关 10 套件 66/66（含真实 Inno Setup 6.7.3/Restart Manager 只读查询探针与完整 `.iss` 隔离 ISCC 语法编译），版本敏感测试 51/51（教程 9/9、双语校验 19/19、bilingual02 返修 23/23）。以上为隔离/替身验证，不是真实安装器或真实升级验收。
 - **静态与资源**：双语资源检查通过（中英各 4,141 键、17 条帮助）；安装器源码静态检查 83/83。**双语注释审计未完全通过**：2,882 个文档字符串中 2,875 个、3,925 个注释块中 2,423 个为双语（7 个单语 docstring 与 1,502 个单语注释块为既有注释规范缺口），不影响运行行为，未放宽产品断言。
 - **1.3.4 包**：安装器 54,917,065 字节（SHA-256 `0ad2d10fd94ab5f1e98c6ffa77155513412fc9b7e0f4ca3ef9dd85abb12d042a`）、便携 ZIP 78,201,228 字节（SHA-256 `b40261425b9c7e756171a2d15cd33bdf566f775f7d6209a98c9414e6b7372a9f`）、包内 EXE 9,080,364 字节（SHA-256 `f4815e136941be43ce542c79fddf25057fee04013e8d5de4fdf97210d4760f0b`）。EXE 报告 `ArrayReader 1.3.4 (2027-01-01) protocol 1.0`，FileVersion 1.3.4.0；安装器 ProductVersion 1.3.4；两者均为 `NotSigned`。ZIP：375 个条目，CRC 全部通过，所有条目均以 `ArrayReader-1.3.4-win-x64/` 开头，ZIP 与 stage 内容一致，解压后 375 个文件、184,971,834 字节。打包侧发布物核对 52 项通过；旧 1.3.3 及更早发布目录（3,371 个文件）逐字节未变。独立核对已确认安装器/ZIP/EXE 的 SHA-256、`SHA256SUMS.txt` 7/7、ZIP CRC/内容一致、旧文件未变，以及源码、候选、stage 与解压层级的中英自检各 10/10（共 8 份报告）。
-- 固件仍为独立编号的 1.0.1 候选；本版没有新固件。构建成功不等于实板验证。
+- **W 网页第08轮 + 分发复查01 与固件 1.1.0 候选（2027-01-02）**：网页工作台已由提交 `5be66e2` 部署（Actions 运行 `53281519034`）；typecheck/build、25 文件 450/450 单测、完整无头 Chrome E2E 112/112 以及 GitHub Actions build + Pages 部署均通过；C 另行重跑 W 新单测 17/17 与独立探针 15/15 通过。L1 V1-mini 1.1.0 双目标候选通过 8/8 构建核对与 C 46/46 逐项复验（A-01…A-08），但仍为离线、未实板、不可写。真实硬件、真实 Web Serial、物理高刷屏与系统原生选择器未验证。
+- 固件 1.1.0（H750VB/H743VI 双目标，layout01）为独立编号的**离线验证候选**，不在桌面 1.3.4 包内，未实板验证；历史 1.0.1 候选仅对应旧布线。构建成功不等于实板验证。
 
 发布验证：host-v1.3.4 的两个附件已匿名下载，大小与 SHA-256 一致；已签名 Stable 清单（序号 6、2,621 字节、SHA-256 `9baf9a74fd2fc677e5379630aad70e5c6a6436f351f34047cdd050ad1eca8f74`）已匿名读回逐字节一致，并通过生产公钥（`arrayreader-software-prod-2026`）验签；针对声明 1.3.3 目标的正式预检 72/72 项全部通过（含安装版与便携版）。已安装的 1.3.3 可使用官方清单；未实际执行已安装客户端的提示/下载。
 
 未验证：真实 L1 板卡、USB/UART 传输、物理热插拔、测量精度或长期稳定性；实际运行安装器安装/升级/卸载、候选包实机验收（1.3.3/1.3.2/1.3.1→1.3.4、同版修复、`/LOG` 保留、偏好保留/修改、原生向导各 DPI、长路径、静默/取消/重试与首次启动语言）以及 SmartScreen 行为；更新交接、启动器就绪确认、取消一致性与迟到安装防护在真实安装器、真实进程树/Job Object、真实桌面高 DPI、真实 ACL/杀软、物理键鼠与焦点、真实旧版启动器残留下的行为（当前仅用 Python/C# 替身与真实 PowerShell 验证）；真实 Restart Manager 多实例/多用户关闭交接及残余文件协议竞态；真实显示器上的混合 DPI；macOS/Linux/arm64；真实 HTTPS 目录重定向/证书边界；实板组件更新；已安装 1.3.3 客户端经官方目录端到端发现、下载并核验 1.3.4（以及 1.3.4 不再提示新版）；工作台 01 轮的真实设备/用户界面联调，包括真实划线手势与线阻/R₀/调零的物理语义（补偿保持关闭）；数小时/数天长期运行；本轮未重跑历史外部 C 共享夹具套件。此前记录的未关闭问题 H03、H04（上位机）与 F06、F07（固件）未单独复测。
 
-**固件注意：** 1.0.1 是离线验证候选。板端写入路径关闭（`hardware_writes=false`，未声明更新能力）。不要对工作中的板卡强刷裸 BIN/HEX 或改动 BOOT 选项；维护者必须按本板专用 SWD 流程操作。使用前请读[固件 README](03_板卡/L1/V1-mini/固件/README.md)（[English](03_板卡/L1/V1-mini/固件/README.en.md)）。
+**固件注意：** 1.1.0 是离线验证候选，未实板验证。板端写入路径仍关闭（`hardware_writes=false`，未声明更新能力）。不要从应用内烧录，也不要在未匹配板上实际 MCU 目标时强刷裸 BIN/HEX；有权限的维护者必须按本板专用 SWD 流程和 Release `FLASH_GUIDE` 操作。历史 1.0.1 候选不能用于 layout01 硬件。使用前请读[固件 README](03_板卡/L1/V1-mini/固件/README.md)（[English](03_板卡/L1/V1-mini/固件/README.en.md)）。
 
 ## 文档
 
@@ -118,6 +124,7 @@ L1 V1-mini 为 12 × 12 读出板：12 根行线、12 根列线、24 个端口�
 - [L1 V1-mini 硬件设计文件](hardware/L1/V1-mini/README.zh-CN.md) · [原理图](SCH/README.zh-CN.md) · [PCB](PCB/README.zh-CN.md)
 - [板卡兼容表](docs/board-compatibility.zh-CN.md)
 - [固件 README](03_板卡/L1/V1-mini/固件/README.md)（[English](03_板卡/L1/V1-mini/固件/README.en.md)）
+- [固件 1.1.0 候选发布](https://github.com/hachimi-auv/ArrayReader/releases/tag/fw-L1-V1-mini-v1.1.0) · [发布说明与烧录指南](09_发布/板端/L1/V1-mini/1.1.0/RELEASE_NOTES.zh-CN.md)
 - [已签名的 Stable 软件更新清单](distribution/software/stable.json)
 - [更新日志](CHANGELOG.zh-CN.md) · [分享说明](docs/share.zh-CN.md)
 
@@ -128,7 +135,8 @@ L1 V1-mini 为 12 × 12 读出板：12 根行线、12 根列线、24 个端口�
 | `01_通用上位机/源码/` | Windows 上位机源码（Python 3.13 / PySide6 6.12）：协议、采集、记录、标定、软件更新/扩展中心、固件中心、测试与安装器源码 |
 | `01_通用上位机/主题/` | 十四套主题 JSON 文件 |
 | `03_板卡/L1/V1-mini/固件/` | L1 V1-mini 固件 1.0.1 候选源码、测试及双语文档 |
-| `09_发布/板端/L1/V1-mini/1.0.1/` | 已跟踪的候选 `firmware.bin` 与 `firmware.hex` |
+| `09_发布/板端/L1/V1-mini/1.0.1/` | 历史候选 `firmware.bin` 与 `firmware.hex`（旧布线） |
+| `09_发布/板端/L1/V1-mini/1.1.0/` | 已跟踪的 1.1.0 双目标候选 BIN/HEX、manifest、构建记录、维护者烧录指南、发布说明与校验和（未实板） |
 | `10_用户手册/` | 中文帮助页、`en-US/` 英文页以及 `帮助索引.json` |
 | `12_软件更新分发/` | 维护者软件更新离线工具与双语说明（密钥/签名/验签；不存放私钥） |
 | `distribution/software/` | 已签名的官方 Stable 软件更新清单（生产公钥） |

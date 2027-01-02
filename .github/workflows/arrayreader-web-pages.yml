@@ -1,26 +1,24 @@
 # ============================================================================
-# ArrayReader Web · GitHub Pages deployment workflow (W round 6 + CI fixes · C deployment round 3)
+# ArrayReader Web · GitHub Pages deployment workflow
 # Intended repository path: .github/workflows/arrayreader-web-pages.yml
 #
-# Launch status: the first dispatched run failed Browser E2E on 4 Chromium tests; this revision fixes the
-# CI-only theme-hover, card-center and onboarding-timing issues, records Chrome/Playwright versions, and prints
-# Playwright error context when a run fails. The site is NOT live until build + deploy are green and anonymous acceptance passes.
-# Round 3 prepares the W round-6 fixed delivery; the round-2 410-file manifest is superseded and must not be pushed.
-# Requires explicit owner authorization and a maintainer with admin permission to set:
-#   Settings -> Pages -> Build and deployment -> Source = GitHub Actions
-# and to review Settings -> Environments -> github-pages (deployment branches restricted to main;
-# optional required reviewers). This workflow does not enable Pages (configure-pages enablement: 'false').
-#
-# Round-6 basis: W main acceptance 06 passed (Node 24.x, npm 12.2.3 locally, 221 unit in 10 files, 79 E2E, 23 dist files).
-# C round-3 local verification after the CI fixes: clean npm ci, 221/221 unit, 79/79 E2E (4.4 min, 3 workers), subpath checks,
-# deployment probe and independent capability probes passed. Product fixes change the JS/CSS hashes from round 6; see deployment evidence.
-# It runs the documented npm scripts from web/, uploads only web/dist, and deploys via the official Pages actions.
-# First round is manual workflow_dispatch from main only; automatic push deployment is disabled.
+# Current status (2027-01-02): the site is live at https://hachimi-auv.github.io/ArrayReader/.
+# Deployment rounds:
+#   2026-12-31 run #4 (52890178630, commit fb2da69): initial W round 6 launch with CI fixes.
+#   2027-01-02 run 53281519034 (commit 5be66e2): W round 08 + dispatch recheck 01
+#     (V1.1 dual-firmware/high-speed profiles, display refresh, V1.1 recording metadata; includes
+#      a test-only robustness fix after CI detected a ~26 Hz virtual refresh and exposed a
+#      hard-coded 30 Hz expectation; product behaviour and assertions were preserved),
+#      read-only firmware identity/session panel and scoped async/toast fixes).
+# Local verification for this revision: typecheck/build, 25 unit files / 450 tests, full
+# headless-Chrome E2E 112/112; CI reruns the same scripts. No firmware install/flash path exists.
+# It runs the documented npm scripts from web/, uploads only web/dist, and deploys via the
+# official Pages actions. Manual workflow_dispatch from main only; automatic push deployment is disabled.
 # No secrets/PAT/third-party deployment script are used. Test failures block upload/deploy.
-# Launch gate: run #2 failed Browser E2E before these CI fixes. Re-run this revision from main, require build and deploy
-# to be green, then complete C's anonymous browser acceptance before publishing the site link or root README entry.
-# Rollback for a later release: re-run the previous known-good workflow run; first release has no old site.
+# Requires admin: Settings -> Pages -> Source = GitHub Actions, and the github-pages environment
+# restricted to main. Rollback: re-run a previous known-good workflow (e.g. 52890178630) or revert web/.
 # ============================================================================
+
 name: Deploy ArrayReader Web to GitHub Pages
 
 on:

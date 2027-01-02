@@ -109,7 +109,7 @@ hardware/L1/V1-mini/
 
 ## Firmware compatibility (important)
 
-**The L1 V1-mini firmware 1.0.1 candidate currently published in this repository (`dual01-1.0.1`) was not built for this wiring and must not be flashed directly to this hardware.** No firmware in this repository has yet been validated on this board revision.
+**The historical L1 V1-mini firmware 1.0.1 candidate (`dual01-1.0.1`) was not built for this wiring and must not be flashed directly to this hardware.** The [fw-L1-V1-mini-v1.1.0 pre-release](https://github.com/hachimi-auv/ArrayReader/releases/tag/fw-L1-V1-mini-v1.1.0) is an offline-verified, **hardware-unverified** candidate for this layout01 wiring (H750VB and H743VI normal builds). No firmware in this repository has yet been validated on this board revision, and neither desktop nor web applications expose a firmware write path.
 
 | Item | This hardware layout | Published 1.0.1 candidate assumes |
 |---|---|---|
@@ -118,9 +118,9 @@ hardware/L1/V1-mini/
 | ADC1 column sequence | `18, 7, 3, 19, 4, 9, 5, 8, 16, 15, 14, 17` | a different column order |
 | USB2 serial | CH340X → UART8 (PE0 RX / PE1 TX) | USART1 (PA9/PA10, not connected) |
 
-- An **unpublished `layout01-1.0.2` adaptation candidate (app version 1.0.2)** was prepared offline and only has host-simulation and compile evidence. It is not in this repository or in a Release, has not been flashed or tested on hardware, and still has existing open issues. Do not treat it as an available release or take binaries from an old build or `build/` directory.
+- The **1.1.0 dual-target candidate** (`layout01`, app 1.1.0, protocol 1.1) is published as a pre-release with raw normal-build BIN/HEX assets, manifests, build records and a maintainer `FLASH_GUIDE`. It is offline-verified only, not hardware-validated, not production-signed and not an online-update source; no `.arfw` catalog package or production trust is published. Do not flash it from the app or without verifying the fitted MCU target; authorised maintainers must follow the SWD procedure and target checks in the release guide.
 - The public `fw-L1-V1-mini-v1.0.1` Release ([tag](https://github.com/hachimi-auv/ArrayReader/releases/tag/fw-L1-V1-mini-v1.0.1)) is an older-wiring candidate and remains unchanged as a historical asset; it cannot be used with this hardware.
-- Do not try to adapt this board through in-app updates, raw `firmware.bin`/`firmware.hex` flashing or BOOT-option changes. Any firmware write needs the board-specific SWD procedure and datasheet review by the maintainer.
+- Do not adapt this board through in-app updates, raw unverified `firmware.bin`/`firmware.hex` flashing or BOOT-option changes. Any firmware write needs the board-specific SWD procedure, target verification and datasheet review by the maintainer; the 1.1.0 candidate's `FLASH_GUIDE` documents the custom CN2 header and recovery limits.
 
 ## Design points to verify before fabrication and assembly
 

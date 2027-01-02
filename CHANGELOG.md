@@ -2,6 +2,21 @@
 
 English · [简体中文](CHANGELOG.zh-CN.md)
 
+## 2027-01-02 · Web round 08 and L1 firmware 1.1.0 candidate
+
+This dated update does not change the desktop 1.3.4 package, the signed Stable software-update catalog or the historical 1.0.1 firmware release. Two independently versioned deliverables were published:
+
+### ArrayReader Web — W round 08 + dispatch recheck 01
+
+- GitHub Pages was rebuilt and deployed from commit `5be66e2` (workflow run `53281519034`). The web workbench adds V1.1 dual-firmware targets (H743VI/H750VB), precision and gated experimental F/U profiles, `START_PROFILE`/`0x89` diagnostics, V1.1 recording/CSV metadata, display refresh decoupling, and a **read-only** firmware identity panel bound to the current board and live handshake. It never verifies, downloads, installs, erases or flashes firmware packages; `packageStatus='not_verified'` is explicit and package compatibility is directed to the desktop.
+- Session and prompt fixes: same-UID different-boot is recorded as a dual-port identity conflict without merging or interrupting the existing session; stale asynchronous 0x89 and reconnect/board-switch callbacks cannot pollute a new board/session; board-scoped success hints do not leak to another board; no firmware write controls or protocol exist in the web source.
+- Verification: local typecheck/build passed, **25 unit files / 450 tests**, full headless-Chrome E2E **112/112** (7.8 min; simulated boards and serial stand-ins), plus GitHub Actions build + Pages deploy green. The first CI E2E run detected a ~26 Hz virtual refresh and exposed a test-only hard-coded 30 Hz expectation; the test now derives the effective cap from the detected refresh while keeping the 30 Hz setting, clamp-hint and FPS/title assertions (4/4 local rerun); product behaviour was not changed. Real hardware/Web Serial, physical high-refresh displays, native file pickers, other browsers/OS and real old-to-new site updates remain untested.
+
+### L1 V1-mini firmware 1.1.0 dual-target candidate (pre-release)
+
+- Published `fw-L1-V1-mini-v1.1.0` as a pre-release for **layout01**: H750VB (`STM32H750VBT6`, 128 KiB) and H743VI (`STM32H743VIT6`, 2048 KiB), app 1.1.0, protocol 1.1, normal builds based on B rework 02. Attached assets: target-specific BIN/HEX, manifests, build records, bilingual maintainer `FLASH_GUIDE`s, release notes and `FW-SHA256SUMS.txt`; tracked under `09_发布/板端/L1/V1-mini/1.1.0/`.
+- Offline-verified only: 8/8 controlled build checks, host tests/vectors, C strict source checks and C's 46/46 per-item re-verification (A-01…A-08) passed; the candidate remains `installable=false`, `hardware_writes=false`, `hardware_verified=false`. No production key/trust/signature/catalog or online-update source is published and desktop/web write paths remain disabled. Real hardware validation, flashing/readback, power-loss recovery and rollback remain pending. The historical 1.0.1 candidate targets older wiring and must not be flashed to layout01 hardware.
+
 ## 1.3.4 · 2027-01-01
 
 Windows x64 update-and-interaction-01 fix release. The desktop app uses 1.3.4; the L1 V1-mini firmware remains the independently versioned 1.0.1 candidate. Protocol 1.0, the recording format, firmware update state machine, component catalog rules, installer AppId/per-user/language/shortcut semantics and firmware/component trust scopes are unchanged. Published 1.3.3 and earlier releases and assets are unchanged. The signed Stable catalog now lists 1.3.4 (sequence 6, issued 2027-01-01T04:03:12Z, expires 2027-06-30T04:03:12Z); 1.3.4 online updates are enabled.
