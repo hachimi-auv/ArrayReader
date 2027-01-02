@@ -56,9 +56,17 @@ test('display refresh settings; 30 Hz cap separates RX / render / recording / di
   await closeSettings(page);
 
   const cap30 = await setDisplayRefresh(page, 30);
+  // Headless CI runners can detect a screen refresh below 30 Hz; the product clamps the effective cap
+  // to the freshly detected value. Keep asserting the 30 setting while deriving the effective target.
+  const expected30 = Math.min(30, cap30.detected);
   expect(cap30.setting).toBe('30');
-  expect(cap30.effective).toBe(30);
-  expect(cap30.text).toContain('有效上限 30 Hz');
+  expect(cap30.effective).toBe(expected30);
+  if (cap30.detected < 30) {
+    expect(cap30.text).toContain('已按 ' + cap30.detected + ' Hz 生效');
+  } else {
+    expect(cap30.text).toContain('有效上限 30 Hz');
+  }
+  expect(cap30.text).toContain('检测屏幕约 ' + cap30.detected + ' Hz');
   expect((await page.evaluate(() => localStorage.getItem('arrayreader.web.v1.settings'))) ?? '').toContain('"displayRefresh":30');
 
   await startV11(page, 20);
@@ -70,9 +78,9 @@ test('display refresh settings; 30 Hz cap separates RX / render / recording / di
   let stats = await readDisplayStats(page, boardId);
   expect(stats).toBeTruthy();
   expect(String(stats.setting)).toBe('30');
-  expect(stats.targetHz).toBe(30);
+  expect(stats.targetHz).toBe(expected30);
   expect(stats.detectedHz).toBeGreaterThanOrEqual(20);
-  expect(board.displayTargetHz).toBe(30);
+  expect(board.displayTargetHz).toBe(expected30);
   expect(board.displayDetectedHz).toBe(stats.detectedHz);
   expect(board.droppedFrames).toBe(0);
   expect(stats.receivedFrames).toBeGreaterThanOrEqual(90);
@@ -83,8 +91,8 @@ test('display refresh settings; 30 Hz cap separates RX / render / recording / di
   // Every accepted frame is either drawn, superseded (display skip), or still pending; nothing vanishes or duplicates.
   expect(stats.receivedFrames - stats.drawnFrames - stats.displaySkipped).toBe(stats.pending ? 1 : 0);
   expect(stats.renderFps).toBeGreaterThan(5);
-  expect(stats.renderFps).toBeLessThanOrEqual(36);
-  expect(stats.averageRenderFps).toBeLessThanOrEqual(36);
+  expect(stats.renderFps).toBeLessThanOrEqual(expected30 + 6);
+  expect(stats.averageRenderFps).toBeLessThanOrEqual(expected30 + 6);
   // Compare counters read at (roughly) the same moment: the display keeps drawing between reads.
   const fresh = await readV11(page);
   const freshBoard = fresh.boards.find((b) => b.id === boardId)!;
@@ -100,7 +108,7 @@ test('display refresh settings; 30 Hz cap separates RX / render / recording / di
 
   const flow = await readStatusFlow(page);
   expect(flow.rx).toBeGreaterThan(60);
-  expect(flow.render).toBeLessThanOrEqual(36);
+  expect(flow.render).toBeLessThanOrEqual(expected30 + 6);
   expect(flow.rx).toBeGreaterThan(flow.render + 20);
   expect(flow.skipped).toBeGreaterThan(0);
   expect(flow.dropped).toBe(0);
@@ -108,16 +116,16 @@ test('display refresh settings; 30 Hz cap separates RX / render / recording / di
   expect(flow.text).toContain('显示跳过');
   expect(flow.text).toContain('数据丢帧');
   expect(flow.text).toContain('收');
-  expect(flow.title).toContain('显示目标 30 Hz');
+  expect(flow.title).toContain('显示目标 ' + expected30 + ' Hz');
   // flow/stats/diag are read sequentially while display-skip keeps growing (~70/s at 100 Hz under a 30 Hz cap): allow the read skew.
   expect(Math.abs(flow.skipped - stats.displaySkipped)).toBeLessThanOrEqual(14);
   const freshFlow = await readV11(page);
   const freshFlowBoard = freshFlow.boards.find((b) => b.id === boardId)!;
   expect(Math.abs(Number(await page.getByTestId('diag-display-skipped').getAttribute('data-value')) - freshFlowBoard.displaySkipped)).toBeLessThanOrEqual(4);
   expect(await diagValue(page, 'diag-rx-fps')).toBeGreaterThan(50);
-  expect(await diagValue(page, 'diag-render-fps')).toBeLessThanOrEqual(40);
+  expect(await diagValue(page, 'diag-render-fps')).toBeLessThanOrEqual(expected30 + 10);
   await page.screenshot({ path: (await import('./helpers')).SCREENSHOT_DIR + '/r8-30-02-cap30-rx-render-skipped.png' });
-  evidence.initial = { stats, flow, board: { frames: freshFlowBoard.framesReceived, renderFps: freshFlowBoard.renderFps, displaySkipped: freshFlowBoard.displaySkipped, displayIndex: freshFlowBoard.displayFrameIndex, latestIndex: freshFlowBoard.latestFrameIndex } };
+  evidence.initial = { expected30, detected30: cap30.detected, stats, flow, board: { frames: freshFlowBoard.framesReceived, renderFps: freshFlowBoard.renderFps, displaySkipped: freshFlowBoard.displaySkipped, displayIndex: freshFlowBoard.displayFrameIndex, latestIndex: freshFlowBoard.latestFrameIndex } };
 
   // Record under the 30 Hz cap: every received frame must still be recorded (display skip never downsamples the record).
   await page.getByTestId('record-start').click();
@@ -198,7 +206,13 @@ test('120 Hz option clamps to detected screen with a hint; render FPS rises and 
   const h743 = await addV11Board(page, 'h743');
   const boardId = h743.id;
   const cap30 = await setDisplayRefresh(page, 30);
-  expect(cap30.effective).toBe(30);
+  const expected30 = Math.min(30, cap30.detected);
+  expect(cap30.effective).toBe(expected30);
+  if (cap30.detected < 30) {
+    expect(cap30.text).toContain('已按 ' + cap30.detected + ' Hz 生效');
+  } else {
+    expect(cap30.text).toContain('有效上限 30 Hz');
+  }
   await startV11(page, 20);
   await waitV11(page, (s) => {
     const b = s.boards.find((x) => x.id === boardId)!;
@@ -212,17 +226,17 @@ test('120 Hz option clamps to detected screen with a hint; render FPS rises and 
   const s30b = await readDisplayStats(page, boardId);
   const t30b = Date.now();
   expect(String(s30a.setting)).toBe('30');
-  expect(s30b.targetHz).toBe(30);
+  expect(s30b.targetHz).toBe(expected30);
   const rx30 = s30b.receivedFrames - s30a.receivedFrames;
   const drawn30 = s30b.drawnFrames - s30a.drawnFrames;
   const skip30 = s30b.displaySkipped - s30a.displaySkipped;
   const sec30 = (t30b - t30a) / 1000;
   expect(rx30).toBeGreaterThan(60);
   expect(drawn30 / sec30).toBeGreaterThan(15);
-  expect((drawn30 / sec30)).toBeLessThanOrEqual(36);
+  expect((drawn30 / sec30)).toBeLessThanOrEqual(expected30 + 6);
   expect(skip30 / rx30).toBeGreaterThan(0.45);
   const flow30 = await readStatusFlow(page);
-  expect(flow30.render).toBeLessThanOrEqual(36);
+  expect(flow30.render).toBeLessThanOrEqual(expected30 + 6);
   expect(flow30.skipped).toBeGreaterThan(0);
 
   // Switch to 120 Hz while acquiring: hint reports detected/effective and explicit clamping note when the screen is lower.
